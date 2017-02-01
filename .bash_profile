@@ -36,15 +36,3 @@ if [ $TERM = eterm-color ]; then
     # set hostname, user, and cwd now
     eterm-reset
 fi
-
-# ROS setup
-if [[ -f "/opt/ros/indigo/setup.bash" ]]; then
-   source /opt/ros/indigo/setup.bash
-fi
-if [[ -f "/home/user/catkin_ws/devel/setup.bash" ]]; then
-    source /home/user/catkin_ws/devel/setup.bash
-fi
-export ROS_HOSTNAME=192.0.2.106
-export ROS_IP=192.0.2.106
-#export ROS_MASTER_URI=http://192.0.2.166:11311
-export ROS_MASTER_URI=http://localhost:11311

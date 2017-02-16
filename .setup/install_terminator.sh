@@ -15,6 +15,8 @@ echo_prefix_temp="$echo_prefix"
 echo_prefix="[terminator setup] "
 
 # install terminator
+runcmd "sudo add-apt-repository ppa:gnome-terminator -y"
+runcmd "apt-get update"
 apt_get_install_pkg terminator
 
 # update .bashrc to include an indication of which Git branch user is on

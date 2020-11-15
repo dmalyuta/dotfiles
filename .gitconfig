@@ -11,6 +11,4 @@
     # Choose one of these 2 lines (not both!) explained below.
     cmd = meld "$LOCAL" "$MERGED" "$REMOTE" --output "$MERGED"
     cmd = meld "$LOCAL" "$BASE" "$REMOTE" --output "$MERGED"
-[user]
-	email = 12475811+dmalyuta@users.noreply.github.com
-	name = Danylo Malyuta
+

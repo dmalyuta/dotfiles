@@ -1,0 +1,24 @@
+#!/bin/sh
+# Leave /run/hibernate-resumed when the system resumes from a hibernation, and remove it before
+# each sleep, so that what runs after the wakeup can tell a hibernation from a sleep. KWin turns
+# the screens on with it, see scripts/patches/kwin-screens-on-after-hibernation.patch: a
+# hibernation is resumed with the power button, which no input comes from to wake them.
+#
+# A systemd sleep hook, installed by scripts/configure_hardware. Its "post" runs before logind
+# says the wakeup is over (PrepareForSleep(false)), which is when KWin looks for the file.
+#
+# Author: Danylo Malyuta, 2026.
+
+marker=/run/hibernate-resumed
+# In a suspend-then-hibernate, the part that's running (suspend, then hibernate).
+action=${SYSTEMD_SLEEP_ACTION:-${2:-}}
+
+case $1/$action in
+pre/*)
+	rm -f "$marker"
+	;;
+post/hibernate | post/hybrid-sleep)
+	: >"$marker"
+	;;
+esac
+exit 0

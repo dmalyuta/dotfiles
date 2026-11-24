@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Read by Plasma and KIdleTime, see scripts/patches/plasma-battery-absent-devices.patch and
-     kidletime-wayland-simulate-activity.patch: the defaults must match. -->
+<!-- Read by Plasma, KIdleTime and KWin, see scripts/patches/plasma-battery-absent-devices.patch,
+     kidletime-wayland-simulate-activity.patch and kwin-screens-on-after-hibernation.patch: the
+     defaults must match. -->
 <kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
@@ -10,5 +11,6 @@
   </group>
   <group name="Power">
     <entry name="restartIdleTimers" key="RestartIdleTimers" type="Bool"><default>true</default></entry>
+    <entry name="screensOnAfterHibernation" key="ScreensOnAfterHibernation" type="Bool"><default>true</default></entry>
   </group>
 </kcfg>

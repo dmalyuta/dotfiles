@@ -1,5 +1,6 @@
-// System Settings page for the settings of plasma-battery-absent-devices.patch and
-// kidletime-wayland-simulate-activity.patch, see ui/main.qml.
+// System Settings page for the settings of plasma-battery-absent-devices.patch,
+// kidletime-wayland-simulate-activity.patch and kwin-screens-on-after-hibernation.patch, see
+// ui/main.qml.
 
 #include <KPluginFactory>
 #include <QProcess>

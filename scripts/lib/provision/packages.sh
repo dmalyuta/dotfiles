@@ -29,23 +29,30 @@ read_held_packages() {
 	held_packages_read=1
 }
 
-# Offer each held package's newest version in its repo, if newer than the held one. Asked every run
-# while there is one, even with the last answers reused. Before saying yes, review the release. A
-# yes writes the new version into packages.toml, as a change to commit. Packages not installed yet
-# are left out: they install at the version in packages.toml.
+# Offer each held package's newest version in its repo, if newer than the held one. Before saying
+# yes, review the release. A yes writes the new version into packages.toml, as a change to commit.
+# A no is remembered for that version, in $answers under held:NAME, and not asked again (unless
+# with -u) until another version is out. Packages not installed yet are left out: they install at
+# the version in packages.toml.
 ask_held_upgrades() {
-	local name ver newest a
+	local name ver newest key a
 	read_held_packages
 	for name in "${!held_packages[@]}"; do
 		installed "$name" || continue
 		ver=${held_packages[$name]}
+		key=held:$name
 		# repoquery ignores versionlock, so it sees the versions that are held back.
 		newest=$(dnf -q repoquery --arch="$(uname -m)" --latest-limit=1 --qf '%{version}\n' \
 			"$name" </dev/null 2>/dev/null | tail -n 1)
 		[ -n "$newest" ] && [ "$newest" != "$ver" ] &&
 			[ "$(printf '%s\n' "$ver" "$newest" | sort -V | tail -n 1)" = "$newest" ] || continue
+		[ -z "$ask_again" ] && [ "${answers[$key]:-}" = "$newest" ] && continue
 		read -p "$name $newest is out, held at $ver. Upgrade to it? Review it first. [yN] " -r a
-		[[ $a =~ ^[Yy]$ ]] || continue
+		if ! [[ $a =~ ^[Yy]$ ]]; then
+			answers["$key"]=$newest
+			continue
+		fi
+		unset 'answers[$key]'
 		# Only the line in [held], up to the next table.
 		sed -i -E "/^\[held\]/,/^\[/ s/^($name = \")[^\"]*\"/\1$newest\"/" "$packages_toml"
 		held_packages[$name]=$newest
@@ -91,6 +98,15 @@ EOF
 
 add_repositories() {
 	local repo
+	# Download from the mirrors that connect fastest, rather than in the order the repo's mirror
+	# list gives. dnf stays on a mirror as long as it sends 1KB/s, and an overloaded one in that
+	# order (mirror.fcix.net, sending RPM Fusion's NVIDIA driver at 100KB/s) made an upgrade take
+	# 13 minutes instead of seconds. Overloaded mirrors are also slow to connect.
+	write_root_file /etc/dnf/libdnf5.conf.d/80-fastest-mirror.conf <<'EOF'
+[main]
+fastestmirror=True
+EOF
+
 	# RPM Fusion, for the NVIDIA driver and the codecs that Fedora leaves out.
 	if ! installed rpmfusion-free-release || ! installed rpmfusion-nonfree-release; then
 		sudo dnf install -y \
@@ -219,11 +235,15 @@ install_packages() {
 	done
 }
 
-# Build the kernel modules for the newest kernel now, rather than on its first boot, which would
-# hold up the desktop for minutes.
+# Build the kernel modules now, rather than at boot, which would hold up the desktop for minutes:
+# for every installed kernel, as any can be picked in GRUB's menu, and GRUB keeps booting the one
+# picked last (see remember_kernel_choice), not the newest. At boot, akmods.service builds them too,
+# but the NVIDIA driver doesn't wait for it: after a driver update, a kernel with the old module
+# loads that, which doesn't work with the new driver's libraries. Kernels that have the modules
+# already take no time.
 build_kernel_modules() {
-	local newest_kernel acpi_call_ver
-	newest_kernel=$(rpm -q kernel --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort -V | tail -n 1)
+	local kernels k acpi_call_ver nvidia_ver
+	mapfile -t kernels < <(rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort -V)
 	# acpi_call-dkms's uninstall scripts also run on an upgrade to a new build of the same version
 	# (a Fedora upgrade), deleting the new source and its modules-load.d file, so DKMS builds
 	# nothing. Reinstall it without scripts then: the autoinstall below builds it.
@@ -236,18 +256,24 @@ build_kernel_modules() {
 		fi
 		write_root_file /etc/modules-load.d/acpi_call.conf <<<acpi_call
 	fi
-	if installed akmods || installed dkms; then
-		installed "kernel-devel-$newest_kernel" || sudo dnf install -y "kernel-devel-$newest_kernel"
-		installed dkms && sudo dkms autoinstall -k "$newest_kernel"
-	fi
-	if installed akmods; then
-		# Without the line that says the modules are already there, when nothing is built.
-		sudo akmods --kernels "$newest_kernel" 2>&1 |
-			grep --line-buffered -v '^Checking kmods exist for .*OK'
-		if has_nvidia && ! modinfo -k "$newest_kernel" nvidia >/dev/null 2>&1; then
-			failed "The NVIDIA driver failed to build, see /var/cache/akmods/nvidia."
+	installed akmods || installed dkms || return 0
+	installed akmod-nvidia && nvidia_ver=$(rpm -q --qf '%{VERSION}' akmod-nvidia)
+	for k in "${kernels[@]}"; do
+		# An old kernel's kernel-devel may be gone from the repos, after a Fedora upgrade.
+		if ! installed "kernel-devel-$k" && ! sudo dnf install -y "kernel-devel-$k"; then
+			failed "Couldn't install kernel-devel-$k, so kernel $k has no kernel modules built here" \
+				"(the NVIDIA driver, if any, won't work in it): remove it, or pick another in GRUB."
+			continue
 		fi
-	fi
+		installed dkms && sudo dkms autoinstall -k "$k"
+		installed akmods || continue
+		# Without the line that says the modules are already there, when nothing is built.
+		sudo akmods --kernels "$k" 2>&1 | grep --line-buffered -v '^Checking kmods exist for .*OK'
+		# The module of this driver version: one of the previous version would load, and fail.
+		if [ -n "${nvidia_ver:-}" ] && [ "$(modinfo -k "$k" -F version nvidia 2>/dev/null)" != "$nvidia_ver" ]; then
+			failed "The NVIDIA driver $nvidia_ver failed to build for kernel $k, see /var/cache/akmods/nvidia."
+		fi
+	done
 }
 
 add_user_to_groups() {
@@ -284,18 +310,22 @@ install_flatpak_apps() {
 	# flatpak update itself, unprivileged, which with no input shows its plan and declines it. It
 	# isn't remote-ls --updates, which only lists newer commits: a runtime whose extension is missing,
 	# such as GNOME 50's codecs-extra for 25.08, has none, while Discover offers it as an update.
+	# An app whose update moves to a new runtime asks first whether to install that runtime, and
+	# declining that fails the check, so that question also means there are updates: flatpak
+	# update -y installs the runtime.
 	while read -r remote; do
 		mapfile -t out < <(flatpak list --system --columns=ref,origin | awk -v r="$remote" '$2 == r { print $1 }')
 		[ ${#out[@]} -gt 0 ] || continue
 		# Declining exits 1, so the plan is looked for first.
-		plan=$(LC_ALL=C timeout 15 flatpak update --system "${out[@]}" </dev/null 2>/dev/null)
+		plan=$(LC_ALL=C timeout 15 flatpak update --system "${out[@]}" </dev/null 2>&1)
 		rc=$?
-		if [[ $plan == *'Proceed with these changes'* ]]; then
+		if [[ $plan == *'Proceed with these changes'* || $plan == *'Required runtime for '* ]]; then
 			refs+=("${out[@]}")
 		elif [ $rc -eq 124 ]; then
 			failed "Flatpak remote $remote didn't answer in 15 seconds, so its apps weren't updated."
 		elif [ $rc -ne 0 ]; then
-			failed "Could not check Flatpak remote $remote for updates, so its apps weren't updated."
+			failed "Could not check Flatpak remote $remote for updates, so its apps weren't updated:" \
+				"$(grep -m1 '^error:' <<<"$plan" || tail -n 1 <<<"$plan")"
 		fi
 	done < <(flatpak remotes --system --columns=name,options | awk '$2 !~ /disabled/ { print $1 }')
 	[ ${#refs[@]} -eq 0 ] || sudo flatpak update -y --noninteractive "${refs[@]}"

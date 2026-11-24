@@ -30,7 +30,7 @@ download_source_rpm() {
 # (pass the count of `make -n`). Without a terminal there is no bar, just a line saying to wait.
 progress_pid='' progress_t0=''
 progress_start() {
-	local total=${1:-} from pct best=0
+	local total=${1:-} from from_byte pct best=0
 	if [ ! -t 1 ]; then
 		[ -n "$progress_t0" ] || echo "Compiling, this takes a while."
 		progress_t0=${progress_t0:-$SECONDS}
@@ -38,11 +38,11 @@ progress_start() {
 	fi
 	# A second bar, for the next part of the same build, carries on the first one's clock.
 	progress_t0=${progress_t0:-$SECONDS}
-	from=$(wc -l <"$log")
+	from=$(wc -l <"$log") from_byte=$(stat -c %s "$log")
 	(
 		# Until stopped, or until the script itself is gone.
 		while kill -0 $$ 2>/dev/null; do
-			pct=$(progress_percent "$total" "$from")
+			pct=$(progress_percent "$total" "$from" "$from_byte")
 			# Never backwards: parallel jobs log out of order, and warnings push the marks away.
 			[ "$pct" -gt "$best" ] && best=$pct
 			progress_draw "$best"
@@ -52,14 +52,19 @@ progress_start() {
 	progress_pid=$!
 }
 
-# How far the build is, in percent: of $1 log lines since line $2, or by the log's last mark. At
-# most 99, as the build still has to end.
+# How far the build is, in percent: of $1 log lines since line $2, or by the last mark logged since
+# byte $3. Only since then, as what's logged before the build has marks too: dnf's "[4/4]" when
+# installing the build dependencies would read as done, and the bar never goes back. At most 99,
+# as the build still has to end.
 progress_percent() {
-	local total=$1 from=$2 last pct=0
+	local total=$1 from=$2 from_byte=$3 start last pct=0
 	if [ -n "$total" ]; then
 		[ "$total" -gt 0 ] && pct=$((($(wc -l <"$log") - from) * 100 / total))
 	else
-		last=$(tail -c 65536 "$log" | grep -aoE '^\[ *[0-9]+%\]|^\[[0-9]+/[0-9]+\]' | tail -n 1)
+		# The last 64KB of it.
+		start=$(($(stat -c %s "$log") - 65536))
+		[ "$start" -gt "$from_byte" ] || start=$from_byte
+		last=$(tail -c +$((start + 1)) "$log" | grep -aoE '^\[ *[0-9]+%\]|^\[[0-9]+/[0-9]+\]' | tail -n 1)
 		last=${last//[][ ]/}
 		case $last in
 		*%) pct=${last%\%} ;;

@@ -12,7 +12,8 @@
 #
 # [held] is not a machine's table: it holds packages at a version, installed on every machine. dnf
 # doesn't update them; provision asks first, when a newer one is out, and writes the new version
-# here on a yes. See hold_packages in scripts/lib/provision/packages.sh.
+# here on a yes. A no is remembered until another version is out (or provision -u). See
+# ask_held_upgrades and hold_packages in scripts/lib/provision/packages.sh.
 
 [held]
 # Unofficial Proton Drive client. Its author also wrote the Proton SDK that it logs in with, so a

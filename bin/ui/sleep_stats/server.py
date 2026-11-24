@@ -21,10 +21,12 @@ import glob
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import webbrowser
 from datetime import datetime
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from fit import robust_line
@@ -100,6 +102,90 @@ TIME_UNITS = {
 }
 
 
+# ---- Wakeup sources: the woke column's name@device+count entries, named for people ----
+
+ACPI_IDS = {
+    "PNP0C0C": "Power button",
+    "PNP0C0D": "Lid",
+    "PNP0C0E": "Sleep button",
+    "PNP0B00": "RTC alarm",
+    "ACPI0003": "Charger",
+}
+SERIO = {"i8042 KBD port": "Keyboard", "i8042 AUX port": "Touchpad (PS/2)"}
+INPUT_KINDS = [  # udev's ID_INPUT_* flags, most specific first
+    ("TOUCHSCREEN", "Touchscreen"), ("TOUCHPAD", "Touchpad"), ("TABLET", "Pen tablet"),
+    ("KEYBOARD", "Keyboard"), ("MOUSE", "Mouse"),
+]
+
+
+def input_kind(sysdir):
+    """What the input devices under a sysfs device are, from udev, or None."""
+    flags = set()
+    # os.walk doesn't follow symlinks, which loop in sysfs (subsystem, driver, ...).
+    inputs = [os.path.join(d, n) for d, dirs, _ in os.walk(sysdir) for n in dirs
+              if re.fullmatch(r"input\d+", n)]
+    for inp in inputs:
+        try:
+            out = subprocess.run(["udevadm", "info", "-q", "property", "-p", inp],
+                                 capture_output=True, text=True, timeout=2).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+        flags |= {k for k, _ in INPUT_KINDS if f"ID_INPUT_{k}=1" in out}
+    return next((name for k, name in INPUT_KINDS if k in flags), None)
+
+
+@lru_cache(maxsize=None)
+def device_name(dev):
+    """A readable name for the device after the @ in a woke entry, as this machine knows it now;
+    the raw name for a device that's gone (an unplugged dock, say); None for one not worth showing."""
+    if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", dev):  # PCI
+        try:
+            out = subprocess.run(["lspci", "-mm", "-s", dev], capture_output=True, text=True,
+                                 timeout=2).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        fields = re.findall(r'"([^"]*)"', out)  # class, vendor, device, ...
+        if fields and fields[0] == "PCI bridge":
+            return None  # only passes on a wake from a device behind it, which shows up itself
+        return fields[2] if len(fields) > 2 else f"PCI {dev}"
+    m = re.fullmatch(r"([A-Z0-9]{7,8}):\d+", dev)  # an ACPI device by its hardware id
+    if m and m[1] in ACPI_IDS:
+        return ACPI_IDS[m[1]]
+    psy = os.path.join(POWER_SUPPLY, dev)
+    if os.path.isdir(psy):
+        if read_sysfs(os.path.join(psy, "type")) == "Mains":
+            return "Charger"
+        m = re.search(r"USBC\d+:0*(\d+)$", dev)
+        return f"USB-C port {m[1]} power" if m else dev
+    desc = read_sysfs(f"/sys/bus/serio/devices/{dev}/description")
+    if desc:
+        return SERIO.get(desc, desc)
+    usb = f"/sys/bus/usb/devices/{dev}"
+    if re.fullmatch(r"\d+-[\d.]+", dev) and os.path.isdir(usb):
+        product = read_sysfs(os.path.join(usb, "product"))
+        kind = input_kind(usb)
+        if product and kind:
+            return f"{product} (USB {kind.lower()})"
+        return product or kind or f"USB {dev}"
+    i2c = f"/sys/bus/i2c/devices/{dev}"
+    if os.path.isdir(i2c):
+        return input_kind(i2c) or read_sysfs(os.path.join(i2c, "name")) or dev
+    return dev
+
+
+def woke_names(woke):
+    """The devices in the woke column, by name, once each in order of appearance. The counts are
+    left out: they count driver events, not presses. One power button press, say, is 2 ACPI wake
+    notifications and 2 status ones, counted by two wakeup sources on the same device (the button
+    driver's, which counts all four, and the ACPI PM core's, which counts the wake ones)."""
+    names = []
+    for entry in filter(None, woke.split(";")):
+        name = device_name(entry.split("@")[-1].rsplit("+", 1)[0])
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
 def parse_timespan(text):
     """A systemd time span like 1h, 90min or '1h 30min' in seconds; a bare number is seconds."""
     text = text.strip()
@@ -153,6 +239,9 @@ def exclusion(row):
         return "not discharging"
     if re.search(r"(^|;)AC\d*@", row.get("woke", "")):
         return "charger plugged in or out"
+    # The battery gained charge: a charger came and went while asleep, between the AC samples.
+    if num(row["used_wh"]) < 0:
+        return "charged while asleep"
     return None
 
 
@@ -191,6 +280,7 @@ def load(csv_path):
             "energy_full_wh": num(r.get("energy_full_wh")),
             "hw_sleep_s": num(r.get("hw_sleep_s")),
             "woke": r.get("woke") or "",
+            "woke_names": woke_names(r.get("woke") or ""),
             "wakeup_irq": r.get("wakeup_irq") or "",
             "status": f"{r.get('status_start')} → {r.get('status_end')}",
             "excluded": reason,

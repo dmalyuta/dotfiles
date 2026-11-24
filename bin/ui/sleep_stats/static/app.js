@@ -228,7 +228,7 @@ function renderScatter(kind) {
       ${r.hw_sleep_s != null ? row('Deepest sleep', `${Math.round((r.hw_sleep_s / r.duration_s) * 100)} %`) : ''}
       ${row('In the fit', r.outlier ? 'no, outlier' : `yes, weight ${r.weight.toFixed(2)}`)}
       ${r.operation !== r.phase ? row('Part of', r.operation) : ''}
-      <div class="w">Woken by: ${esc(r.woke || 'none recorded')}</div>`, ev);
+      <div class="w">Woken by: ${esc(r.woke_names.join(', ') || 'none recorded')}</div>`, ev);
   });
 }
 
@@ -448,7 +448,7 @@ function renderTable() {
       <td class="num">${fmt(r.avg_w, 3)} W</td>
       <td class="num">${r.capacity_start ?? ''}→${r.capacity_end ?? ''} %</td>
       <td class="${r.excluded || r.outlier ? 'dim' : ''}">${r.excluded ? 'no, ' + esc(r.excluded) : r.outlier ? 'no, outlier' : 'yes'}</td>
-      <td class="woke">${esc(r.woke)}</td></tr>`).join('')}</tbody>`;
+      <td class="woke" title="${esc(r.woke)}">${esc(r.woke_names.join(', '))}</td></tr>`).join('')}</tbody>`;
 }
 
 // ---- Page ----

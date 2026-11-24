@@ -11,8 +11,9 @@
 # Running programs keep the library they loaded: log out and back in.
 # `rpm -V PACKAGE` lists the replaced file as changed, `sudo dnf reinstall PACKAGE` undoes it.
 #
-# Usage: patch-library [--build-only] [--impact TEXT] PATCH PACKAGE LIBRARY
-#   PATCH          a patch in this folder, e.g. libinput-touchpad-lag.patch
+# Usage: patch-library [--build-only] [--impact TEXT] PATCH[,PATCH...] PACKAGE LIBRARY
+#   PATCH          a patch in this folder, e.g. libinput-touchpad-lag.patch, or several, separated
+#                  by commas, all built into the one library
 #   PACKAGE        the installed package with the library, e.g. libinput
 #   LIBRARY        the library, e.g. libinput.so for the package's libinput.so.10.13.0, or a
 #                  plugin, which has no version, e.g. KF6IdleTimeWaylandPlugin.so
@@ -35,9 +36,14 @@ while [[ ${1:-} == --* ]]; do
 	esac
 done
 [ $# -eq 3 ] || { sed -n '/^# Usage/,/^#$/p' "$0" | sed 's/^# \?//' >&2; exit 1; }
-patch_file=$here/$1 package=$2 library=$3
-
-[ -f "$patch_file" ] || { echo "No patch $patch_file." >&2; exit 1; }
+patches=$1 package=$2 library=$3
+IFS=, read -ra patch_files <<<"$patches"
+for patch_file in "${patch_files[@]}"; do
+	[ -f "$here/$patch_file" ] || { echo "No patch $here/$patch_file." >&2; exit 1; }
+done
+patch_files=("${patch_files[@]/#/$here/}")
+# The one patch-build.sh applies, and its report names: each in turn while applying them.
+patch_file=${patch_files[0]}
 installed "$package" || { echo "$package isn't installed." >&2; exit 1; }
 # The source package, e.g. kwin-6.8.2-3.fc45 for kwin-libs.
 srpm_name=$(rpm -q --qf '%{SOURCERPM}' "$package") && srpm_name=${srpm_name%.src.rpm}
@@ -46,8 +52,8 @@ lib=$(rpm -ql "$package" | grep -E "/${library//./\\.}\.[0-9]+(\.[0-9]+)+\$" | h
 [ -n "$lib" ] || lib=$(rpm -ql "$package" | grep -E "/${library//./\\.}\$" | head -n 1)
 [ -n "$lib" ] || { echo "No $library in $package." >&2; exit 1; }
 
-# The build for this version and this patch.
-cache=~/.cache/patched-libraries/$srpm_name-$(sha256sum "$patch_file" | cut -c1-12)
+# The build for this version and these patches.
+cache=~/.cache/patched-libraries/$srpm_name-$(cat "${patch_files[@]}" | sha256sum | cut -c1-12)
 built_lib=$cache/$(basename "$lib")
 log=$cache/build.log
 
@@ -59,10 +65,10 @@ build() {
 	installed rpm-build || sudo dnf install -y rpm-build || return
 
 	say "Patching ${srpm_name%-*-*}"
-	echo "Building $srpm_name with $(basename "$patch_file"), see $log"
+	echo "Building $srpm_name with ${patches//,/, }, see $log"
 	rm -rf "$cache"
 	mkdir -p "$cache"
-	basename "$patch_file" >"$cache/patch"
+	echo "$patches" >"$cache/patch"
 	if ! srpm=$(download_source_rpm "$srpm_name" "$tmp"); then
 		failure="Couldn't download the source package $srpm_name."
 		return 1
@@ -84,16 +90,18 @@ build() {
 		return 1
 	fi
 	src=$(dirname "$src")
-	if ! apply_patch "$src"; then
-		failure="$(basename "$patch_file") no longer applies to $srpm_name."
-		return 1
-	fi
+	for patch_file in "${patch_files[@]}"; do
+		if ! apply_patch "$src"; then
+			failure="$(basename "$patch_file") no longer applies to $srpm_name."
+			return 1
+		fi
+	done
 	# Then the spec's %conf and %build.
 	progress_start
 	if ! { "${rpmbuild[@]}" -bf --short-circuit "$spec" &&
 		"${rpmbuild[@]}" -bc --short-circuit "$spec"; } >>"$log" 2>&1; then
 		progress_stop
-		failure="$srpm_name doesn't build with $(basename "$patch_file")."
+		failure="$srpm_name doesn't build with ${patches//,/, }."
 		return 1
 	fi
 	progress_done
@@ -119,7 +127,7 @@ if [ ! -f "$built_lib" ]; then
 	trap 'rm -rf "$tmp"' EXIT
 	if ! build "$tmp"; then
 		report_patch_failure "${failure:-Building failed.}" \
-			"${here/#$HOME/\~}/patch-library --build-only $(basename "$patch_file") $package $library" \
+			"${here/#$HOME/\~}/patch-library --build-only $patches $package $library" \
 			"Couldn't patch $package${impact:+: $impact}."
 		exit 1
 	fi

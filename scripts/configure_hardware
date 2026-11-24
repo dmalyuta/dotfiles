@@ -78,6 +78,8 @@ if is_laptop; then
 	install_sleep_hook sleep-hooks/hibernate-image
 	# Fans off while it hibernates.
 	install_sleep_hook sleep-hooks/hibernate-quiet
+	# Tells KWin a wakeup is from a hibernation, to turn the screen on, see the hook.
+	install_sleep_hook sleep-hooks/hibernate-resumed
 	can_hibernate && set_hibernation_compression_threads
 	can_hibernate && skip_boot_menu_on_resume
 else
@@ -107,9 +109,9 @@ if is_laptop; then
 	step 2 "Patching libinput for the touchpad"
 	patch_library "the touchpad cursor and scrolling will start late" \
 		libinput-touchpad-lag.patch libinput libinput.so
-	step 6 "Patching KWin for touchpad gestures"
-	patch_library "three-finger swipes will switch desktops, not windows" \
-		kwin-touchpad-gestures.patch kwin-libs libkwin.so
+	step 6 "Patching KWin for touchpad gestures and hibernation"
+	patch_library "three-finger swipes will switch desktops, not windows, and the screen will stay black after a hibernation until the touchpad is touched" \
+		kwin-touchpad-gestures.patch,kwin-screens-on-after-hibernation.patch kwin-libs libkwin.so
 	step 4 "Patching Plasma's battery menu"
 	patch_library "the battery menu will list the touchscreen pen's battery" \
 		plasma-battery-absent-devices.patch plasma-workspace-libs libbatterycontrol.so

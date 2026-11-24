@@ -3,7 +3,8 @@
 #
 # Shared by patch-library and ../wine/patch-combase: getting Fedora's source of an installed
 # package, applying a patch to it, and reporting a patch that needs fixing. Source it after
-# functions.sh. It reads the sourcing script's $patch_file, $cache (the build's folder) and $log.
+# functions.sh. It reads the sourcing script's $patch_file, $cache (the build's folder) and $log,
+# and $patch_files, if the build has several patches (applied one at a time, as $patch_file).
 #
 # Author: Danylo Malyuta, 2026.
 
@@ -114,12 +115,16 @@ patch_report() {
 	local what=$1 retry=$2
 	echo "$what"
 	echo
-	echo "Patch:     $patch_file (its description at the top says what it changes and why)"
+	local p
+	for p in "${patch_files[@]:-$patch_file}"; do
+		echo "Patch:     $p (its description at the top says what it changes and why)"
+	done
 	echo "Build log: $log"
 	if [ -n "$kept_source" ]; then
 		echo "Source:    $kept_source"
-		echo "           Fedora's source, prepared as its build does, then committed to git before"
-		echo "           the patch: \`git diff\` there shows the hunks that applied."
+		echo "           Fedora's source, prepared as its build does (and with the patches before"
+		echo "           $(basename "$patch_file"), if any), then committed to git before it: \`git diff\`"
+		echo "           there shows the hunks that applied."
 	fi
 	echo
 	echo "To fix it, update the patch for this source, along with its description (or drop it, if"

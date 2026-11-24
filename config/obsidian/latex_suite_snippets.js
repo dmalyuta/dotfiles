@@ -344,7 +344,7 @@ export default [
     { trigger: "<=", replacement: "\\leq", options: "mA" },
     { trigger: ">>", replacement: "\\gg", options: "mA" },
     { trigger: "<<", replacement: "\\ll", options: "mA" },
-    { trigger: "~", replacement: "\\sim", options: "mA" },
+    { trigger: "~~", replacement: "\\sim", options: "mA" },
     { trigger: "~=", replacement: "\\simeq", options: "mA" },
     { trigger: "prop", replacement: "\\propto", options: "mA" },
 
@@ -378,9 +378,11 @@ export default [
     { trigger: "LL", replacement: "\\mathcal{L}", options: "mA" },
     { trigger: "HH", replacement: "\\mathcal{H}", options: "mA" },
     { trigger: "CC", replacement: "\\mathbb{C}", options: "mA" },
-    { trigger: "RR", replacement: "\\mathbb{R}", options: "mA" },
-    { trigger: "ZZ", replacement: "\\mathbb{Z}", options: "mA" },
-    { trigger: "NN", replacement: "\\mathbb{N}", options: "mA" },
+    { trigger: "RR", replacement: "\\R", options: "mA" },
+    { trigger: "RRp", replacement: "\\Rp", options: "mA" },
+    { trigger: "RRpp", replacement: "\\Rpp", options: "mA" },
+    { trigger: "ZZ", replacement: "\\Z", options: "mA" },
+    { trigger: "NN", replacement: "\\N", options: "mA" },
     { trigger: "QQ", replacement: "\\mathbb{Q}", options: "mA" },
 
     // Handle spaces and backslashes
@@ -876,27 +878,63 @@ export default [
         description: "Covariance",
     },
     {
+        trigger: "corr",
+        replacement: "\\correlation{$0}{$1} ",
+        options: "mA",
+        description: "Correlation",
+    },
+    {
+        trigger: "acorr",
+        replacement: "\\autocorrelation{$1}{$2}[${0:x}] $3",
+        options: "mA",
+        description: "Autocorrelation",
+    },
+    {
+        trigger: "acov",
+        replacement: "\\autocovariance{$1}{$2}[${0:x}] $3",
+        options: "mA",
+        description: "Autocovariance",
+    },
+    {
+        trigger: "stdv",
+        replacement: "\\stddev{$0} ",
+        options: "mA",
+        description: "Standard deviation",
+    },
+    {
+        trigger: "mean",
+        replacement: "\\mean{$0} ",
+        options: "mA",
+        description: "Mean",
+    },
+    {
         trigger: "sim",
         replacement: "\\sim ",
         options: "mA",
     },
     {
         trigger: "GRV",
-        replacement: "\\GRV{${0:\\mu}}{${1:\\Sigma}} $2",
+        replacement: "\\GRV{${0:\\mu}}{${1:\\Sigma}} ",
         options: "mA",
         description: "Gaussian Random Variable",
     },
     {
         trigger: "URV",
-        replacement: "\\URV{${0:0}}{${1:1}} $2",
+        replacement: "\\URV{${0:0}}{${1:1}} ",
         options: "mA",
         description: "Uniform Random Variable",
+    },
+    {
+        trigger: "dirac",
+        replacement: "\\dirac($0) ",
+        options: "mA",
+        description: "Dirac delta function",
     },
 
     // Calculus.
     {
         trigger: ":d",
-        replacement: "\\d $2",
+        replacement: "\\d ",
         options: "mA",
         description: "upright d",
     },

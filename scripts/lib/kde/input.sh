@@ -5,13 +5,42 @@
 # the on-screen keyboard.
 
 # Since Plasma 6.7, KWin's Vulkan path keeps a context on the NVIDIA dGPU, which then never
-# suspends. KWin renders with OpenGL on the iGPU anyway. Plasma reads this file at login.
+# suspends. On the laptop KWin renders with OpenGL on the iGPU anyway. Not on the desktop, whose
+# screens are on the NVIDIA card: there KWin uses Vulkan to copy buffers between the GPUs, and its
+# OpenGL fallback is slow on NVIDIA (KDE bug 517987), which makes the cursor choppy. Plasma reads
+# this file at login.
 keep_kwin_off_vulkan() {
-	if has_nvidia; then
+	if is_laptop && has_nvidia; then
 		mkdir -p "${kwin_env%/*}"
 		echo 'export KWIN_DISABLE_VULKAN=1' >"$kwin_env"
 	else
 		rm -f "$kwin_env"
+	fi
+}
+
+# On the desktop KWin only drives the NVIDIA card, which has the screens. It otherwise also takes
+# the CPU's iGPU, with nothing plugged in, as a second GPU, and copies between the two make the
+# cursor choppy (and log "Failed to allocate a graphics buffer for a swapchain"). A screen plugged
+# into the motherboard then stays dark. The card's number can change between boots, so the file
+# looks it up at each login.
+keep_kwin_on_nvidia() {
+	if ! is_laptop && has_nvidia; then
+		mkdir -p "${kwin_gpu_env%/*}"
+		cat >"$kwin_gpu_env" <<'EOF'
+# KWin drives only the NVIDIA card, see keep_kwin_on_nvidia in the dotfiles' scripts/lib/kde/input.sh.
+for card in /sys/class/drm/card*; do
+	case ${card##*/} in *-*) continue ;; esac
+	case $(readlink "$card/device/driver") in
+	*/nvidia)
+		export KWIN_DRM_DEVICES=/dev/dri/${card##*/}
+		break
+		;;
+	esac
+done
+unset card
+EOF
+	else
+		rm -f "$kwin_gpu_env"
 	fi
 }
 

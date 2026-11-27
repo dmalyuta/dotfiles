@@ -25,6 +25,7 @@ remember_settings
 
 step "Configuring KDE input devices"
 keep_kwin_off_vulkan
+keep_kwin_on_nvidia
 configure_keyboard_and_cursor
 configure_pointer_devices
 # Three-finger swipes switch windows (and rows) every 2.5 mm the fingers move, rather than 5 mm,

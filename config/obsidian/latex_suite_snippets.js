@@ -152,23 +152,6 @@ export default [
     { trigger: "bf", replacement: "\\mathbf{$0}", options: "mA" },
     { trigger: "rm", replacement: "\\mathrm{$0}$1", options: "mA" },
 
-    // Linear algebra
-    { trigger: /([^\\])(det)/, replacement: "[[0]]\\[[1]]", options: "rmA" },
-    { trigger: "trace", replacement: "\\trace ", options: "mA" },
-    { trigger: "spec", replacement: "\\spectrum{$0} $1", options: "mA" },
-    {
-        trigger: "SPD",
-        replacement: "\\SPD{$0} $1",
-        options: "mA",
-        description: "Symmetric positive definite matrix",
-    },
-    {
-        trigger: "SPSD",
-        replacement: "\\SPSD{$0} $1",
-        options: "mA",
-        description: "Symmetric positive semi-definite matrix",
-    },
-
     // More operations
     { trigger: "([a-zA-Z])hat", replacement: "\\hat{[[0]]}", options: "rmA" },
     { trigger: "([a-zA-Z])bar", replacement: "\\bar{[[0]]}", options: "rmA" },
@@ -355,6 +338,12 @@ export default [
         options: "mA",
         excludedMacros: ["ce"],
     },
+    {
+        trigger: "<-",
+        replacement: "\\gets",
+        options: "mA",
+        excludedMacros: ["ce"],
+    },
     { trigger: "iff", replacement: "\\Leftrightarrow", options: "mA" },
     { trigger: "!>", replacement: "\\mapsto", options: "mA" },
     { trigger: "=>", replacement: "\\implies", options: "mA" },
@@ -378,9 +367,9 @@ export default [
     { trigger: "LL", replacement: "\\mathcal{L}", options: "mA" },
     { trigger: "HH", replacement: "\\mathcal{H}", options: "mA" },
     { trigger: "CC", replacement: "\\mathbb{C}", options: "mA" },
-    { trigger: "RR", replacement: "\\R", options: "mA" },
-    { trigger: "RRp", replacement: "\\Rp", options: "mA" },
-    { trigger: "RRpp", replacement: "\\Rpp", options: "mA" },
+    { trigger: "RR", replacement: "\\R^{$0}", options: "mA" },
+    { trigger: "RRp", replacement: "\\Rp^{$0}", options: "mA" },
+    { trigger: "RRpp", replacement: "\\Rpp^{$0}", options: "mA" },
     { trigger: "ZZ", replacement: "\\Z", options: "mA" },
     { trigger: "NN", replacement: "\\N", options: "mA" },
     { trigger: "QQ", replacement: "\\mathbb{Q}", options: "mA" },
@@ -549,6 +538,7 @@ export default [
         options: "mv",
     },
     { trigger: "C", replacement: "\\cancel{ ${VISUAL} }", options: "mv" },
+    { trigger: "|", replacement: "\\abs{ ${VISUAL} }", options: "mv" },
     {
         trigger: "K",
         replacement: "\\cancelto{ $0 }{ ${VISUAL} }",
@@ -647,6 +637,7 @@ export default [
     { trigger: "(", replacement: "(${VISUAL})", options: "mv" },
     { trigger: "[", replacement: "[${VISUAL}]", options: "mv" },
     { trigger: "{", replacement: "{${VISUAL}}", options: "mv" },
+    { trigger: ":{", replacement: "\\{$0\\}", options: "mA" },
     { trigger: "(", replacement: "($0)$1", options: "mA" },
     { trigger: "{", replacement: "{$0}$1", options: "mA" },
     { trigger: "[", replacement: "[$0]$1", options: "mA" },
@@ -829,7 +820,7 @@ export default [
         options: "mA",
     },
     {
-        trigger: "abs",
+        trigger: "||",
         replacement: "\\abs{$0} $1",
         options: "mA",
         description: "Absolute value",
@@ -850,6 +841,23 @@ export default [
         trigger: "!",
         replacement: "\\unique ",
         options: "mA",
+    },
+    {
+        // Only a standalone "o", not the end of a word like "to" or "\pho".
+        trigger: /(?<![a-zA-Z\\])o /,
+        replacement: "\\compose ",
+        options: "mA",
+    },
+    {
+        trigger: "1f",
+        replacement: "\\idfunc{$0} ",
+        options: "mA",
+    },
+    {
+        trigger: "op",
+        replacement: "\\op{$0} ",
+        options: "mA",
+        description: "Operator",
     },
 
     // Statistics.
@@ -953,6 +961,18 @@ export default [
     },
 
     // Control systems.
+    {
+        trigger: "cl",
+        replacement: "\\cl ",
+        options: "mA",
+        description: "Closed-loop",
+    },
+    {
+        trigger: "ss",
+        replacement: "\\ss ",
+        options: "mA",
+        description: "Steady-state",
+    },
     {
         trigger: "LT",
         replacement: "\\Laplace{$0}",
@@ -1060,10 +1080,22 @@ export default [
         description: "Bracketed matrix",
     },
     {
+        trigger: "DMat",
+        replacement: "\\diagmat{$0} ",
+        options: "mA",
+        description: "Diagonal matrix",
+        priority: 100,
+    },
+    {
         trigger: /([A-Za-z)\]}|])T /,
         replacement: "[[0]]\\T ",
         options: "rmA",
         description: "Transpose",
+    },
+    {
+        trigger: "span",
+        replacement: "\\linspan ",
+        options: "mA",
     },
     {
         trigger: "skw",
@@ -1120,10 +1152,33 @@ export default [
         description: "Set builder {x | P(x)}",
     },
     {
+        trigger: "card",
+        replacement: "\\cardinality{$0} ",
+        options: "mA",
+        description: "Cardinality",
+    },
+    {
         trigger: "eqc",
         replacement: "\\eqcomment{$0}$1",
         options: "mA",
         description: "Gray comment next to an equation",
+    },
+    { trigger: /([^\\])(det)/, replacement: "[[0]]\\[[1]]", options: "rmA" },
+    { trigger: "trace", replacement: "\\trace ", options: "mA" },
+    { trigger: "diag", replacement: "\\diag ", options: "mA" },
+    { trigger: "spec", replacement: "\\spectrum{$0} $1", options: "mA" },
+    { trigger: "dim", replacement: "\\dim ", options: "mA" },
+    {
+        trigger: "SPD",
+        replacement: "\\SPD{$0} $1",
+        options: "mA",
+        description: "Symmetric positive definite matrix",
+    },
+    {
+        trigger: "SPSD",
+        replacement: "\\SPSD{$0} $1",
+        options: "mA",
+        description: "Symmetric positive semi-definite matrix",
     },
 
     // Rotations, rigid bodies and quaternions.
@@ -1209,6 +1264,16 @@ export default [
     {
         trigger: "argmin",
         replacement: "\\argmin_{$0} $1",
+        options: "mA",
+    },
+    {
+        trigger: "max",
+        replacement: "\\max_{$0} $1",
+        options: "mA",
+    },
+    {
+        trigger: "min",
+        replacement: "\\min_{$0} $1",
         options: "mA",
     },
 ];

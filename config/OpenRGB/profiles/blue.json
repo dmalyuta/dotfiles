@@ -42,7 +42,7 @@
                     "name": "DRAM LED 8"
                 }
             ],
-            "location": "I2C: SMBus PIIX4 adapter port 0 at 0b00 (/dev/i2c-6), address 0x71",
+            "location": "I2C: SMBus PIIX4 adapter port 0 at 0b00 (/dev/i2c-1), address 0x71",
             "modes": [
                 {
                     "brightness": 0,
@@ -248,7 +248,7 @@
                     "name": "DRAM LED 8"
                 }
             ],
-            "location": "I2C: SMBus PIIX4 adapter port 0 at 0b00 (/dev/i2c-6), address 0x73",
+            "location": "I2C: SMBus PIIX4 adapter port 0 at 0b00 (/dev/i2c-1), address 0x73",
             "modes": [
                 {
                     "brightness": 0,
@@ -1578,6 +1578,224 @@
                         "width": 0
                     },
                     "name": "Addressable RGB Header 4",
+                    "type": 1
+                }
+            ]
+        },
+        {
+            "active_mode": 0,
+            "colors": [
+                16711680,
+                16711680,
+                16711680,
+                16711680,
+                16711680,
+                16711680,
+                16711680,
+                16711680,
+                16711680,
+                16711680,
+                16711680,
+                16711680,
+                16711680
+            ],
+            "description": "Razer Device, Black",
+            "display_name": "",
+            "flags": 1,
+            "leds": [
+                {
+                    "name": "Logo"
+                },
+                {
+                    "name": "Scroll Wheel"
+                },
+                {
+                    "name": "LED Strip LED 1"
+                },
+                {
+                    "name": "LED Strip LED 2"
+                },
+                {
+                    "name": "LED Strip LED 3"
+                },
+                {
+                    "name": "LED Strip LED 4"
+                },
+                {
+                    "name": "LED Strip LED 5"
+                },
+                {
+                    "name": "LED Strip LED 6"
+                },
+                {
+                    "name": "LED Strip LED 7"
+                },
+                {
+                    "name": "LED Strip LED 8"
+                },
+                {
+                    "name": "LED Strip LED 9"
+                },
+                {
+                    "name": "LED Strip LED 10"
+                },
+                {
+                    "name": "LED Strip LED 11"
+                }
+            ],
+            "location": "HID: /dev/hidraw4",
+            "modes": [
+                {
+                    "brightness": 255,
+                    "brightness_max": 255,
+                    "brightness_min": 0,
+                    "color_mode": 1,
+                    "colors_max": 0,
+                    "colors_min": 0,
+                    "direction": 0,
+                    "flags": 48,
+                    "name": "Direct",
+                    "speed": 0,
+                    "speed_max": 0,
+                    "speed_min": 0
+                },
+                {
+                    "brightness": 0,
+                    "brightness_max": 0,
+                    "brightness_min": 0,
+                    "color_mode": 0,
+                    "colors_max": 0,
+                    "colors_min": 0,
+                    "direction": 0,
+                    "flags": 0,
+                    "name": "Off",
+                    "speed": 0,
+                    "speed_max": 0,
+                    "speed_min": 0
+                },
+                {
+                    "brightness": 255,
+                    "brightness_max": 255,
+                    "brightness_min": 0,
+                    "color_mode": 2,
+                    "colors": [
+                        0
+                    ],
+                    "colors_max": 1,
+                    "colors_min": 1,
+                    "direction": 0,
+                    "flags": 80,
+                    "name": "Static",
+                    "speed": 0,
+                    "speed_max": 0,
+                    "speed_min": 0
+                },
+                {
+                    "brightness": 255,
+                    "brightness_max": 255,
+                    "brightness_min": 0,
+                    "color_mode": 2,
+                    "colors": [
+                        0
+                    ],
+                    "colors_max": 2,
+                    "colors_min": 1,
+                    "direction": 0,
+                    "flags": 208,
+                    "name": "Breathing",
+                    "speed": 0,
+                    "speed_max": 0,
+                    "speed_min": 0
+                },
+                {
+                    "brightness": 255,
+                    "brightness_max": 255,
+                    "brightness_min": 0,
+                    "color_mode": 0,
+                    "colors_max": 0,
+                    "colors_min": 0,
+                    "direction": 0,
+                    "flags": 16,
+                    "name": "Spectrum Cycle",
+                    "speed": 0,
+                    "speed_max": 0,
+                    "speed_min": 0
+                },
+                {
+                    "brightness": 255,
+                    "brightness_max": 255,
+                    "brightness_min": 0,
+                    "color_mode": 0,
+                    "colors_max": 0,
+                    "colors_min": 0,
+                    "direction": 1,
+                    "flags": 18,
+                    "name": "Wave",
+                    "speed": 0,
+                    "speed_max": 0,
+                    "speed_min": 0
+                },
+                {
+                    "brightness": 255,
+                    "brightness_max": 255,
+                    "brightness_min": 0,
+                    "color_mode": 2,
+                    "colors": [
+                        0
+                    ],
+                    "colors_max": 1,
+                    "colors_min": 1,
+                    "direction": 0,
+                    "flags": 81,
+                    "name": "Reactive",
+                    "speed": 2,
+                    "speed_max": 1,
+                    "speed_min": 3
+                }
+            ],
+            "name": "Razer Basilisk V3 Pro 35K (Wired)",
+            "serial": "",
+            "type": 6,
+            "vendor": "Razer",
+            "version": "v2.50",
+            "zones": [
+                {
+                    "display_name": "",
+                    "flags": 0,
+                    "leds_count": 1,
+                    "leds_max": 1,
+                    "leds_min": 1,
+                    "matrix_map": {
+                        "height": 0,
+                        "width": 0
+                    },
+                    "name": "Logo",
+                    "type": 0
+                },
+                {
+                    "display_name": "",
+                    "flags": 0,
+                    "leds_count": 1,
+                    "leds_max": 1,
+                    "leds_min": 1,
+                    "matrix_map": {
+                        "height": 0,
+                        "width": 0
+                    },
+                    "name": "Scroll Wheel",
+                    "type": 0
+                },
+                {
+                    "display_name": "",
+                    "flags": 0,
+                    "leds_count": 11,
+                    "leds_max": 11,
+                    "leds_min": 11,
+                    "matrix_map": {
+                        "height": 0,
+                        "width": 0
+                    },
+                    "name": "LED Strip",
                     "type": 1
                 }
             ]

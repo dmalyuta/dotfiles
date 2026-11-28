@@ -347,6 +347,7 @@ export default [
     { trigger: "iff", replacement: "\\Leftrightarrow", options: "mA" },
     { trigger: "!>", replacement: "\\mapsto", options: "mA" },
     { trigger: "=>", replacement: "\\implies", options: "mA" },
+    { trigger: "=!>", replacement: "\\centernot\\implies", options: "mA" },
     { trigger: "=<", replacement: "\\impliedby", options: "mA" },
 
     { trigger: "and", replacement: "\\cap", options: "wmA" },
@@ -368,8 +369,8 @@ export default [
     { trigger: "HH", replacement: "\\mathcal{H}", options: "mA" },
     { trigger: "CC", replacement: "\\mathbb{C}", options: "mA" },
     { trigger: "RR", replacement: "\\R^{$0}", options: "mA" },
-    { trigger: "RRp", replacement: "\\Rp^{$0}", options: "mA" },
-    { trigger: "RRpp", replacement: "\\Rpp^{$0}", options: "mA" },
+    { trigger: "R+ ", replacement: "\\Rp^{$0}", options: "mA" },
+    { trigger: "R++", replacement: "\\Rpp^{$0}", options: "mA" },
     { trigger: "ZZ", replacement: "\\Z", options: "mA" },
     { trigger: "NN", replacement: "\\N", options: "mA" },
     { trigger: "QQ", replacement: "\\mathbb{Q}", options: "mA" },
@@ -619,7 +620,7 @@ export default [
         priority: 1,
     },
     {
-        trigger: "lnorm",
+        trigger: "Lnorm",
         replacement: "\\norm[$0]{$1} ",
         options: "mA",
         priority: 1,
@@ -788,6 +789,11 @@ export default [
 
     // Generic math.
     {
+        trigger: "by",
+        replacement: "\\by ",
+        options: "mA",
+    },
+    {
         trigger: "def",
         replacement: "\\define ",
         options: "mA",
@@ -838,7 +844,7 @@ export default [
         description: "Sequence",
     },
     {
-        trigger: "!",
+        trigger: "! ",
         replacement: "\\unique ",
         options: "mA",
     },
@@ -858,6 +864,20 @@ export default [
         replacement: "\\op{$0} ",
         options: "mA",
         description: "Operator",
+    },
+    {
+        // C1, C2, Cn, Ck, ... -> \Continuous{1}{}. Not after a letter or a
+        // backslash (e.g. \Cn), and not "Co" so that "Cov" still works.
+        trigger: /(?<![A-Za-z\\])C([0-9]|[a-np-z])/,
+        replacement: "\\continuous{[[0]]}[$0]",
+        options: "rmA",
+        description: "Continuously differentiable functions",
+    },
+    {
+        trigger: "smooth",
+        replacement: "\\smooth[$0]",
+        options: "mA",
+        description: "Smooth functions",
     },
 
     // Statistics.
@@ -958,6 +978,11 @@ export default [
         replacement: "\\grad[$0] $1",
         options: "mA",
         description: "Gradient",
+    },
+    {
+        trigger: "DD",
+        replacement: "\\Diff ",
+        options: "mA",
     },
 
     // Control systems.

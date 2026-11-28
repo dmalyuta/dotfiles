@@ -54,6 +54,9 @@ mkdir -p "$(dirname "$obsidian_flags")"
 touch "$obsidian_flags"
 sed -i '/^--touch-slop-distance=/d' "$obsidian_flags"
 echo --touch-slop-distance=4 >>"$obsidian_flags"
+# No SELinux alert popups. setroubleshoot still logs each denial with its analysis to the journal
+# (journalctl -t setroubleshoot), and sealert -l <id> shows one in full.
+hide_autostart_entry sealertauto.desktop
 
 step "Setting the KDE global shortcuts"
 set_global_shortcuts

@@ -118,3 +118,18 @@ shadow_desktop_entry() {
 		rm -f "$mine"
 	fi
 }
+
+# Keep the system's autostart entry $1 (a file name in /etc/xdg/autostart) from starting at login,
+# through a copy in the user's autostart folder that says Hidden=true, and stop the running one.
+# Plasma starts autostart entries through systemd's generator, which ignores
+# X-GNOME-Autostart-enabled=false (what KDE's own Autostart settings may write).
+hide_autostart_entry() {
+	local mine=~/.config/autostart/$1
+	[ -f /etc/xdg/autostart/"$1" ] || return 0
+	mkdir -p ~/.config/autostart
+	printf '[Desktop Entry]\nType=Application\nHidden=true\n' >"$mine"
+	# The reload reruns the generator, so the entry's service unit goes away too.
+	systemctl --user daemon-reload
+	systemctl --user stop "app-${1%.desktop}@autostart.service" 2>/dev/null
+	return 0
+}

@@ -8,6 +8,23 @@
 #
 # Author: Danylo Malyuta, 2026.
 
+# Build with the system's tools and libraries only, as Fedora's own builds do: nothing under $HOME
+# on PATH, and none of the variables that point compilers, CMake, pkg-config or Python elsewhere.
+# CMake looks for packages and libraries next to each folder on PATH, so ~/anaconda3/bin (see
+# home/.local.bashrc) had it find Anaconda's Qt, wayland-scanner and gettext, and the link failed.
+system_build_env() {
+	local dirs dir path=''
+	IFS=: read -ra dirs <<<"$PATH"
+	for dir in "${dirs[@]}"; do
+		[[ $dir == /* && $dir != "$HOME" && $dir != "$HOME"/* ]] && path+=${path:+:}$dir
+	done
+	export PATH=$path
+	unset CMAKE_PREFIX_PATH CMAKE_LIBRARY_PATH CMAKE_INCLUDE_PATH CMAKE_PROGRAM_PATH PKG_CONFIG_PATH \
+		LD_LIBRARY_PATH LIBRARY_PATH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH PYTHONPATH PYTHONHOME \
+		CONDA_PREFIX CONDA_DEFAULT_ENV
+}
+system_build_env
+
 # Download source package $1 into folder $2 and print its path. Only from Fedora's source repos, and
 # without input: dnf would otherwise ask to import other repos' keys, a question hidden in the log.
 #

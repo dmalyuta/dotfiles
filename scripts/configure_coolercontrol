@@ -1,0 +1,57 @@
+#!/bin/bash
+#
+# Keep CoolerControl's settings in the repo: links its files in /etc/coolercontrol to the ones in
+# config/coolercontrol/desktop or config/coolercontrol/laptop. Its daemon saves each file in place,
+# so a change made in the CoolerControl app is written through the link, into the repo. On a kind
+# of machine the repo has no settings for yet, it first copies this machine's into the repo. Run
+# by provision, and safe to re-run on its own.
+#
+# Usage: configure_coolercontrol
+#
+# Author: Danylo Malyuta, 2026.
+
+dotfiles=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+. "$dotfiles"/scripts/functions.sh
+
+etc=/etc/coolercontrol
+repo=$(coolercontrol_settings)
+# Not the password, the API tokens or the TLS key and certificate, which the daemon makes itself
+# and which stay out of git, nor plugins, a link to /var/lib/coolercontrol.
+files=(config.toml config-ui.json overrides.toml modes.json alerts.json calibrations.json)
+
+installed coolercontrold || exit 0
+
+# What to do with each file: link it, copy it into the repo first, or leave it.
+to_link=() to_import=()
+for f in "${files[@]}"; do
+	[ "$(readlink "$etc/$f")" = "$repo/$f" ] && continue
+	if [ -e "$repo/$f" ]; then
+		to_link+=("$f")
+	elif [ -f "$etc/$f" ]; then
+		to_import+=("$f")
+	fi
+done
+[ ${#to_link[@]} -eq 0 ] && [ ${#to_import[@]} -eq 0 ] && exit 0
+
+# Stopped while the links change, else it would save the settings it has loaded over them.
+was_active=
+systemctl is-active -q coolercontrold && was_active=1 && sudo systemctl stop coolercontrold
+
+mkdir -p "$repo"
+for f in "${to_import[@]}"; do
+	cp "$etc/$f" "$repo/$f"
+	say "Copied this machine's $f into ${repo#"$dotfiles"/}."
+done
+sudo mkdir -p "$etc"
+for f in "${to_link[@]}" "${to_import[@]}"; do
+	# The repo's version wins. One that differs is kept as *.orig.
+	if [ -f "$etc/$f" ] && [ ! -L "$etc/$f" ] && ! cmp -s "$etc/$f" "$repo/$f"; then
+		sudo mv "$etc/$f" "$etc/$f.orig"
+		say "Kept the previous $etc/$f as $f.orig."
+	fi
+	sudo ln -sfn "$repo/$f" "$etc/$f"
+done
+say "Linked CoolerControl's settings to ${repo#"$dotfiles"/}."
+
+[ -n "$was_active" ] && sudo systemctl start coolercontrold
+exit 0

@@ -1,0 +1,48 @@
+PowerDevil: lift the idle dimming when the dim action is unloaded, so a screen that went away
+while dimmed doesn't come back dimmed for good.
+
+When the system is idle, PowerDevil dims the screen to 30% (a dimming factor KWin applies on top
+of the brightness) and lifts it again at the first input. The factor is kept by PowerDevil's
+screen brightness controller, under the dim action's name. But PowerDevil deletes the dim action
+whenever no screen can change brightness any more (Core::refreshActions, after the screens
+change), and makes a new one once a screen is back. With NVIDIA's driver the screen goes away at
+each sleep, so after an idle sleep the screen came back with the old action's 30% still applied,
+and the new action, which never dimmed, never lifted it: the screen stayed dark until another
+idle dim and input, or a restart of PowerDevil. Now the dim action lifts its dimming when it is
+deleted while dimmed. (Core deletes its actions before the brightness controller.)
+
+Applied by scripts/patches/patch-library, see scripts/configure_hardware.
+
+diff --git a/daemon/actions/bundled/dimdisplay.cpp b/daemon/actions/bundled/dimdisplay.cpp
+--- a/daemon/actions/bundled/dimdisplay.cpp
++++ b/daemon/actions/bundled/dimdisplay.cpp
+@@ -36,6 +36,18 @@
+     m_inhibitScreen = policyAgent->unavailablePolicies() & PowerDevil::PolicyAgent::ChangeScreenSettings;
+ }
+ 
++DimDisplay::~DimDisplay()
++{
++    // Core deletes this action when no screen can change brightness any more, e.g. when NVIDIA's
++    // screen goes away for a sleep, and makes a new one once a screen is back. The dimming is kept
++    // by the screen brightness controller, not by this action, and would apply to that screen as
++    // it comes back, with nothing to lift it: the new action never dimmed. Lift it here instead.
++    if (m_dimmed) {
++        qCDebug(POWERDEVIL) << "DimDisplay: restoring brightness on unload";
++        core()->screenBrightnessController()->setDimmingRatio(DIMMING_ID, 1.0);
++    }
++}
++
+ void DimDisplay::onWakeupFromIdle()
+ {
+     if (!m_dimmed) {
+diff --git a/daemon/actions/bundled/dimdisplay.h b/daemon/actions/bundled/dimdisplay.h
+--- a/daemon/actions/bundled/dimdisplay.h
++++ b/daemon/actions/bundled/dimdisplay.h
+@@ -18,6 +18,7 @@
+     Q_OBJECT
+ public:
+     explicit DimDisplay(QObject *parent);
++    ~DimDisplay() override;
+ 
+ protected:
+     void onWakeupFromIdle() override;

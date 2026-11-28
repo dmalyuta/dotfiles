@@ -92,13 +92,16 @@ set_up_webcam_mic() {
 	sudo systemctl enable --now webcam-guard
 }
 
-# Grafana needs to read /home.
+# Grafana needs to read /home. Its plugins' sockets go in its private /tmp: its service puts them in
+# /run/grafana, where Fedora's SELinux policy for it (grafana-selinux) lets it make files but not
+# sockets, so every plugin failed to start with a denial.
 configure_grafana() {
 	# Do NOT chmod -R here.
 	chmod o+rx "$HOME"
 	if write_root_file /etc/systemd/system/grafana-server.service.d/override.conf <<'EOF'; then
 [Service]
 ProtectHome=false
+Environment=PLUGIN_UNIX_SOCKET_DIR=/tmp
 EOF
 		sudo systemctl daemon-reload
 		sudo systemctl try-restart grafana-server

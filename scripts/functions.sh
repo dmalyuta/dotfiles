@@ -72,6 +72,11 @@ has_nvidia() {
 	lspci -d 10de: | grep -qE 'VGA|3D' || compgen -G '/proc/driver/nvidia/gpus/*' >/dev/null
 }
 
+# The repo's CoolerControl settings for this kind of machine, see scripts/configure_coolercontrol.
+coolercontrol_settings() {
+	echo "$dotfiles/config/coolercontrol/$(is_laptop && echo laptop || echo desktop)"
+}
+
 # The version of the installed NVIDIA driver, empty if none.
 nvidia_version() { installed xorg-x11-drv-nvidia && rpm -q --qf '%{VERSION}' xorg-x11-drv-nvidia; }
 

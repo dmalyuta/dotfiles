@@ -103,7 +103,10 @@ ask_questions() {
 		want_nct6775=1
 		want_openrgb=1
 	fi
-	if ! installed coolercontrol && ask cc_backup "Restore CoolerControl settings from backup?"; then
+	# Only for a kind of machine whose CoolerControl settings aren't in the repo yet: the backup's
+	# then get copied into it, see scripts/configure_coolercontrol.
+	if ! installed coolercontrol && [ ! -d "$(coolercontrol_settings)" ] &&
+		ask cc_backup "Restore CoolerControl settings from backup?"; then
 		while true; do
 			read -e -p "Path to the CoolerControl backup file: " -r cc_backup
 			cc_backup="${cc_backup/#\~/$HOME}"

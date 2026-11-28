@@ -1,0 +1,26 @@
+# CoolerControl display-name overrides.
+# Managed by coolercontrold: comments are not preserved on rewrite.
+# Hand edits are applied at the next daemon startup.
+
+[devices.00a4da18625f56275c89e2fcd25a83c08c5ad3326452fa7e252fcc8a89c92493]
+
+[devices.00a4da18625f56275c89e2fcd25a83c08c5ad3326452fa7e252fcc8a89c92493.channels]
+fan1 = { label = "Front and Rear Fans" }
+fan2 = { label = "AIO Radiator Fans" }
+fan3 = { label = "Top Little Fan" }
+fan6 = { label = "VRM Fan" }
+
+[devices.19e098e312e1b1b39163a343ea22b6ea17f18ec1a803ffe0ce44f5bacd6076ee]
+
+[devices.19e098e312e1b1b39163a343ea22b6ea17f18ec1a803ffe0ce44f5bacd6076ee.channels]
+sensor1 = { label = "max(cpu, gpu)" }
+
+[devices.b6d02588487877ec3238ea90ec100fdbb64c4a4bd72a37fcaf8961bbe9f9741f]
+
+[devices.b6d02588487877ec3238ea90ec100fdbb64c4a4bd72a37fcaf8961bbe9f9741f.channels]
+"GPU Temp" = { label = "NVIDIA RTX 5090 Temp" }
+
+[devices.c1c4f573af5adb37f4b2b21c38e7ab00131dec4e073a10af87799b5e930fee88]
+
+[devices.c1c4f573af5adb37f4b2b21c38e7ab00131dec4e073a10af87799b5e930fee88.channels]
+temp1 = { label = "AMD Ryzen 9950X3D Temp Tctl" }

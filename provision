@@ -223,7 +223,7 @@ set_up_git_filters
 link_dotfiles
 set_up_bashrc
 
-step "Configuring Git, the fan sensors and OpenRGB"
+step "Configuring Git, the fan sensors, CoolerControl and OpenRGB"
 # Edit commit messages and the like in VS Code.
 git config --global core.editor "code --wait"
 if [ -n "${want_nct6775:-}" ]; then
@@ -231,6 +231,8 @@ if [ -n "${want_nct6775:-}" ]; then
 	echo nct6775 | write_root_file /etc/modules-load.d/nct6775.conf
 fi
 [ -n "${cc_backup:-}" ] && sudo tar -xvf "$cc_backup" -C /
+# CoolerControl's settings, linked to the repo's (or a backup's copied into it).
+bash "$dotfiles"/scripts/configure_coolercontrol
 [ -n "${want_openrgb:-}" ] && configure_openrgb
 
 if [ -n "${want_obs:-}" ]; then

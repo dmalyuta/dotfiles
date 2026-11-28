@@ -1,28 +1,29 @@
 KWin: with NVIDIA's driver, time frames from the vblank, not from when the pageflip event was sent.
 
-NVIDIA's driver has no DRM vblank support (drmWaitVBlank fails with EOPNOTSUPP, unless
-nvidia-drm.vblank=1, which has been reported to slow a desktop to 2 fps). The kernel then stamps
-each pageflip event with the time it was sent (drm_crtc_send_vblank_event), which is the vblank's
-plus a delay: measured on the desktop's 75 Hz screen, under 3 ms for 90% of the frames, up to
-7.5 ms. KWin times its next commit from that timestamp, with a safety margin of 1.5 to 4.5 ms, so
-after a late timestamp the commit misses the vblank and the frame shows one refresh late. It
-shows most with the cursor, which moves on its own plane in commits of their own: at random
-moments it moves as if the refresh rate had dropped (KDE bugs 489952 and 525229).
+NVIDIA's driver has no DRM vblank support (drmWaitVBlank fails with EOPNOTSUPP, and
+nvidia-drm.vblank=1 slows the desktop to about 2 fps with driver 620). The kernel then stamps each
+pageflip event with the time it was sent (drm_crtc_send_vblank_event), and NVIDIA sends it well
+after the vblank: on the desktop's 75 Hz screen, most events come within 1 ms of the earliest
+ones, but in bursts of up to seconds they come a steady 4 to 12 ms later. The display itself keeps
+a steady period (the GPU's vblank interrupts in /proc/interrupts don't move). KWin times its next
+commit from the event's timestamp, with a safety margin of 1.5 to 4.5 ms, so after a late
+timestamp the commit misses the vblank and the frame shows one refresh late. It shows most with
+the cursor, which moves on its own plane in commits of their own: at times it moves as if the
+refresh rate had dropped (KDE bugs 489952 and 525229).
 
-The refresh period is fixed and the delay is never negative, so the vblanks are the lower
-envelope of the timestamps on a grid of that period. For each pageflip event without a vblank
-sequence from NVIDIA's driver, KWin now keeps that grid per CRTC. An event up to 2 ms before a
-vblank of the grid (a quarter period on faster screens) moves the grid down to it: the display's
-clock drifts against the CPU's, by 40 µs a second here, so after a while without pageflips the
-grid is late. Otherwise the grid creeps up by at most 1 µs a pageflip, to follow the drift the
-other way. The event's timestamp is replaced by the grid's vblank, which both the commit timing
-and the frame scheduling use, as do the presentation times sent to apps. Not with adaptive sync
-or tearing, whose pageflips don't follow a fixed period.
+For each pageflip event without a vblank sequence from NVIDIA's driver, KWin now keeps a grid of
+the refresh period per CRTC and uses the grid's vblank instead of the event's timestamp: for the
+commit timing and the frame scheduling, and in the presentation times sent to apps. An event up
+to 2 ms before a vblank of the grid (a quarter period on faster screens) moves the grid to it;
+otherwise the grid creeps later by at most 1 µs a pageflip. Not with adaptive sync or tearing,
+whose pageflips don't follow a fixed period.
 
-Tested offline on 12 s of the desktop's raw timestamps, kept whole and thinned out to one in 3
-and one in 10, as when the desktop idles between cursor moves: the estimated vblanks keep to the
-refresh period within 0.13 ms. A first version that only allowed for the grid being 0.5 ms late
-lost track of the vblank count on an idle desktop (seen in KWin's KWIN_LOG_PERFORMANCE_DATA log).
+Measured on the desktop over about 10 minutes of normal use each: refreshes with mouse movement
+but no new cursor frame, 1.77% without the patch, 1.04% with it. Known weakness: an event sent a
+whole period late falls just before a vblank of the grid, so the grid moves earlier on it, by
+up to 6.5 ms at times, adding as much cursor latency (commits early, never late). Estimating the
+grid from a percentile of recent delays instead removed that offline but measured worse live
+(2.10%): when pageflips are sparse, the late events pulled its grid around the whole period.
 
 To turn it off, start KWin with KWIN_DRM_ESTIMATE_VBLANK=0, e.g. in a file in
 ~/.config/plasma-workspace/env/.

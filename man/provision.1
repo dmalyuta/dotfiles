@@ -61,7 +61,9 @@ default, and asked every run while one is available, even without
 .BR \-u ),
 which optional apps to install (Superluminal, PDF-XChange Editor, and the drivers of a Brother
 printer if one is found on the network),
-whether to restore a CoolerControl backup, the custom OBS configuration on the desktop, the sleep
+whether to restore a CoolerControl backup (only when
+.I config/coolercontrol
+has no settings for this kind of machine yet), the custom OBS configuration on the desktop, the sleep
 debug log on the laptop (and with it, whether to trace hibernations with pm_trace, which leaves the
 clock off after each one until it syncs online), and the VS Code workspaces for the Meta+letter
 hotkeys.
@@ -91,9 +93,15 @@ Sets up the SSH key, and links the dotfiles into
 and
 .IR ~/.config .
 .IP 7. 4
-Configures the apps and services: Git, OpenRGB, OBS, Grafana, keyd, Syncthing (also at
+Configures the apps and services: Git, CoolerControl, OpenRGB, OBS, Grafana, keyd, Syncthing (also at
 .IR http://syncthing.localhost ),
-Anaconda, Wine, Flameshot and the system journal. Wine gets a patched COM library, which keeps
+Anaconda, Wine, Flameshot and the system journal. CoolerControl's settings link to
+.I config/coolercontrol/desktop
+or
+.IR config/coolercontrol/laptop ,
+so changes made in its app show up in the repo, see
+.IR scripts/configure_coolercontrol .
+Wine gets a patched COM library, which keeps
 PDF-XChange Editor from crashing, see
 .IR scripts/wine/patch\-combase ;
 it is built again after each Wine update.
@@ -105,7 +113,8 @@ Runs
 .I scripts/sleep\-debug/setup
 on the laptop, and
 .I scripts/configure_kde
-(input devices, hotkeys, shortcuts, virtual desktops, effects, theme, wallpapers, panels, and System Settings >
+(input devices, hotkeys, shortcuts, virtual desktops, effects, theme, wallpapers, panels, no SELinux alert
+popups, and System Settings >
 Danylo's Linux Tweaks, the settings of the patches, from
 .IR config/tweaks ).
 .IP 9. 4

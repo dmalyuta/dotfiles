@@ -34,7 +34,7 @@ nvidia_vblank_timestamps() {
 	[ -n "$nvidia_version" ] || return 0
 	if ! sudo grubby --info=DEFAULT | grep -q '^args=.*\bnvidia-drm\.vblank=1\b'; then
 		sudo grubby --update-kernel=ALL --args=nvidia-drm.vblank=1
-		reboot_for "kernel option nvidia-drm.vblank=1, for a smooth cursor on screens on the NVIDIA GPU"
+		reboot_for "Kernel option nvidia-drm.vblank=1, for a smooth cursor on screens on the NVIDIA GPU"
 	fi
 }
 
@@ -82,7 +82,7 @@ hide_rdseed_boot_message() {
 	if journalctl -k -b 0 -q -g 'RDSEED32 is broken' >/dev/null 2>&1 &&
 		! sudo grubby --info=DEFAULT | grep -q '^args=.*\bloglevel=0\b'; then
 		sudo grubby --update-kernel=ALL --args=loglevel=0
-		reboot_for "kernel option loglevel=0, which hides the RDSEED32 boot message"
+		reboot_for "Kernel option loglevel=0, which hides the RDSEED32 boot message"
 	fi
 }
 
@@ -107,7 +107,7 @@ EOF
 		sudo grubby --update-kernel=ALL --args=vt.global_cursor_default=0
 		changed=1
 	fi
-	[ -z "$changed" ] || reboot_for "the boot splash going straight to the login screen"
+	[ -z "$changed" ] || reboot_for "The boot splash going straight to the login screen"
 }
 
 # The hardware clock in UTC, Linux's default, unless Windows is installed, which keeps it in local

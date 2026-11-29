@@ -37,7 +37,7 @@ EOF
 		2>/dev/null | grep -q -E '/(nvidia|amdgpu)\.ko' && rebuild=1
 	if [ -n "$rebuild" ]; then
 		sudo dracut -f --regenerate-all
-		reboot_for "initramfs rebuilt for hibernation"
+		reboot_for "Initramfs rebuilt for hibernation"
 	fi
 }
 
@@ -104,7 +104,7 @@ set_hibernation_compression_threads() {
 	if ! sudo grubby --info=DEFAULT |
 		grep -q "^args=.*\\bhibernate_compression_threads=$threads\\b"; then
 		sudo grubby --update-kernel=ALL --args="hibernate_compression_threads=$threads"
-		reboot_for "kernel option hibernate_compression_threads=$threads, for faster hibernation"
+		reboot_for "Kernel option hibernate_compression_threads=$threads, for faster hibernation"
 	fi
 }
 

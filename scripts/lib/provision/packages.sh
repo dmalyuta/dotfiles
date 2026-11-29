@@ -56,7 +56,7 @@ ask_held_upgrades() {
 		# Only the line in [held], up to the next table.
 		sed -i -E "/^\[held\]/,/^\[/ s/^($name = \")[^\"]*\"/\1$newest\"/" "$packages_toml"
 		held_packages[$name]=$newest
-		note "$name is now held at $newest: commit the change to packages.toml."
+		note "Package $name is now held at $newest: commit the change to packages.toml."
 	done
 }
 

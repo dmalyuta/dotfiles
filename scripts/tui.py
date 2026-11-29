@@ -38,6 +38,7 @@ import tty
 try:
     import pyte
     import pyte.graphics
+    from wcwidth import wcswidth  # pyte's own dependency
 except ImportError:
     pyte = None
 
@@ -57,6 +58,12 @@ GREEN = "\x1b[1;92m"
 YELLOW = "\x1b[1;93m"
 BLUE = "\x1b[1;94m"
 RESET = "\x1b[0m"
+# The display is redrawn by moving the cursor up as many lines as it drew, so a line the terminal
+# wraps would shift it down a line for good, leaving its old first line behind. That happens when
+# the terminal counts a character wider than pyte did. So autowrap is off while drawing, and a line
+# too wide is cut at the edge instead.
+NOWRAP = "\x1b[?7l"
+WRAP = "\x1b[?7h"
 
 
 # --------------------------------------------------------------------------------------------------
@@ -177,7 +184,12 @@ def render_row(row, columns, codes):
         if style != last:
             out.append(style)
             last = style
-        out.append(char.data)
+        # pyte puts a wide character in the last column, where a terminal would wrap it to the
+        # next line, and the line would be a column too wide.
+        if x == columns - 1 and wcswidth(char.data) > 1:
+            out.append(" ")
+        else:
+            out.append(char.data)
     out.append(RESET)
     return "".join(out)
 
@@ -407,8 +419,10 @@ def main():
         lines = [line1, line2]
         if with_box:
             lines += box_lines(rows, layout, args.title)
-        text = "\x1b[?2026h\x1b[?25l" + to_top()
-        text += "\r\n".join(f"{line}\x1b[K" for line in lines)
+        text = "\x1b[?2026h\x1b[?25l" + NOWRAP + to_top()
+        # Each line cleared before it is drawn: after, with autowrap off, it would clear the last
+        # column, the box's right border.
+        text += "\r\n".join(f"\x1b[K{line}" for line in lines)
         if with_box:
             text += "\x1b[J"
         at = len(lines) - 1
@@ -419,7 +433,7 @@ def main():
                 text += f"\x1b[{abs(y - at)}{'B' if y > at else 'A'}"
             text += f"\x1b[{x}G\x1b[?25h"
             at = y
-        write(text + "\x1b[?2026l")
+        write(text + WRAP + "\x1b[?2026l")
 
     exit_code = 1
     try:
@@ -498,7 +512,7 @@ def main():
         progress.shown = progress.target
     finally:
         termios.tcsetattr(stdin, termios.TCSAFLUSH, saved)
-        write("\x1b[?25h")
+        write("\x1b[?25h" + WRAP)
         for y in range(screen.used_lines()):
             log_row(screen.buffer[y], screen.columns)
         log.close()
@@ -513,6 +527,8 @@ def main():
         used = screen.used_lines()
         line1, line2 = header(progress, layout, 0, state)
         lines = [line1, line2] + box_lines(rows, layout, args.title, used)
+        lines[0] = NOWRAP + lines[0]
+        lines[-1] += WRAP
     if state == "done" and not failures:
         lines.append(f"   {GREEN}✓{RESET} {BOLD}Finished successfully{RESET}")
     # What the script listed for the user at its end, in the box that is now gone. Each list under

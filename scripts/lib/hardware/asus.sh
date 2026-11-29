@@ -36,7 +36,7 @@ EOF
 	initramfs_has usr/bin/asus-kbd-dark-initrd "$program" || rebuild=1
 	if [ -n "$rebuild" ]; then
 		sudo dracut -f --regenerate-all
-		reboot_for "initramfs rebuilt for the keyboard backlight"
+		reboot_for "Initramfs rebuilt for the keyboard backlight"
 	fi
 }
 
@@ -95,5 +95,5 @@ enable_tablet_mode_switch() {
 	write_root_file /etc/modprobe.d/asus-tablet-mode.conf <<'EOF' &&
 options asus_nb_wmi tablet_mode_sw=2
 EOF
-		reboot_for "tablet mode switch (/etc/modprobe.d/asus-tablet-mode.conf)"
+		reboot_for "Tablet mode switch (/etc/modprobe.d/asus-tablet-mode.conf)"
 }

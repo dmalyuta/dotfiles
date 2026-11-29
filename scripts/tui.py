@@ -11,8 +11,9 @@ and keys go straight to it. pyte keeps the box's screen.
 The steps come from `step [WEIGHT] "Description"` lines (see scripts/functions.sh), read in order
 from FILE and from the scripts it runs as `bash "$dotfiles"/scripts/NAME`, which are read from DIR.
 WEIGHT is the step's rough share of the time, 1 by default. At run time, `step` appends "step
-Description" to the file named by $PROVISION_STATUS, `steps_done` appends "done", and `failed`
-appends "failed Message", for the list of errors left on screen at the end. A step that doesn't
+Description" to the file named by $PROVISION_STATUS, `steps_done` appends "done", `failed`
+appends "failed Message", `note` appends "note Message" and `reboot_for` appends "reboot Reason",
+for the lists of errors, of notes and of what needs a reboot left on screen at the end. A step that doesn't
 run is skipped over.
 
 Without a terminal or pyte, it just runs the command.
@@ -53,6 +54,8 @@ BORDER = "\x1b[90m"
 BOLD = "\x1b[1m"
 RED = "\x1b[1;91m"
 GREEN = "\x1b[1;92m"
+YELLOW = "\x1b[1;93m"
+BLUE = "\x1b[1;94m"
 RESET = "\x1b[0m"
 
 
@@ -370,6 +373,8 @@ def main():
     status = open(status_path)
     partial = ""
     failures = []
+    notes = []
+    reboots = []
 
     def read_status():
         nonlocal partial
@@ -380,6 +385,10 @@ def main():
                 progress.step(line[5:])
             elif line.startswith("failed "):
                 failures.append(line[7:])
+            elif line.startswith("note "):
+                notes.append(line[5:])
+            elif line.startswith("reboot "):
+                reboots.append(line[7:])
             elif line == "done":
                 progress.finish("Done")
 
@@ -504,13 +513,25 @@ def main():
         used = screen.used_lines()
         line1, line2 = header(progress, layout, 0, state)
         lines = [line1, line2] + box_lines(rows, layout, args.title, used)
-    if failures:
-        lines.append(f"   {RED}✗ Encountered errors:{RESET}")
-        lines += [f"     - {failure}" for failure in failures]
-    elif state == "done":
+    if state == "done" and not failures:
         lines.append(f"   {GREEN}✓{RESET} {BOLD}Finished successfully{RESET}")
+    # What the script listed for the user at its end, in the box that is now gone. Each list under
+    # a heading in its own colour, with an empty line above.
+    lists = [
+        (RED, "✗ Encountered errors:", failures),
+        (YELLOW, "Notes:", notes),
+        (BLUE, "Reboot to apply:", reboots),
+    ]
+    for colour, heading, items in lists:
+        if items:
+            if lines:
+                lines.append("")
+            lines.append(f"   {colour}{heading}{RESET}")
+            lines += [f"     - {item}" for item in items]
+    if any(items for _, _, items in lists):
+        lines.append("")
     log_path = args.log.replace(os.path.expanduser("~"), "~", 1)
-    lines.append(f"     {BORDER}Full output: {log_path}{RESET}")
+    lines.append(f"   {BORDER}Full output: {log_path}{RESET}")
     write(to_top() + "\x1b[J" + "\r\n".join(lines) + "\r\n")
     sys.exit(exit_code)
 

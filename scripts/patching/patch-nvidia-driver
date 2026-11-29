@@ -58,10 +58,9 @@ patch_source() {
 	tarball=/usr/share/nvidia-kmod-$version/nvidia-kmod-$version-$(uname -m).tar.xz
 	installed rpm-build || sudo dnf install -y rpm-build || return
 
-	say "Patching the NVIDIA driver"
-	echo "Adding $patch_name to the source of the NVIDIA driver $version, see $log"
 	rm -rf "$cache"
 	mkdir -p "$cache" "$tmp/src"
+	echo "Adding $patch_name to the source of nvidia-kmod-$version (log: ${log/#$HOME/\~})."
 	# Try it first on the driver's source, which the build unpacks from this file.
 	if ! tar -xJf "$tarball" -C "$tmp/src" kernel-open >>"$log" 2>&1; then
 		failure="Couldn't unpack the source of the NVIDIA driver, $tarball."
@@ -100,7 +99,7 @@ echo 'MODULE_INFO(patched_with, \"$mark\");' >>kernel-open/nvidia/nv-pci.c" "$sp
 		return 1
 	fi
 	sudo install -Z -m644 "$new" "$srpm" || return
-	echo "Added the patch. Kernel modules built from now on have it."
+	echo "Installed the patched source. Kernel modules built from now on have the patch."
 }
 
 if [ "${1:-}" = --kernel ]; then
@@ -110,23 +109,26 @@ if [ "${1:-}" = --kernel ]; then
 	module_patched "$kernel" && exit 0
 	# Its failure is reported already.
 	source_patched || exit 0
-	echo "Rebuilding the NVIDIA driver for kernel $kernel with $patch_name."
-	sudo akmods --force --rebuild --akmod nvidia --kernels "$kernel"
+	echo "Building nvidia-kmod-$version for kernel $kernel with $patch_name."
+	# Without akmods' own lines: the log, /var/cache/akmods/nvidia, has them.
+	sudo akmods --force --rebuild --akmod nvidia --kernels "$kernel" >/dev/null 2>&1
 	if ! module_patched "$kernel"; then
-		failed "Couldn't rebuild the NVIDIA driver for kernel $kernel with $patch_name: $impact." \
+		failed "Patching the NVIDIA driver failed for kernel $kernel: $impact." \
 			"See /var/cache/akmods/nvidia."
 		exit 1
 	fi
+	echo "Installed the patched driver for kernel $kernel."
 	[ "$kernel" != "$(uname -r)" ] || reboot_for "the patched NVIDIA driver, which lets the GPU sleep"
 	exit 0
 fi
 [ $# -eq 0 ] || { sed -n '/^# Usage/,/^#$/p' "$0" | sed 's/^# \?//' >&2; exit 1; }
 
 source_patched && exit 0
+section "Patching the NVIDIA driver"
 tmp=$(mktemp -d -p /var/tmp patch-nvidia-driver.XXXXXX) || exit
 trap 'rm -rf "$tmp"' EXIT
 if ! patch_source "$tmp"; then
 	report_patch_failure "${failure:-Patching failed.}" "${here/#$HOME/\~}/patch-nvidia-driver" \
-		"Couldn't patch the NVIDIA driver: $impact."
+		"Patching the NVIDIA driver failed: $impact."
 	exit 1
 fi

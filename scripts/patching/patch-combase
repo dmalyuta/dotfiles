@@ -59,9 +59,9 @@ build() {
 	done
 	[ ${#pkgs[@]} -eq 0 ] || sudo dnf install -y "${pkgs[@]}" || return
 
-	say "Building Wine $ver's combase.dll with $(basename "$patch_file"), see $log"
 	rm -rf "$cache"
 	mkdir -p "$cache"
+	say_building "wine-$ver"
 	if ! srpm=$(download_source_rpm "wine-core-$ver" "$tmp"); then
 		failure="Couldn't download the source package of wine-core $ver."
 		return 1
@@ -115,13 +115,14 @@ build() {
 
 [ -z "$build_only" ] && check installed && exit 0
 
+section "Patching Wine for PDF-XChange Editor"
 if ! check built; then
 	tmp=$(mktemp -d -p /var/tmp wine-combase.XXXXXX) || exit
 	trap 'rm -rf "$tmp"' EXIT
 	if ! build "$tmp"; then
 		report_patch_failure "${failure:-Building failed.}" \
 			"${here/#$HOME/\~}/patch-combase --build-only" \
-			"Couldn't patch Wine's combase.dll: PDF-XChange Editor will crash after a while."
+			"Patching Wine for PDF-XChange Editor failed: the editor will crash after a while."
 		exit 1
 	fi
 fi
@@ -130,7 +131,7 @@ fi
 for d in "${dlls[@]}"; do
 	sudo install -Z -m644 "$cache/$(arch_of "$d")/combase.dll" "$d" || exit
 done
-say "Installed the patched combase.dll for Wine $ver"
+echo "Installed the patched combase.dll."
 if pgrep -u "$(id -u)" '^wineserver' >/dev/null; then
-	say "Running Wine programs still use the old combase.dll, restart them (wineserver -k)"
+	note "Restart the running Wine programs to use the patched Wine (wineserver -k stops them)."
 fi

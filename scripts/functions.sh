@@ -10,26 +10,46 @@
 # Messages and progress.
 # --------------------------------------------------------------------------------------------------
 
-# Status message, in bold bright blue so it stands out.
+# The title of a section of the output, in bold bright blue: what is being done, in plain words.
+# Only for that. What happens in the section is printed as plain text under it, and what the user
+# should know or do afterwards goes to `note`.
 say() { printf '\e[1;94m== %s ==\e[0m\n' "$*"; }
+
+# The title $* of a section, unless the running step printed that title already.
+section() { [ "$*" = "${STEP_SHOWN:-}" ] || say "$*"; }
+
+# A message for the user to know or act on once the script is done. provision lists these at the
+# end, each once, from the file $NOTES, and so does its progress display. A script run on its own
+# prints it at once.
+note() {
+	if [ -n "${NOTES:-}" ]; then
+		grep -qxF -- "$*" "$NOTES" && return
+		echo "$*" >>"$NOTES"
+		[ -z "${PROVISION_STATUS:-}" ] || echo "note $*" >>"$PROVISION_STATUS"
+	else
+		echo "Note: $*"
+	fi
+}
 
 # Report a failure, in bold red. provision also lists it at the end, from the file $FAILURES, and
 # so does its progress display (scripts/tui.py) once it has cleared the output.
 failed() {
-	printf '\e[1;91m== %s ==\e[0m\n' "$*" >&2
+	printf '\e[1;91m%s\e[0m\n' "$*" >&2
 	[ -z "${FAILURES:-}" ] || echo "$*" >>"$FAILURES"
 	[ -z "${PROVISION_STATUS:-}" ] || echo "failed $*" >>"$PROVISION_STATUS"
 }
 
 # Note that a reboot is needed to apply $*. provision lists these at the end, from the file
-# $REBOOT_REASONS. Scripts that call this exit with status 2.
+# $REBOOT_REASONS, and its progress display leaves them on screen. Scripts that call this exit with
+# status 2.
 reboot_for() {
 	# shellcheck disable=SC2034 # read by the scripts that source this
 	need_reboot=1
 	if [ -n "${REBOOT_REASONS:-}" ]; then
 		echo "$*" >>"$REBOOT_REASONS"
+		[ -z "${PROVISION_STATUS:-}" ] || echo "reboot $*" >>"$PROVISION_STATUS"
 	else
-		say "Reboot needed: $*"
+		echo "Reboot needed: $*"
 	fi
 }
 
@@ -38,10 +58,13 @@ reboot_for() {
 # must be a literal string. WEIGHT is its rough share of the time, 1 by default.
 step() {
 	[[ $1 =~ ^[0-9]+$ ]] && shift
+	# For a script of this step that titles its output the same, see patch_library.
+	current_step=$*
 	if [ -n "${PROVISION_STATUS:-}" ]; then
 		echo "step $*" >>"$PROVISION_STATUS"
 	else
 		say "$*"
+		export STEP_SHOWN=$*
 	fi
 }
 

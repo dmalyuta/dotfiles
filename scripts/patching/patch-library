@@ -11,13 +11,15 @@
 # Running programs keep the library they loaded: log out and back in.
 # `rpm -V PACKAGE` lists the replaced file as changed, `sudo dnf reinstall PACKAGE` undoes it.
 #
-# Usage: patch-library [--build-only] [--impact TEXT] PATCH[,PATCH...] PACKAGE LIBRARY
+# Usage: patch-library [--build-only] [--title TEXT] [--impact TEXT] PATCH[,PATCH...] PACKAGE LIBRARY
 #   PATCH          a patch in ../patches, e.g. libinput-touchpad-lag.patch, or several, separated
 #                  by commas, all built into the one library
 #   PACKAGE        the installed package with the library, e.g. libinput
 #   LIBRARY        the library, e.g. libinput.so for the package's libinput.so.10.13.0, or a
 #                  plugin, which has no version, e.g. KF6IdleTimeWaylandPlugin.so
 #   --build-only   build it, but don't install it
+#   --title TEXT   the title over its output, what is patched in plain words, e.g. "Patching
+#                  KDE's idle timers". Without it, "Patching PACKAGE".
 #   --impact TEXT  what goes wrong without the patch, for the failure message
 #
 # Author: Danylo Malyuta, 2026.
@@ -27,10 +29,11 @@ dotfiles=$(cd "$here/../.." && pwd)
 . "$dotfiles"/scripts/functions.sh
 . "$here"/patch-build.sh
 
-build_only='' impact=''
+build_only='' impact='' title=''
 while [[ ${1:-} == --* ]]; do
 	case $1 in
 	--build-only) build_only=1 && shift ;;
+	--title) title=$2 && shift 2 ;;
 	--impact) impact=$2 && shift 2 ;;
 	*) break ;;
 	esac
@@ -64,10 +67,9 @@ build() {
 	local rpmbuild=(rpmbuild --define "_topdir $tmp/rpm")
 	installed rpm-build || sudo dnf install -y rpm-build || return
 
-	say "Patching ${srpm_name%-*-*}"
-	echo "Building $srpm_name with ${patches//,/, }, see $log"
 	rm -rf "$cache"
 	mkdir -p "$cache"
+	say_building "$srpm_name"
 	echo "$patches" >"$cache/patch"
 	if ! srpm=$(download_source_rpm "$srpm_name" "$tmp"); then
 		failure="Couldn't download the source package $srpm_name."
@@ -122,13 +124,14 @@ build() {
 
 [ -z "$build_only" ] && cmp -s "$built_lib" "$lib" && exit 0
 
+section "${title:-Patching $package}"
 if [ ! -f "$built_lib" ]; then
 	tmp=$(mktemp -d -p /var/tmp patch-library.XXXXXX) || exit
 	trap 'rm -rf "$tmp"' EXIT
 	if ! build "$tmp"; then
 		report_patch_failure "${failure:-Building failed.}" \
 			"${here/#$HOME/\~}/patch-library --build-only $patches $package $library" \
-			"Couldn't patch $package${impact:+: $impact}."
+			"${title:-Patching $package} failed${impact:+: $impact}."
 		exit 1
 	fi
 fi
@@ -141,4 +144,5 @@ fi
 # than writing into the file they run.
 sudo install -Z -m755 "$built_lib" "$lib.new" && sudo mv -f "$lib.new" "$lib" || exit
 sudo restorecon "$lib"
-echo "Installed the patched $(basename "$lib") of $srpm_name. Log out and back in to use it."
+echo "Installed the patched $(basename "$lib")."
+note "Log out and back in to use the patched libraries."

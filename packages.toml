@@ -19,7 +19,7 @@
 # Unofficial Proton Drive client. Its author also wrote the Proton SDK that it logs in with, so a
 # release can do anything with the account: review each before upgrading. 3.8.0 was checked: its
 # source, its vendored crates against crates.io, and its SRP login, which never sends the password.
-proton-drive-linux = "3.8.0"
+proton-drive-linux = "4.0.0"
 
 [all]
 dnf = [

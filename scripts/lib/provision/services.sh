@@ -63,7 +63,7 @@ set_up_webcam_mic() {
 	read -r vendor product mic < <(find_webcam_mic)
 	if [ -z "$mic" ]; then
 		[ -e "$conf" ] ||
-			say "No USB webcam found: plug it in and run this again for its echo-cancelled mic." >&2
+			note "No USB webcam found: plug it in and run this again for its echo-cancelled mic."
 		return
 	fi
 	new=$(mktemp)

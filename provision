@@ -130,14 +130,14 @@ if [ -z "${PROVISION_TUI:-}" ] && [ -z "$plain" ] && [ -t 0 ] && [ -t 1 ]; then
 		PROVISION_TUI=1 exec /usr/bin/python3 -I "$dotfiles"/scripts/tui.py \
 			--script "$dotfiles"/provision --dotfiles "$dotfiles" -- bash "$dotfiles"/provision "$@"
 	fi
-	say "No progress display, see above." >&2
+	echo "No progress display, see above." >&2
 fi
 
-# What needs a reboot and what failed, one per line, from here and the scripts run at the end. See
-# reboot_for and failed in scripts/functions.sh.
-REBOOT_REASONS=$(mktemp) FAILURES=$(mktemp)
-export REBOOT_REASONS FAILURES
-trap 'kill ${sudo_keepalive:-} 2>/dev/null; rm -f "$REBOOT_REASONS" "$FAILURES"' EXIT
+# What needs a reboot, what failed and what the user should know, one per line, from here and the
+# scripts run at the end. See reboot_for, failed and note in scripts/functions.sh.
+REBOOT_REASONS=$(mktemp) FAILURES=$(mktemp) NOTES=$(mktemp)
+export REBOOT_REASONS FAILURES NOTES
+trap 'kill ${sudo_keepalive:-} 2>/dev/null; rm -f "$REBOOT_REASONS" "$FAILURES" "$NOTES"' EXIT
 
 fedora=$(rpm -E %fedora)
 
@@ -166,7 +166,10 @@ secure_boot && set_up_module_signing
 
 choose_packages
 step 6 "Upgrading the installed packages"
-sudo dnf upgrade -y --refresh
+# Only if something can be upgraded (check-upgrade then exits with 100), or the check failed, for
+# dnf to say why: with nothing to upgrade, dnf would just say so.
+sudo dnf check-upgrade -q --refresh >/dev/null 2>&1 </dev/null
+[ $? -eq 0 ] || sudo dnf upgrade -y
 step 6 "Installing packages"
 install_packages
 step "Updating Flameshot"
@@ -298,6 +301,6 @@ fi
 systemctl --user try-restart app-org.kde.discover.notifier@autostart.service 2>/dev/null
 
 steps_done
-say "Done."
-[ -n "${syncthing_changed:-}" ] && echo "Syncthing is at http://syncthing.localhost/"
+echo "Done."
+[ -n "${syncthing_changed:-}" ] && note "Syncthing is at http://syncthing.localhost/"
 report_and_offer_reboot

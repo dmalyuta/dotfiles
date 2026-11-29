@@ -117,7 +117,7 @@ keep_hardware_clock_in_utc() {
 	if sudo test -e /boot/efi/EFI/Microsoft/Boot/bootmgfw.efi &&
 		lsblk -nro FSTYPE | grep -qixE 'ntfs|bitlocker'; then
 		[ "$(timedatectl show -p LocalRTC --value)" = yes ] ||
-			say "Windows is installed: run 'sudo timedatectl set-local-rtc 1' if its clock is off."
+			note "Windows is installed: run 'sudo timedatectl set-local-rtc 1' if its clock is off."
 	elif [ "$(timedatectl show -p LocalRTC --value)" = yes ]; then
 		sudo timedatectl set-local-rtc 0
 	fi
@@ -304,4 +304,6 @@ install_accelerometer_fix() {
 # puts Fedora's back, see patch-library. It takes effect at the next login. The patches' settings
 # are in System Settings > Danylo's Linux Tweaks, see config/tweaks. Args: what goes wrong without
 # the patch, the patch, its package, the library.
-patch_library() { "$dotfiles"/scripts/patching/patch-library --impact "$@"; }
+patch_library() {
+	"$dotfiles"/scripts/patching/patch-library --title "${current_step:-}" --impact "$@"
+}

@@ -56,7 +56,7 @@ ask_held_upgrades() {
 		# Only the line in [held], up to the next table.
 		sed -i -E "/^\[held\]/,/^\[/ s/^($name = \")[^\"]*\"/\1$newest\"/" "$packages_toml"
 		held_packages[$name]=$newest
-		say "Holding $name at $newest now. Commit the change to packages.toml."
+		note "$name is now held at $newest: commit the change to packages.toml."
 	done
 }
 
@@ -237,7 +237,7 @@ install_packages() {
 	# One package gone from a repo shouldn't hold up the rest. Any other problem fails the whole
 	# install, and everything after needs it, so stop there.
 	if [ ${#missing[@]} -gt 0 ] && ! sudo dnf install -y --skip-unavailable "${missing[@]}"; then
-		say "Installing the packages failed, see above. Fix it and run this again." >&2
+		failed "Installing the packages failed, see the output. Fix it and run this again."
 		exit 1
 	fi
 	# A held version gone from its repo is skipped above. COPR deletes old builds some days after a
@@ -346,7 +346,9 @@ install_flatpak_apps() {
 				"$(grep -m1 '^error:' <<<"$plan" || tail -n 1 <<<"$plan")"
 		fi
 	done < <(flatpak remotes --system --columns=name,options | awk '$2 !~ /disabled/ { print $1 }')
-	[ ${#refs[@]} -eq 0 ] || sudo flatpak update -y --noninteractive "${refs[@]}"
+	# Without its line that nothing was updated: the plan can list what an update then leaves alone.
+	[ ${#refs[@]} -eq 0 ] || sudo flatpak update -y --noninteractive "${refs[@]}" |
+		grep --line-buffered -vE '^(Nothing to (update|do)\.)?$'
 	# What flatpak update without refs also does: remove the runtimes that nothing uses any more.
 	sudo flatpak uninstall -y --noninteractive --unused >/dev/null
 }

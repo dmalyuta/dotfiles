@@ -64,7 +64,7 @@ if is_laptop; then
 		set_up_initramfs_for_hibernation
 		[ "$(findmnt -no FSTYPE /)" = btrfs ] && [ ! -f "$swapfile" ] && create_hibernation_swapfile
 	else
-		say "Hibernation is off while Secure Boot is on: the laptop will only sleep." >&2
+		note "Hibernation is off while Secure Boot is on: the laptop will only sleep."
 	fi
 	if can_hibernate && [ -f "$swapfile" ]; then
 		sleep_then_hibernate on

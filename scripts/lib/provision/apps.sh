@@ -57,7 +57,7 @@ install_openrgb() {
 		curl -fsSL -o "$dir"/openrgb.rpm "$url" &&
 		curl -fsSL -o "$dir"/hidapi-hotplug.rpm "$hidapi_url" &&
 		sudo dnf "do" -y --skip-unavailable "${actions[@]}"; then
-		say "Installed OpenRGB $(rpm -q --qf '%{VERSION}' openrgb) from upstream."
+		echo "Installed OpenRGB $(rpm -q --qf '%{VERSION}' openrgb) from upstream."
 	else
 		failed "Could not install upstream OpenRGB, falling back to Fedora's older one."
 		installed openrgb || sudo dnf install -y openrgb
@@ -93,7 +93,7 @@ install_flameshot() {
 		unzip -q -j -o "$dir"/flameshot.zip '*.rpm' -d "$dir" &&
 		rpm=$(echo "$dir"/flameshot-*.rpm) && [ -f "$rpm" ] &&
 		sudo dnf install -y "$rpm"; then
-		say "Installed Flameshot $(rpm -q --qf '%{VERSION}' flameshot) from upstream."
+		echo "Installed Flameshot $(rpm -q --qf '%{VERSION}' flameshot) from upstream."
 	else
 		failed "Could not install upstream Flameshot $ver, keeping Fedora's${have:+ $have}."
 	fi

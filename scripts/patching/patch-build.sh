@@ -28,6 +28,17 @@ system_build_env() {
 }
 system_build_env
 
+# What every patch script prints, so they read alike: under one title that says what is patched,
+# what is built with which patches, how long compiling took (progress_done), and what got installed.
+# Args: what is built, with its version.
+say_building() {
+	local names=("${patch_files[@]:-$patch_file}")
+	names=("${names[@]##*/}")
+	local list
+	printf -v list '%s, ' "${names[@]}"
+	echo "Building $1 with ${list%, } (log: ${log/#$HOME/\~})."
+}
+
 # Download source package $1 into folder $2 and print its path. Only from Fedora's source repos, and
 # without input: dnf would otherwise ask to import other repos' keys, a question hidden in the log.
 #
@@ -101,7 +112,8 @@ progress_draw() {
 	fill=$((pct * width / 100))
 	printf -v full '%*s' "$fill" ''
 	printf -v rest '%*s' $((width - fill)) ''
-	printf '\r  %s%s %3d%%  %s\e[K' "${full// /█}" "${rest// /░}" "$pct" "$(progress_time)"
+	# The filled part in blue on a dark grey track, as provision's own bar (scripts/tui.py).
+	printf '\r  \e[94;48;5;236m%s%s\e[0m %3d%%  %s\e[K' "${full// /█}" "$rest" "$pct" "$(progress_time)"
 }
 
 # Take the bar away, as after a failed build.

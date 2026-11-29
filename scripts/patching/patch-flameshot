@@ -39,10 +39,9 @@ log=$cache/build.log
 failure=''
 build() {
 	local tmp=$1 src=$1/flameshot dep missing=() d
-	say "Patching flameshot"
-	echo "Building flameshot $version with $(basename "$patch_file"), see $log"
 	rm -rf "$cache"
 	mkdir -p "$cache"
+	say_building "flameshot-$version"
 	basename "$patch_file" >"$cache/patch"
 	for dep in "${build_deps[@]}"; do
 		installed "$dep" || missing+=("$dep")
@@ -84,13 +83,14 @@ build() {
 
 [ -z "$build_only" ] && cmp -s "$built" "$program" && exit 0
 
+section "Patching Flameshot's capture overlay"
 if [ ! -f "$built" ]; then
 	tmp=$(mktemp -d -p /var/tmp patch-flameshot.XXXXXX) || exit
 	trap 'rm -rf "$tmp"' EXIT
 	if ! build "$tmp"; then
 		report_patch_failure "${failure:-Building failed.}" \
 			"${here/#$HOME/\~}/patch-flameshot --build-only" \
-			"Couldn't patch flameshot: its capture overlay leaves out the taskbar."
+			"Patching Flameshot's capture overlay failed: it leaves out the taskbar."
 		exit 1
 	fi
 fi
@@ -104,4 +104,4 @@ sudo install -Z -m755 "$built" "$program.new" && sudo mv -f "$program.new" "$pro
 sudo restorecon "$program"
 # The one in the background, if any, is the old program still.
 pkill -x flameshot
-echo "Installed the patched flameshot $version."
+echo "Installed the patched flameshot."

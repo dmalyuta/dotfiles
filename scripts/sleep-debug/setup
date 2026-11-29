@@ -126,7 +126,7 @@ EOF
 		initramfs_has "${tco_conf#/}" "$tco_conf" || rebuild=1
 	if ! grep -q 'efi_pstore.pstore_disable=0' /proc/cmdline ||
 		! grep -q 'watchdog.stop_on_reboot=0' /proc/cmdline; then
-		say "Reboot for the hibernation watchdog: until then a hibernation runs without it, or" \
+		note "Reboot for the hibernation watchdog: until then a hibernation runs without it, or" \
 			"with it stopped if the power-off falls back to a plain one."
 		reboot=1
 	fi
@@ -136,7 +136,7 @@ trace)
 	on)
 		[ -e "$hook" ] || { echo "Turn the sleep debug log on first: $0 on" >&2 && exit 1; }
 		sudo install -Z -D -m644 /dev/null "$trace_flag"
-		say "Hibernations are traced from the next one on. The clock is behind after each until" \
+		note "Hibernations are traced from the next one on. The clock is behind after each until" \
 			"it syncs online."
 		;;
 	off)
@@ -150,7 +150,8 @@ trace)
 	;;
 off)
 	if any_installed; then
-		say "Removing the sleep debug log, keeping its logs in /var/log/sleep-debug."
+		say "Removing the sleep debug log"
+		echo "Its logs stay in /var/log/sleep-debug."
 		sudo systemctl disable sleep-debug sleep-debug-wake 2>/dev/null
 		# shellcheck disable=SC2086
 		sudo systemctl --global disable $alert_units 2>/dev/null

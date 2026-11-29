@@ -60,12 +60,23 @@ ask_held_upgrades() {
 	done
 }
 
+# Drop the "packages = []" that dnf versionlock writes when it deletes the last entry, if entries
+# follow it as [[packages]] tables: TOML forbids defining packages twice.
+fix_versionlock() {
+	grep -qx 'packages = \[\]' "$versionlock" 2>/dev/null &&
+		grep -qx '\[\[packages\]\]' "$versionlock" &&
+		sudo sed -i '/^packages = \[\]$/d' "$versionlock"
+	return 0
+}
+
 # Lock each of held_packages to its version, any build of that (as the release, like 1.fc45,
 # changes with Fedora), and move it there if it is installed at another. Before the upgrade, which
 # would otherwise take the newest. Other entries in dnf's versionlock file stay as they are.
 hold_packages() {
 	local name ver next comment
 	read_held_packages
+	# Repairs a file broken that way by an older provision, which dnf refuses to run with.
+	fix_versionlock
 	for name in "${!held_packages[@]}"; do
 		ver=${held_packages[$name]}
 		next=${ver%.*}.$((${ver##*.} + 1))
@@ -88,6 +99,8 @@ key = "evr"
 comparator = "<"
 value = "$next"
 EOF
+			# The delete above leaves "packages = []" when it took the last entry.
+			fix_versionlock
 		fi
 		if installed "$name" && [ "$(rpm -q --qf '%{VERSION}' "$name")" != "$ver" ]; then
 			sudo dnf distro-sync -y "$name" ||

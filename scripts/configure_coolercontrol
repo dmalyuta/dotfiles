@@ -37,21 +37,21 @@ done
 was_active=
 systemctl is-active -q coolercontrold && was_active=1 && sudo systemctl stop coolercontrold
 
+say "Linking CoolerControl's settings to ${repo#"$dotfiles"/}"
 mkdir -p "$repo"
 for f in "${to_import[@]}"; do
 	cp "$etc/$f" "$repo/$f"
-	say "Copied this machine's $f into ${repo#"$dotfiles"/}."
+	echo "Copied this machine's $f into the repo."
 done
 sudo mkdir -p "$etc"
 for f in "${to_link[@]}" "${to_import[@]}"; do
 	# The repo's version wins. One that differs is kept as *.orig.
 	if [ -f "$etc/$f" ] && [ ! -L "$etc/$f" ] && ! cmp -s "$etc/$f" "$repo/$f"; then
 		sudo mv "$etc/$f" "$etc/$f.orig"
-		say "Kept the previous $etc/$f as $f.orig."
+		echo "Kept the previous $etc/$f as $f.orig."
 	fi
 	sudo ln -sfn "$repo/$f" "$etc/$f"
 done
-say "Linked CoolerControl's settings to ${repo#"$dotfiles"/}."
 
 [ -n "$was_active" ] && sudo systemctl start coolercontrold
 exit 0

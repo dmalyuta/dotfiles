@@ -1,0 +1,128 @@
+#!/bin/bash
+#
+# Build NVIDIA's kernel module with nvidia-pci-config-from-kthread.patch from this folder (the
+# patch says why it's needed). Only the open kernel module, the one for GPUs since the RTX 20
+# series: the patch doesn't change the closed one.
+#
+# akmods builds the module for each kernel from the source package that akmod-nvidia installs in
+# /usr/src/akmods. This adds the patch to that source package, so every later build has it (a new
+# kernel's too), then rebuilds the modules built without it. A patched module says so:
+# `modinfo -F patched_with nvidia`.
+#
+# A driver update puts the unpatched source package back, so provision runs this every time. It
+# only does something for a new driver version or a changed patch. A patch that no longer applies
+# gets a report for fixing it.
+#
+# `rpm -V akmod-nvidia` lists the source package as changed. To undo:
+# `sudo dnf reinstall akmod-nvidia && sudo akmods --force --rebuild --akmod nvidia`.
+#
+# Usage: patch-nvidia-driver [--kernel KERNEL]
+#   (no option)      add the patch to the source package
+#   --kernel KERNEL  rebuild the module of that kernel (as `uname -r` prints it) if it was built
+#                    without the patch
+#
+# Author: Danylo Malyuta, 2026.
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+dotfiles=$(cd "$here/../.." && pwd)
+. "$dotfiles"/scripts/functions.sh
+. "$here"/patch-build.sh
+
+patch_file=$here/nvidia-pci-config-from-kthread.patch
+patch_name=$(basename "$patch_file")
+impact="on Linux 7.3 and later, the NVIDIA GPU never sleeps"
+
+installed akmod-nvidia || exit 0
+version=$(rpm -q --qf '%{VERSION}' akmod-nvidia)
+srpm=$(readlink -f /usr/src/akmods/nvidia-kmod.latest)
+[ -f "$srpm" ] || { echo "No source package of the NVIDIA driver in /usr/src/akmods." >&2; exit 1; }
+# What a module built with this patch has as its patched_with.
+mark=${patch_name%.patch}-$(sha256sum <"$patch_file" | cut -c1-12)
+
+cache=~/.cache/patched-libraries/nvidia-kmod-$version-${mark##*-}
+log=$cache/build.log
+
+# The source package has this patch.
+source_patched() {
+	rpm2cpio "$srpm" | cpio -i --quiet --to-stdout "$patch_name" "./$patch_name" 2>/dev/null | cmp -s - "$patch_file"
+}
+
+module_patched() { [ "$(modinfo -k "$1" -F patched_with nvidia 2>/dev/null)" = "$mark" ]; }
+
+# Add the patch to the source package, working in $1. On failure, sets $failure to what failed.
+failure=''
+patch_source() {
+	local tmp=$1 spec new
+	local rpmbuild=(rpmbuild --define "_topdir $tmp/rpm")
+	local tarball
+	tarball=/usr/share/nvidia-kmod-$version/nvidia-kmod-$version-$(uname -m).tar.xz
+	installed rpm-build || sudo dnf install -y rpm-build || return
+
+	say "Patching the NVIDIA driver"
+	echo "Adding $patch_name to the source of the NVIDIA driver $version, see $log"
+	rm -rf "$cache"
+	mkdir -p "$cache" "$tmp/src"
+	# Try it first on the driver's source, which the build unpacks from this file.
+	if ! tar -xJf "$tarball" -C "$tmp/src" kernel-open >>"$log" 2>&1; then
+		failure="Couldn't unpack the source of the NVIDIA driver, $tarball."
+		return 1
+	fi
+	if ! apply_patch "$tmp/src"; then
+		failure="$patch_name no longer applies to the NVIDIA driver $version."
+		return 1
+	fi
+	if ! rpm --define "_topdir $tmp/rpm" -i "$srpm" >>"$log" 2>&1; then
+		failure="Couldn't unpack $srpm."
+		return 1
+	fi
+	spec=$tmp/rpm/SPECS/nvidia-kmod.spec
+	cp "$patch_file" "$tmp/rpm/SOURCES/" || return
+	# Applied right after the build unpacks the source, before it picks the open or the closed
+	# module. The line added to the source is what `modinfo -F patched_with` prints.
+	sed -i -e "/^Source101:/a Source200:     $patch_name" \
+		-e "/^tar --use-compress-program xz -xf /a patch -p1 <%{SOURCE200}\\
+echo 'MODULE_INFO(patched_with, \"$mark\");' >>kernel-open/nvidia/nv-pci.c" "$spec"
+	if [ "$(grep -c "^Source200: \|^patch -p1 <%{SOURCE200}\$\|^echo 'MODULE_INFO(patched_with" "$spec")" != 3 ]; then
+		failure="Couldn't add the patch to the build steps of the NVIDIA driver $version (nvidia-kmod.spec in $srpm): they changed."
+		return 1
+	fi
+	if ! "${rpmbuild[@]}" -bs --nodeps "$spec" >>"$log" 2>&1; then
+		failure="Couldn't pack the patched source package of the NVIDIA driver $version."
+		return 1
+	fi
+	new=$tmp/rpm/SRPMS/$(basename "$srpm")
+	if [ ! -f "$new" ]; then
+		failure="Packing the patched source of the NVIDIA driver $version made no $(basename "$srpm")."
+		return 1
+	fi
+	sudo install -Z -m644 "$new" "$srpm" || return
+	echo "Added the patch. Kernel modules built from now on have it."
+}
+
+if [ "${1:-}" = --kernel ]; then
+	kernel=${2:?"--kernel needs a kernel version"}
+	# No module, or the closed one, which the patch doesn't change.
+	[[ $(modinfo -k "$kernel" -F license nvidia 2>/dev/null) == *GPL* ]] || exit 0
+	module_patched "$kernel" && exit 0
+	# Its failure is reported already.
+	source_patched || exit 0
+	echo "Rebuilding the NVIDIA driver for kernel $kernel with $patch_name."
+	sudo akmods --force --rebuild --akmod nvidia --kernels "$kernel"
+	if ! module_patched "$kernel"; then
+		failed "Couldn't rebuild the NVIDIA driver for kernel $kernel with $patch_name: $impact." \
+			"See /var/cache/akmods/nvidia."
+		exit 1
+	fi
+	[ "$kernel" != "$(uname -r)" ] || reboot_for "the patched NVIDIA driver, which lets the GPU sleep"
+	exit 0
+fi
+[ $# -eq 0 ] || { sed -n '/^# Usage/,/^#$/p' "$0" | sed 's/^# \?//' >&2; exit 1; }
+
+source_patched && exit 0
+tmp=$(mktemp -d -p /var/tmp patch-nvidia-driver.XXXXXX) || exit
+trap 'rm -rf "$tmp"' EXIT
+if ! patch_source "$tmp"; then
+	report_patch_failure "${failure:-Patching failed.}" "${here/#$HOME/\~}/patch-nvidia-driver" \
+		"Couldn't patch the NVIDIA driver: $impact."
+	exit 1
+fi

@@ -11,7 +11,7 @@ Windows also uses a single endpoint per process. Calls find their apartment from
 the binding's object UUID, so the endpoint never mattered for that. The high 32 bits of an OXID are
 the process ID (apartment.c), so a client can still derive a server's endpoint from its OXID.
 
-Applied by scripts/wine/patch-combase.
+Applied by scripts/patching/patch-combase.
 
 --- a/dlls/combase/rpc.c
 +++ b/dlls/combase/rpc.c

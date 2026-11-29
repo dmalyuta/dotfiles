@@ -14,7 +14,7 @@ The patch is NVIDIA/open-gpu-kernel-modules pull request 1512, by Hugo Sales, un
 tracks the bug as issue 1507 there (internal bug 7039712). No driver up to 620.73.04 has a fix:
 drop this patch once one does (it will stop applying, or the status reads right without it).
 
-Applied by scripts/patches/patch-nvidia-driver, see build_kernel_modules in
+Applied by scripts/patching/patch-nvidia-driver, see build_kernel_modules in
 scripts/lib/provision/packages.sh.
 
 diff --git a/kernel-open/nvidia/nv-pci.c b/kernel-open/nvidia/nv-pci.c

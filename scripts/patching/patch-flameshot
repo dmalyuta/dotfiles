@@ -1,7 +1,7 @@
 #!/bin/bash
 #
-# Replace Flameshot's program with one built with flameshot-fullscreen-overlay.patch from this
-# folder (the patch says why it's needed). Built from Flameshot's own source of the installed
+# Replace Flameshot's program with one built with flameshot-fullscreen-overlay.patch from
+# ../patches (the patch says why it's needed). Built from Flameshot's own source of the installed
 # version, its release tag on GitHub, as the package comes from there too (see install_flameshot).
 #
 # A Flameshot update puts the unpatched program back, so provision runs this every time. It only
@@ -22,7 +22,7 @@ dotfiles=$(cd "$here/../.." && pwd)
 
 build_only=''
 [ "${1:-}" = --build-only ] && build_only=1
-patch_file=$here/flameshot-fullscreen-overlay.patch
+patch_file=$patches_dir/flameshot-fullscreen-overlay.patch
 program=/usr/bin/flameshot
 build_deps=(git cmake gcc-c++ qt6-qtbase-devel qt6-qtsvg-devel qt6-qttools-devel
 	kf6-kguiaddons-devel)

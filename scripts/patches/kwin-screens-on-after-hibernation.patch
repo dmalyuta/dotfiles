@@ -16,7 +16,7 @@ wakeup nobody asked for (in a bag) doesn't light them.
 To turn it off, set ScreensOnAfterHibernation=false in the [Power] group of ~/.config/danylo-tweaksrc
 (System Settings > Danylo's Linux Tweaks > Power & Battery), read at each wakeup.
 
-Applied by scripts/patches/patch-library with kwin-touchpad-gestures.patch, see
+Applied by scripts/patching/patch-library with kwin-touchpad-gestures.patch, see
 scripts/configure_hardware.
 
 diff --git a/src/workspace.cpp b/src/workspace.cpp

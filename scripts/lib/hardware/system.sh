@@ -304,4 +304,4 @@ install_accelerometer_fix() {
 # puts Fedora's back, see patch-library. It takes effect at the next login. The patches' settings
 # are in System Settings > Danylo's Linux Tweaks, see config/tweaks. Args: what goes wrong without
 # the patch, the patch, its package, the library.
-patch_library() { "$dotfiles"/scripts/patches/patch-library --impact "$@"; }
+patch_library() { "$dotfiles"/scripts/patching/patch-library --impact "$@"; }

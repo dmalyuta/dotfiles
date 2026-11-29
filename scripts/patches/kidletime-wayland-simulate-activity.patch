@@ -14,7 +14,7 @@ after the event loop's current turn, since this can run from one of their own si
 To turn it off, set RestartIdleTimers=false in the [Power] group of ~/.config/danylo-tweaksrc
 (System Settings > Danylo's Linux Tweaks > Power & Battery), read each time.
 
-Applied by scripts/patches/patch-library, see scripts/configure_hardware.
+Applied by scripts/patching/patch-library, see scripts/configure_hardware.
 
 diff --git a/src/plugins/wayland/poller.cpp b/src/plugins/wayland/poller.cpp
 index 86294fc..eafb724 100644

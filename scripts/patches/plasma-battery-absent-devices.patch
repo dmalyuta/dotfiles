@@ -10,7 +10,7 @@ To list them all again, set HideAbsentDeviceBatteries=false in the [Battery] gro
 ~/.config/danylo-tweaksrc (System Settings > Danylo's Linux Tweaks > Power & Battery), read when
 Plasma starts.
 
-Applied by scripts/patches/patch-library, see scripts/configure_hardware.
+Applied by scripts/patching/patch-library, see scripts/configure_hardware.
 
 diff --git a/components/batterycontrol/batterycontrol.cpp b/components/batterycontrol/batterycontrol.cpp
 index 7b24dc2..1e054ae 100644

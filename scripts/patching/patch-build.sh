@@ -1,12 +1,15 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # $patch_file, $cache and $log are set by the sourcing script
 #
-# Shared by patch-library and ../wine/patch-combase: getting Fedora's source of an installed
+# Shared by the scripts of this folder: getting Fedora's source of an installed
 # package, applying a patch to it, and reporting a patch that needs fixing. Source it after
 # functions.sh. It reads the sourcing script's $patch_file, $cache (the build's folder) and $log,
 # and $patch_files, if the build has several patches (applied one at a time, as $patch_file).
 #
 # Author: Danylo Malyuta, 2026.
+
+# The patches themselves, one .patch file each.
+patches_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../patches" && pwd)
 
 # Build with the system's tools and libraries only, as Fedora's own builds do: nothing under $HOME
 # on PATH, and none of the variables that point compilers, CMake, pkg-config or Python elsewhere.

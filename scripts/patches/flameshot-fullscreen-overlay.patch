@@ -6,7 +6,7 @@ the window manager. KWin only makes normal windows and dialogs fullscreen, so it
 overlay's request and fits it into the area the panel leaves free: the taskbar stays out of the
 overlay, and can't be selected or drawn on. As a normal window it goes fullscreen, over the panel.
 
-Applied by scripts/patches/patch-flameshot, see provision.
+Applied by scripts/patching/patch-flameshot, see provision.
 
 diff --git a/src/widgets/capture/capturewidget.cpp b/src/widgets/capture/capturewidget.cpp
 index 3d18398..a4eba1e 100644

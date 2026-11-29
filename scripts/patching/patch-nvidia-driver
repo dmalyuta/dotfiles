@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Build NVIDIA's kernel module with nvidia-pci-config-from-kthread.patch from this folder (the
+# Build NVIDIA's kernel module with nvidia-pci-config-from-kthread.patch from ../patches (the
 # patch says why it's needed). Only the open kernel module, the one for GPUs since the RTX 20
 # series: the patch doesn't change the closed one.
 #
@@ -28,7 +28,7 @@ dotfiles=$(cd "$here/../.." && pwd)
 . "$dotfiles"/scripts/functions.sh
 . "$here"/patch-build.sh
 
-patch_file=$here/nvidia-pci-config-from-kthread.patch
+patch_file=$patches_dir/nvidia-pci-config-from-kthread.patch
 patch_name=$(basename "$patch_file")
 impact="on Linux 7.3 and later, the NVIDIA GPU never sleeps"
 
@@ -76,9 +76,13 @@ patch_source() {
 		return 1
 	fi
 	spec=$tmp/rpm/SPECS/nvidia-kmod.spec
-	cp "$patch_file" "$tmp/rpm/SOURCES/" || return
 	# Applied right after the build unpacks the source, before it picks the open or the closed
 	# module. The line added to the source is what `modinfo -F patched_with` prints.
+	# First without what an earlier version of the patch added, if the source package has one.
+	sed -i -e '/^Source200: /d' -e '/^patch -p1 <%{SOURCE200}$/d' \
+		-e "/^echo 'MODULE_INFO(patched_with, /d" "$spec"
+	rm -f "$tmp"/rpm/SOURCES/nvidia-pci-config-from-kthread*.patch
+	cp "$patch_file" "$tmp/rpm/SOURCES/" || return
 	sed -i -e "/^Source101:/a Source200:     $patch_name" \
 		-e "/^tar --use-compress-program xz -xf /a patch -p1 <%{SOURCE200}\\
 echo 'MODULE_INFO(patched_with, \"$mark\");' >>kernel-open/nvidia/nv-pci.c" "$spec"

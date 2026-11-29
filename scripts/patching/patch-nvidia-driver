@@ -118,7 +118,7 @@ if [ "${1:-}" = --kernel ]; then
 		exit 1
 	fi
 	echo "Installed the patched driver for kernel $kernel."
-	[ "$kernel" != "$(uname -r)" ] || reboot_for "the patched NVIDIA driver, which lets the GPU sleep"
+	[ "$kernel" != "$(uname -r)" ] || reboot_for "The patched NVIDIA driver, which lets the GPU sleep"
 	exit 0
 fi
 [ $# -eq 0 ] || { sed -n '/^# Usage/,/^#$/p' "$0" | sed 's/^# \?//' >&2; exit 1; }

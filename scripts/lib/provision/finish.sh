@@ -7,7 +7,7 @@
 download_fedora_upgrade() {
 	if sudo dnf system-upgrade download -y --releasever="$upgrade_to"; then
 		fedora_upgrade=1
-		reboot_for "upgrade to Fedora $upgrade_to, which installs while it reboots"
+		reboot_for "Upgrade to Fedora $upgrade_to, which installs while it reboots"
 	else
 		failed "Could not download the Fedora $upgrade_to upgrade, staying on Fedora $fedora." \
 			"If packages conflict, try: sudo dnf system-upgrade download" \
@@ -16,7 +16,7 @@ download_fedora_upgrade() {
 }
 
 explain_mok_enrollment() {
-	reboot_for "enroll the module signing key, see the notes"
+	reboot_for "Enroll the module signing key, see the notes"
 	note "At the next boot, enroll the module signing key, or the NVIDIA driver won't load: a blue" \
 		"MOK Manager screen waits 10 s for a key press. Press any key, then pick Enroll MOK >" \
 		"Continue > Yes, type the password you picked, and pick Reboot. If you miss it, run" \

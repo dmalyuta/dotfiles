@@ -184,7 +184,7 @@ esac
 
 if [ -n "${rebuild:-}" ]; then
 	sudo dracut -f --regenerate-all
-	reboot_for "initramfs rebuilt for the sleep debug log"
+	reboot_for "Initramfs rebuilt for the sleep debug log"
 fi
-[ -n "${reboot:-}" ] && reboot_for "kernel options for the sleep debug log"
+[ -n "${reboot:-}" ] && reboot_for "Kernel options for the sleep debug log"
 [ -z "${need_reboot:-}" ] || exit 2

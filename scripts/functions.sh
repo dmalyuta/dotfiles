@@ -10,6 +10,9 @@
 # Messages and progress.
 # --------------------------------------------------------------------------------------------------
 
+# The messages of `note`, `failed` and `reboot_for` are listed to the user as sentences, each on its
+# own: they start with a capital letter, which these functions make sure of.
+
 # The title of a section of the output, in bold bright blue: what is being done, in plain words.
 # Only for that. What happens in the section is printed as plain text under it, and what the user
 # should know or do afterwards goes to `note`.
@@ -22,21 +25,25 @@ section() { [ "$*" = "${STEP_SHOWN:-}" ] || say "$*"; }
 # end, each once, from the file $NOTES, and so does its progress display. A script run on its own
 # prints it at once.
 note() {
+	local message="$*"
+	message=${message^}
 	if [ -n "${NOTES:-}" ]; then
-		grep -qxF -- "$*" "$NOTES" && return
-		echo "$*" >>"$NOTES"
-		[ -z "${PROVISION_STATUS:-}" ] || echo "note $*" >>"$PROVISION_STATUS"
+		grep -qxF -- "$message" "$NOTES" && return
+		echo "$message" >>"$NOTES"
+		[ -z "${PROVISION_STATUS:-}" ] || echo "note $message" >>"$PROVISION_STATUS"
 	else
-		echo "Note: $*"
+		echo "Note: $message"
 	fi
 }
 
 # Report a failure, in bold red. provision also lists it at the end, from the file $FAILURES, and
 # so does its progress display (scripts/tui.py) once it has cleared the output.
 failed() {
-	printf '\e[1;91m%s\e[0m\n' "$*" >&2
-	[ -z "${FAILURES:-}" ] || echo "$*" >>"$FAILURES"
-	[ -z "${PROVISION_STATUS:-}" ] || echo "failed $*" >>"$PROVISION_STATUS"
+	local message="$*"
+	message=${message^}
+	printf '\e[1;91m%s\e[0m\n' "$message" >&2
+	[ -z "${FAILURES:-}" ] || echo "$message" >>"$FAILURES"
+	[ -z "${PROVISION_STATUS:-}" ] || echo "failed $message" >>"$PROVISION_STATUS"
 }
 
 # Note that a reboot is needed to apply $*. provision lists these at the end, from the file
@@ -45,11 +52,13 @@ failed() {
 reboot_for() {
 	# shellcheck disable=SC2034 # read by the scripts that source this
 	need_reboot=1
+	local reason="$*"
+	reason=${reason^}
 	if [ -n "${REBOOT_REASONS:-}" ]; then
-		echo "$*" >>"$REBOOT_REASONS"
-		[ -z "${PROVISION_STATUS:-}" ] || echo "reboot $*" >>"$PROVISION_STATUS"
+		echo "$reason" >>"$REBOOT_REASONS"
+		[ -z "${PROVISION_STATUS:-}" ] || echo "reboot $reason" >>"$PROVISION_STATUS"
 	else
-		echo "Reboot needed: $*"
+		echo "Reboot needed: $reason"
 	fi
 }
 

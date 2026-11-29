@@ -34,7 +34,7 @@ plasma_ids() {
 
 applets_rc=plasma-org.kde.plasma.desktop-appletsrc
 kwin_env=~/.config/plasma-workspace/env/kwin-no-vulkan.sh
-kwin_gpu_env=~/.config/plasma-workspace/env/kwin-nvidia-only.sh
+kwin_gpu_env=~/.config/plasma-workspace/env/kwin-one-gpu.sh
 # A change to any of these needs a reboot (or a new login) to apply everywhere.
 kde_files=(~/.config/{kcminputrc,kglobalshortcutsrc,kwinrc,ksmserverrc,kdeglobals,plasmashellrc}
 	~/.config/"$applets_rc" "$kwin_env" "$kwin_gpu_env")

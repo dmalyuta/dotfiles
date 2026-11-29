@@ -23,6 +23,21 @@ EOF
 	fi
 }
 
+# Have NVIDIA's driver give vblank timestamps, which it doesn't by default. KWin plans each frame
+# and cursor move from the time of the last vblank: without them it gets the times the driver
+# reported each frame instead, many of them not at a vblank, its timing drifts, and the cursor
+# stutters at random moments on a screen on the NVIDIA GPU (KDE bugs 489952, 525229). Smooth with
+# it on kernel 7.3.6 and driver 620.73; on kernel 7.2.15 it slowed the desktop to about 2 fps.
+# To boot without it once, press e in GRUB's menu and delete it. New kernels copy the option from
+# the running one.
+nvidia_vblank_timestamps() {
+	[ -n "$nvidia_version" ] || return 0
+	if ! sudo grubby --info=DEFAULT | grep -q '^args=.*\bnvidia-drm\.vblank=1\b'; then
+		sudo grubby --update-kernel=ALL --args=nvidia-drm.vblank=1
+		reboot_for "kernel option nvidia-drm.vblank=1, for a smooth cursor on screens on the NVIDIA GPU"
+	fi
+}
+
 # Zen 5's 32-bit RDSEED is broken until a microcode fix that needs a BIOS update, so the kernel
 # prints "RDSEED32 is broken" on screen at every boot (and harmlessly turns it off), at emergency
 # level, which only loglevel=0 keeps off the console. Panics still show. New kernels copy the

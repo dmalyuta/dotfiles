@@ -52,7 +52,7 @@ Danylo's Linux Tweaks > Touchpad), read again within a second of a change:
   RestingTouchDistance=1     (mm the finger moves next to a resting touch before the cursor
                              does, libinput's is 4)
 
-Applied by scripts/patches/patch-library, see scripts/configure_hardware.
+Applied by scripts/patching/patch-library, see scripts/configure_hardware.
 
 diff --git a/src/evdev-mt-touchpad-gestures.c b/src/evdev-mt-touchpad-gestures.c
 index ae42b51..8e14934 100644

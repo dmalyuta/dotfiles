@@ -140,7 +140,7 @@ set_up_syncthing() {
 # itself keeps Exec=/usr/bin/flameshot, as KWin grants its screenshot interface by matching that.
 # It must also not see a Wayland session: then it makes its capture window bypass the window manager,
 # and KWin never gives such an X11 window the keyboard, so tool keys (A for arrow, T for text) die.
-# Seen as X11, the window is managed, and scripts/patches/patch-flameshot lets KWin make it
+# Seen as X11, the window is managed, and scripts/patching/patch-flameshot lets KWin make it
 # fullscreen. Screenshots still go through the portal (useX11LegacyScreenshot is off).
 # Qt's own scaling is off too: at a fractional scale the window, in whole scaled pixels, ends a
 # fraction of a pixel short of the screen, leaving a white line along the right and bottom edges.

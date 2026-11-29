@@ -56,15 +56,34 @@ found on it: the printer on the network, the webcam's microphone, which USB devi
   - What they install or run, one folder per kind: `bin/` (commands, most installed to
     `/usr/local/bin`), `sleep-hooks/` (to `/usr/lib/systemd/system-sleep`), `systemd/` (units),
     `udev/` (rules), `yum/` (package repositories), `hid-bpf/` (HID-BPF device fixes, built on the
-    machine), `dracut/` (initramfs modules), `grub/`, `keyd/`, `patches/` (patched builds of
-    Fedora's libinput, KWin, Plasma and KIdleTime, and of NVIDIA's kernel module, built on the
-    machine), `wine/` (and of Wine's
-    COM library), `touchpad/` (tools to record and replay what the touchpad does).
+    machine), `dracut/` (initramfs modules), `grub/`, `keyd/`, `patches/` (the patches, see
+    below), `patching/` (the scripts that build the patched software on the machine), `touchpad/`
+    (tools to record and replay what the touchpad does).
   - `sleep-debug/`: the hibernation debug log, with its own `README.md` and `setup`, the same
     folders and a dracut module in `dracut/`.
 
 Scripts you run have no extension; only files that are sourced end in `.sh` (and dracut's
 `module-setup.sh`, whose name dracut sets).
+
+## Patches
+
+Patches are located in `scripts/patches`. `provision` builds these into the
+installed software, and again after an update undoes one.
+
+| Patch | Applied to | Behavior before patch | Behavior after patch |
+| --- | --- | --- | --- |
+| `kidletime-wayland-simulate-activity.patch` | KIdleTime | After waking up by itself, the system stays awake. | It goes back to sleep. |
+| `powerdevil-undim-after-screen-loss.patch` | PowerDevil | After an idle sleep, the screen can stay dimmed. | It comes back at the brightness it had before dimming. |
+| `plasma-taskmanager-launcher-duplicate.patch` | Plasma task manager | A window coming onto this desktop can show beside its pinned icon. | It merges into the pinned icon. |
+| `flameshot-fullscreen-overlay.patch` | Flameshot | The capture overlay leaves the taskbar uncovered. | It covers the whole screen. |
+| `nvidia-pci-config-from-kthread.patch` | NVIDIA kernel module | On Linux 7.3, the GPU never sleeps. | It sleeps when idle. |
+| `combase-endpoint.patch` | Wine's COM library | PDF-XChange Editor crashes. | It keeps running. |
+| `libinput-touchpad-lag.patch` | libinput (laptop) | The touchpad cursor and scrolling start late. | They start at once. |
+| `kwin-touchpad-gestures.patch` | KWin (laptop) | Three-finger swipes switch desktops. | Three fingers switch windows, four switch desktops. |
+| `kwin-screens-on-after-hibernation.patch` | KWin (laptop) | After a hibernation, the screen stays black until the touchpad is touched. | The screens turn on by themselves. |
+| `plasma-battery-absent-devices.patch` | Plasma battery menu (laptop) | The menu lists the touchscreen pen's battery when the pen is away. | A battery is listed only once its device is there. |
+
+Paths are under `scripts/`.
 
 ## License
 

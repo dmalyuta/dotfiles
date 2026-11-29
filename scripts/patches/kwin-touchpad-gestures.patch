@@ -29,7 +29,7 @@ functions (and finds the rows from the switcher's Qt Quick GridView) and is adde
 tabbox.cpp, with one call at the end of initShortcuts(); the desktop hunk replaces just the four
 touchpad swipe registrations, unchanged since KWin 6.6.
 
-Applied by scripts/patches/patch-library, see scripts/configure_hardware.
+Applied by scripts/patching/patch-library, see scripts/configure_hardware.
 
 diff --git a/src/tabbox/tabbox.cpp b/src/tabbox/tabbox.cpp
 index eaa3ba5..cdf42c0 100644

@@ -1,7 +1,7 @@
 #!/bin/bash
 #
-# Replace Wine's COM library, combase.dll, with one built with combase-endpoint.patch, which keeps
-# PDF-XChange Editor from crashing within an hour of use (see the patch). Built from Fedora's
+# Replace Wine's COM library, combase.dll, with one built with ../patches/combase-endpoint.patch,
+# which keeps PDF-XChange Editor from crashing within an hour of use (see the patch). Built from Fedora's
 # source package of the installed Wine, prepared as Fedora's build does (with the Wine Staging
 # patches), for both the 64-bit and the 32-bit DLL: the two ends of a COM call must agree.
 #
@@ -19,11 +19,11 @@
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dotfiles=$(cd "$here/../.." && pwd)
 . "$dotfiles"/scripts/functions.sh
-. "$dotfiles"/scripts/patches/patch-build.sh
+. "$here"/patch-build.sh
 
 build_only=
 [ "${1:-}" = --build-only ] && build_only=1
-patch_file=$here/combase-endpoint.patch
+patch_file=$patches_dir/combase-endpoint.patch
 
 installed wine-core || { echo "wine-core isn't installed." >&2; exit 1; }
 ver=$(rpm -q --qf '%{VERSION}-%{RELEASE}' wine-core)

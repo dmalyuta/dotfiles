@@ -172,7 +172,7 @@ install_packages
 step "Updating Flameshot"
 install_flameshot
 # With a fix that lets its capture overlay cover the taskbar. After each update, which undoes it.
-"$dotfiles"/scripts/patches/patch-flameshot
+"$dotfiles"/scripts/patching/patch-flameshot
 if [ -n "${want_openrgb:-}" ]; then
 	step "Installing OpenRGB"
 	install_openrgb
@@ -259,7 +259,7 @@ step 2 "Setting up Wine and PDF-XChange Editor"
 [ -e /dev/ntsync ] || sudo modprobe ntsync
 # Wine's COM library with a fix that keeps PDF-XChange Editor from crashing. Before Wine first
 # runs here, so all its programs use the patched one.
-"$dotfiles"/scripts/wine/patch-combase
+"$dotfiles"/scripts/patching/patch-combase
 [ -f ~/.wine/drive_c/windows/Fonts/arial.ttf ] || winetricks -q corefonts
 install_wine_mono
 configure_wine

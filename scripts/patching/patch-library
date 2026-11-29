@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Replace a library of one of Fedora's packages with one built with a patch from this folder (each
+# Replace a library of one of Fedora's packages with one built with a patch from ../patches (each
 # patch says why it's needed). Built from Fedora's source package of the installed version, with
 # Fedora's own build settings (rpmbuild).
 #
@@ -12,7 +12,7 @@
 # `rpm -V PACKAGE` lists the replaced file as changed, `sudo dnf reinstall PACKAGE` undoes it.
 #
 # Usage: patch-library [--build-only] [--impact TEXT] PATCH[,PATCH...] PACKAGE LIBRARY
-#   PATCH          a patch in this folder, e.g. libinput-touchpad-lag.patch, or several, separated
+#   PATCH          a patch in ../patches, e.g. libinput-touchpad-lag.patch, or several, separated
 #                  by commas, all built into the one library
 #   PACKAGE        the installed package with the library, e.g. libinput
 #   LIBRARY        the library, e.g. libinput.so for the package's libinput.so.10.13.0, or a
@@ -39,9 +39,9 @@ done
 patches=$1 package=$2 library=$3
 IFS=, read -ra patch_files <<<"$patches"
 for patch_file in "${patch_files[@]}"; do
-	[ -f "$here/$patch_file" ] || { echo "No patch $here/$patch_file." >&2; exit 1; }
+	[ -f "$patches_dir/$patch_file" ] || { echo "No patch $patches_dir/$patch_file." >&2; exit 1; }
 done
-patch_files=("${patch_files[@]/#/$here/}")
+patch_files=("${patch_files[@]/#/$patches_dir/}")
 # The one patch-build.sh applies, and its report names: each in turn while applying them.
 patch_file=${patch_files[0]}
 installed "$package" || { echo "$package isn't installed." >&2; exit 1; }

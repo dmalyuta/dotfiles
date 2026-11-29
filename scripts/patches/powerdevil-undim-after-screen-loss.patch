@@ -11,7 +11,7 @@ and the new action, which never dimmed, never lifted it: the screen stayed dark 
 idle dim and input, or a restart of PowerDevil. Now the dim action lifts its dimming when it is
 deleted while dimmed. (Core deletes its actions before the brightness controller.)
 
-Applied by scripts/patches/patch-library, see scripts/configure_hardware.
+Applied by scripts/patching/patch-library, see scripts/configure_hardware.
 
 diff --git a/daemon/actions/bundled/dimdisplay.cpp b/daemon/actions/bundled/dimdisplay.cpp
 --- a/daemon/actions/bundled/dimdisplay.cpp

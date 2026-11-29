@@ -57,7 +57,8 @@ found on it: the printer on the network, the webcam's microphone, which USB devi
     `/usr/local/bin`), `sleep-hooks/` (to `/usr/lib/systemd/system-sleep`), `systemd/` (units),
     `udev/` (rules), `yum/` (package repositories), `hid-bpf/` (HID-BPF device fixes, built on the
     machine), `dracut/` (initramfs modules), `grub/`, `keyd/`, `patches/` (patched builds of
-    Fedora's libinput, KWin, Plasma and KIdleTime, built on the machine), `wine/` (and of Wine's
+    Fedora's libinput, KWin, Plasma and KIdleTime, and of NVIDIA's kernel module, built on the
+    machine), `wine/` (and of Wine's
     COM library), `touchpad/` (tools to record and replay what the touchpad does).
   - `sleep-debug/`: the hibernation debug log, with its own `README.md` and `setup`, the same
     folders and a dracut module in `dracut/`.

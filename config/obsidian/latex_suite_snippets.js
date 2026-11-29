@@ -155,6 +155,7 @@ export default [
     // More operations
     { trigger: "([a-zA-Z])hat", replacement: "\\hat{[[0]]}", options: "rmA" },
     { trigger: "([a-zA-Z])bar", replacement: "\\bar{[[0]]}", options: "rmA" },
+    { trigger: "([a-zA-Z])ovl", replacement: "\\overline{[[0]]}", options: "rmA" },
     {
         trigger: "([a-zA-Z])dot",
         replacement: "\\dot{[[0]]}",
@@ -203,6 +204,7 @@ export default [
 
     { trigger: "hat", replacement: "\\hat{$0}$1", options: "mA" },
     { trigger: "bar", replacement: "\\bar{$0}$1", options: "mA" },
+    { trigger: "ovl", replacement: "\\overline{$0}$1", options: "mA" },
     { trigger: "dot", replacement: "\\dot{$0}$1", options: "mA", priority: -1 },
     { trigger: "ddot", replacement: "\\ddot{$0}$1", options: "mA" },
     { trigger: "cdot", replacement: "\\cdot", options: "mA" },
@@ -349,6 +351,7 @@ export default [
     { trigger: "=>", replacement: "\\implies", options: "mA" },
     { trigger: "=!>", replacement: "\\centernot\\implies", options: "mA" },
     { trigger: "=<", replacement: "\\impliedby", options: "mA" },
+    { trigger: "=!<", replacement: "\\centernot\\impliedby", options: "mA" },
 
     { trigger: "and", replacement: "\\cap", options: "wmA" },
     { trigger: "orr", replacement: "\\cup", options: "mA" },
@@ -367,7 +370,7 @@ export default [
 
     { trigger: "LL", replacement: "\\mathcal{L}", options: "mA" },
     { trigger: "HH", replacement: "\\mathcal{H}", options: "mA" },
-    { trigger: "CC", replacement: "\\mathbb{C}", options: "mA" },
+    { trigger: "CC", replacement: "\\C^{$0}", options: "mA" },
     { trigger: "RR", replacement: "\\R^{$0}", options: "mA" },
     { trigger: "R+ ", replacement: "\\Rp^{$0}", options: "mA" },
     { trigger: "R++", replacement: "\\Rpp^{$0}", options: "mA" },
@@ -422,6 +425,11 @@ export default [
     {
         trigger: "\\\\(${GREEK}) bar",
         replacement: "\\bar{\\[[0]]}",
+        options: "rmA",
+    },
+    {
+        trigger: "\\\\(${GREEK}) ovl",
+        replacement: "\\overline{\\[[0]]}",
         options: "rmA",
     },
     {
@@ -1118,6 +1126,12 @@ export default [
         description: "Transpose",
     },
     {
+        trigger: /([A-Za-z)\]}|])H /,
+        replacement: "[[0]]\\HT ",
+        options: "rmA",
+        description: "Complex conjugate transpose",
+    },
+    {
         trigger: "span",
         replacement: "\\linspan ",
         options: "mA",
@@ -1177,6 +1191,12 @@ export default [
         description: "Set builder {x | P(x)}",
     },
     {
+        trigger: "empty",
+        replacement: "\\varnothing ",
+        options: "mA",
+        description: "Empty set",
+    },
+    {
         trigger: "card",
         replacement: "\\cardinality{$0} ",
         options: "mA",
@@ -1193,6 +1213,14 @@ export default [
     { trigger: "diag", replacement: "\\diag ", options: "mA" },
     { trigger: "spec", replacement: "\\spectrum{$0} $1", options: "mA" },
     { trigger: "dim", replacement: "\\dim ", options: "mA" },
+    { trigger: "gml", replacement: "\\geomult{$0} ", options: "mA" },
+    { trigger: "aml", replacement: "\\algmult{$0} ", options: "mA" },
+    {
+        trigger: "SS",
+        replacement: "\\Symmetric{$0} $1",
+        options: "mA",
+        description: "Symmetric matrix",
+    },
     {
         trigger: "SPD",
         replacement: "\\SPD{$0} $1",

@@ -38,6 +38,42 @@ nvidia_vblank_timestamps() {
 	fi
 }
 
+# On the desktop, keep the NVIDIA GPU's memory clock up while a window that needs it has the
+# focus. Idle, the GPU drops the clock to 405 MHz, and switching back up to 14001 MHz when work
+# arrives stalls it for a moment: panning a page in PDF-XChange Editor stuttered at the start of
+# each pan (not on the iGPU, which has no such switch). From 7001 MHz up the switch isn't felt, but
+# idling there takes 36 W, not 18 W, so only while it matters: the App Hotkeys KWin script
+# (config/kwin/apphotkeys) starts the user unit nvidia-memory-awake.service when such a window
+# gets the focus and stops it when it loses it. The unit sets and resets the clock's lower limit
+# with nvidia-smi, which needs root, so sudo lets the user run just those two commands.
+# Not on the laptop, where the limit would keep the dGPU from powering off.
+nvidia_memory_clock_on_focus() {
+	local unit=nvidia-memory-awake.service rule=/etc/sudoers.d/nvidia-memory-clock tmp
+	if ! is_laptop && [ -n "$nvidia_version" ]; then
+		tmp=$(mktemp)
+		# A comma separates commands in sudoers, so the one in the argument is escaped.
+		cat >"$tmp" <<EOF
+# The two commands of the user unit $unit, see nvidia_memory_clock_on_focus in the dotfiles'
+# scripts/lib/hardware/system.sh.
+$USER ALL=(root) NOPASSWD: /usr/bin/nvidia-smi --lock-memory-clocks=7001\\,14001, /usr/bin/nvidia-smi --reset-memory-clocks
+EOF
+		# A broken sudoers file locks sudo out, so check it first.
+		if ! sudo cmp -s "$tmp" "$rule" && sudo visudo -cqf "$tmp"; then
+			sudo install -Z -m440 "$tmp" "$rule"
+		fi
+		rm -f "$tmp"
+		mkdir -p ~/.config/systemd/user
+		ln -sf "$dotfiles/config/systemd-user/$unit" ~/.config/systemd/user/
+		systemctl --user daemon-reload
+	else
+		sudo rm -f "$rule"
+		if [ -L ~/.config/systemd/user/$unit ]; then
+			rm -f ~/.config/systemd/user/$unit
+			systemctl --user daemon-reload
+		fi
+	fi
+}
+
 # Zen 5's 32-bit RDSEED is broken until a microcode fix that needs a BIOS update, so the kernel
 # prints "RDSEED32 is broken" on screen at every boot (and harmlessly turns it off), at emergency
 # level, which only loglevel=0 keeps off the console. Panics still show. New kernels copy the
@@ -172,20 +208,20 @@ dpi_scale() {
 
 # The pixel size at which the terminal (kitty) draws its $1-point font: 4/3 px a point, times the
 # display scale KDE uses (the largest, if displays differ), or one guessed from the dpi without a
-# KDE session to ask. Nothing if under 20 px: the firmware's own text (16 px) is as big there.
+# KDE session to ask. The scale is 1 at least: a low-dpi screen doesn't shrink the terminal's font.
 boot_menu_font_size() {
 	local scale
 	scale=$(kscreen-doctor -j 2>/dev/null | python3 -I -c '
 import json, sys
 print(max(o["scale"] for o in json.load(sys.stdin)["outputs"] if o["enabled"]))' 2>/dev/null) ||
 		scale=$(dpi_scale)
-	awk -v pt="$1" -v s="$scale" 'BEGIN { px = int(pt * 4 / 3 * s + 0.5); if (px >= 20) print px }'
+	awk -v pt="$1" -v s="$scale" 'BEGIN { if (s < 1) s = 1; print int(pt * 4 / 3 * s + 0.5) }'
 }
 
 # Draw GRUB's menu in the terminal's font (kitty's, from its config here) at the size the terminal
-# shows it on screen (see boot_menu_font_size), in GRUB's own graphical terminal: on a high-dpi
-# screen the firmware's text is tiny. Elsewhere, leave it in the firmware's text, and undo the font
-# if a run on another screen set it.
+# shows it on screen (see boot_menu_font_size), in GRUB's own graphical terminal, which fills the
+# screen at its native resolution. The firmware's text is tiny on a high-dpi screen, and on others
+# it can be a small grid (80x25) in the middle of the screen, in the firmware's own font.
 size_boot_menu_font() {
 	installed grub2-tools || return 0
 	local conf=$dotfiles/config/kitty/kitty.conf family pt size font ttf
@@ -194,27 +230,20 @@ size_boot_menu_font() {
 	family=${family:-monospace}
 	pt=$(awk '$1 == "font_size" { print $2 }' "$conf")
 	size=$(boot_menu_font_size "${pt:-12}")
-	if [ -n "$size" ]; then
-		font=$dir/dotfiles-${family//[^A-Za-z0-9]/}-$size.pf2
-		if ! sudo test -s "$font"; then
-			ttf=$(fc-match -f '%{file}' "$family:style=Regular")
-			sudo rm -f "$dir"/dotfiles-*.pf2
-			sudo mkdir -p "$dir"
-			# Latin, arrows, and the box drawing of the menu's frame: the whole font is slow to load.
-			if ! sudo grub2-mkfont -s "$size" -r 0x20-0x7E,0xA0-0xFF,0x2190-0x21FF,0x2500-0x259F \
-				-o "$font" "$ttf"; then
-				failed "Could not make GRUB's menu font from $ttf (grub2-mkfont)."
-				return
-			fi
-		fi
-		set_grub_default GRUB_FONT "$font" && changed=1
-		set_grub_default GRUB_TERMINAL_OUTPUT '"gfxterm"' && changed=1
-	elif grep -q "^GRUB_FONT=$dir/dotfiles-" /etc/default/grub; then
-		sudo sed -i '/^GRUB_FONT=/d' /etc/default/grub
-		set_grub_default GRUB_TERMINAL_OUTPUT '"console"'
+	font=$dir/dotfiles-${family//[^A-Za-z0-9]/}-$size.pf2
+	if ! sudo test -s "$font"; then
+		ttf=$(fc-match -f '%{file}' "$family:style=Regular")
 		sudo rm -f "$dir"/dotfiles-*.pf2
-		changed=1
+		sudo mkdir -p "$dir"
+		# Latin, arrows, and the box drawing of the menu's frame: the whole font is slow to load.
+		if ! sudo grub2-mkfont -s "$size" -r 0x20-0x7E,0xA0-0xFF,0x2190-0x21FF,0x2500-0x259F \
+			-o "$font" "$ttf"; then
+			failed "Could not make GRUB's menu font from $ttf (grub2-mkfont)."
+			return
+		fi
 	fi
+	set_grub_default GRUB_FONT "$font" && changed=1
+	set_grub_default GRUB_TERMINAL_OUTPUT '"gfxterm"' && changed=1
 	[ -z "$changed" ] || rebuild_grub_menu
 }
 

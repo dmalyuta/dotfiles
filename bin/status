@@ -197,7 +197,8 @@ class Nvidia:
     anyway). The desktop's GPU is always on."""
 
     QUERY = ("power.draw", "power.limit", "utilization.gpu", "temperature.gpu", "memory.used",
-             "memory.total", "fan.speed", "clocks.gr")
+             "memory.total", "fan.speed", "clocks.gr", "clocks.mem", "clocks.max.gr",
+             "clocks.max.mem", "pstate")
 
     def __init__(self):
         self.bdf = self.dev = self.state = None
@@ -214,8 +215,10 @@ class Nvidia:
             out = run("nvidia-smi", "-i", self.bdf, "--format=csv,noheader,nounits",
                       "--query-gpu=" + ",".join(self.QUERY))
             for name, value in zip(self.QUERY, out.strip().split(",")):
-                # Not the readings the GPU doesn't have ("[N/A]").
-                if re.fullmatch(r"[0-9.]+", value.strip()):
+                # Not the readings the GPU doesn't have ("[N/A]"). The performance state is
+                # P0 (fastest) to P8.
+                value = value.strip().removeprefix("P") if name == "pstate" else value.strip()
+                if re.fullmatch(r"[0-9.]+", value):
                     self.readings[name] = float(value)
 
     def find(self):
@@ -238,6 +241,20 @@ class Nvidia:
 
     def get(self, name):
         return self.readings.get(name)
+
+
+def memory_clock_minimum():
+    """The lowest memory clock in MHz that the GPU may drop to right now, or None without such a
+    limit. The user unit nvidia-memory-awake.service sets one while a window that needs it has
+    the focus (see nvidia_memory_clock_on_focus in scripts/lib/hardware/system.sh). The driver
+    doesn't report limits set by hand with nvidia-smi's --lock-memory-clocks, so those don't
+    show."""
+    unit = "nvidia-memory-awake.service"
+    limit = re.search(r"--lock-memory-clocks=(\d+),",
+                      read(os.path.expanduser("~/.config/systemd/user"), unit) or "")
+    if limit and run("systemctl", "--user", "is-active", unit).strip() == "active":
+        return limit[1]
+    return None
 
 
 def gpu_section(nv, laptop):
@@ -273,10 +290,19 @@ def gpu_section(nv, laptop):
         s.row("Power", f"{YELLOW}awake{RESET} (D0, draw unknown without waking it)")
     else:
         s.row("Power", nv.state or "unknown")
-    load, clock = nv.get("utilization.gpu"), nv.get("clocks.gr")
+    load, pstate = nv.get("utilization.gpu"), nv.get("pstate")
     if load is not None:
         s.row("Load", f"{level(load, 25, 70)}{load:.0f}%{RESET}"
-              + (f" {dim(f'{clock:.0f} MHz')}" if clock else ""))
+              + (f" {dim(f'performance state P{pstate:.0f}, P0 is the fastest')}"
+                 if pstate is not None else ""))
+    for label, name in (("GPU clock", "gr"), ("Memory clock", "mem")):
+        clock, highest = nv.get(f"clocks.{name}"), nv.get(f"clocks.max.{name}")
+        if clock:
+            limits = [f"up to {highest:.0f} MHz"] if highest else []
+            lowest = memory_clock_minimum() if name == "mem" else None
+            if lowest:
+                limits.insert(0, f"min {lowest} MHz for PDF-XChange")
+            s.row(label, f"{clock:.0f} MHz" + (f" {dim(', '.join(limits))}" if limits else ""))
     used, total = nv.get("memory.used"), nv.get("memory.total")
     if used is not None and total:
         s.row("Memory used", f"{used / 1024:.1f} GiB of {total / 1024:.0f} GiB")

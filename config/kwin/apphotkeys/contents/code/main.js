@@ -139,6 +139,27 @@ hotkey("Raise PDF-XChange Editor", "", () => {
     }
 });
 
+// While one of these apps has the focus, keep the NVIDIA GPU's memory clock up, by running the
+// user unit nvidia-memory-awake.service: the GPU otherwise stalls for a moment when it wakes from
+// idle, and the app stutters, like PDF-XChange Editor at the start of panning a page. Only the
+// desktop has the unit (see nvidia_memory_clock_on_focus in scripts/lib/hardware/system.sh);
+// elsewhere the calls do nothing.
+const gpuAwakeApps = [apps.pdfxchange];
+let gpuAwake = false;
+
+function setGpuAwake(window) {
+    const ids = window ? [window.resourceClass, window.resourceName].map(s => String(s).toLowerCase()) : [];
+    const awake = gpuAwakeApps.some(app => app.ids.some(id => ids.includes(id)));
+    if (awake !== gpuAwake) {
+        gpuAwake = awake;
+        callDBus("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+            awake ? "StartUnit" : "StopUnit", "nvidia-memory-awake.service", "replace");
+    }
+}
+
+workspace.windowActivated.connect(setGpuAwake);
+setGpuAwake(workspace.activeWindow);
+
 // Meta+C focuses VS Code right away. Within the next second, Meta+C again shows all VS Code windows
 // to pick from, while Meta+<key> focuses that workspace's window, opening it if needed.
 const sequenceMs = 1000;

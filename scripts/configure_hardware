@@ -27,6 +27,7 @@ nvidia_version=$(nvidia_version)
 step "Configuring the GPUs"
 hide_dgpu_from_vulkan
 nvidia_vblank_timestamps
+nvidia_memory_clock_on_focus
 # Also hide /dev/nvidiactl etc. when the dGPU is blocked, so tools like nvtop don't wake it. Only
 # reliable with exactly one iGPU and one NVIDIA dGPU.
 # Only when it isn't on yet: setting it wakes the GPU, reading it doesn't.

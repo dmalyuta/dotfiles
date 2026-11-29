@@ -1,0 +1,13 @@
+# While this unit is active, the NVIDIA GPU's memory clock doesn't drop below 7001 MHz, so the GPU
+# has no slow switch up from its idle clock to make when work arrives. The App Hotkeys KWin script
+# starts it while a window that needs this has the focus, and stops it afterwards. See
+# nvidia_memory_clock_on_focus in the dotfiles' scripts/lib/hardware/system.sh.
+[Unit]
+Description=Keep the NVIDIA GPU's memory clock up
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/sudo -n /usr/bin/nvidia-smi --lock-memory-clocks=7001,14001
+ExecStop=/usr/bin/sudo -n /usr/bin/nvidia-smi --reset-memory-clocks
+StandardOutput=null

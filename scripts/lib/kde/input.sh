@@ -18,26 +18,36 @@ keep_kwin_off_vulkan() {
 	fi
 }
 
-# On the desktop KWin only drives the NVIDIA card, which has the screens. It otherwise also takes
-# the CPU's iGPU, with nothing plugged in, as a second GPU, and copies between the two make the
-# cursor choppy (and log "Failed to allocate a graphics buffer for a swapchain"). A screen plugged
-# into the motherboard then stays dark. The card's number can change between boots, so the file
-# looks it up at each login.
-keep_kwin_on_nvidia() {
+# On the desktop KWin drives one GPU only: the CPU's iGPU if a screen is plugged into the
+# motherboard, the NVIDIA card otherwise. With both, copies between the two make the cursor choppy
+# (and log "Failed to allocate a graphics buffer for a swapchain"). A screen on the other GPU
+# stays dark. The file looks at each login: the cards' numbers can change between boots.
+#
+# The iGPU was for a smooth cursor while NVIDIA's driver gave KWin no vblank timestamps, see
+# nvidia_vblank_timestamps in scripts/lib/hardware/system.sh. It stays the way out if that option
+# stops working.
+# Apps then draw on the iGPU too, unless started with bin/nvidia-run.
+keep_kwin_on_one_gpu() {
+	rm -f ~/.config/plasma-workspace/env/kwin-nvidia-only.sh # its name until 2026-11
 	if ! is_laptop && has_nvidia; then
 		mkdir -p "${kwin_gpu_env%/*}"
 		cat >"$kwin_gpu_env" <<'EOF'
-# KWin drives only the NVIDIA card, see keep_kwin_on_nvidia in the dotfiles' scripts/lib/kde/input.sh.
+# KWin drives one GPU only, see keep_kwin_on_one_gpu in the dotfiles' scripts/lib/kde/input.sh: the
+# iGPU if a screen is plugged into it, the NVIDIA card otherwise.
+kwin_igpu='' kwin_nvidia=''
 for card in /sys/class/drm/card*; do
 	case ${card##*/} in *-*) continue ;; esac
 	case $(readlink "$card/device/driver") in
-	*/nvidia)
-		export KWIN_DRM_DEVICES=/dev/dri/${card##*/}
-		break
+	*/nvidia) kwin_nvidia=/dev/dri/${card##*/} ;;
+	*/amdgpu | */i915 | */xe)
+		for status in "$card"-*/status; do
+			[ "$(cat "$status" 2>/dev/null)" = connected ] && kwin_igpu=/dev/dri/${card##*/}
+		done
 		;;
 	esac
 done
-unset card
+[ -n "$kwin_igpu$kwin_nvidia" ] && export KWIN_DRM_DEVICES=${kwin_igpu:-$kwin_nvidia}
+unset card status kwin_igpu kwin_nvidia
 EOF
 	else
 		rm -f "$kwin_gpu_env"

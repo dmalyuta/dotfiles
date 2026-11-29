@@ -1210,6 +1210,7 @@ export default [
     },
     { trigger: /([^\\])(det)/, replacement: "[[0]]\\[[1]]", options: "rmA" },
     { trigger: "trace", replacement: "\\trace ", options: "mA" },
+    { trigger: "adj", replacement: "\\adj ", options: "mA" },
     { trigger: "diag", replacement: "\\diag ", options: "mA" },
     { trigger: "spec", replacement: "\\spectrum{$0} $1", options: "mA" },
     { trigger: "dim", replacement: "\\dim ", options: "mA" },

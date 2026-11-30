@@ -1,0 +1,119 @@
+.TH REFRESH_STATS 1 "" dotfiles "User Commands"
+.SH NAME
+refresh_stats \- show how regularly the screen is refreshed, and set when that is recorded
+.SH SYNOPSIS
+.B refresh_stats
+.RB [ \-\-port
+.IR N ]
+.RB [ \-\-dir
+.IR PATH ]
+.RB [ \-\-no\-browser ]
+.RB [ \-\-dump ]
+.PP
+.B refresh_stats
+.BR always | efficient | off
+.PP
+.B refresh_stats \-h
+.SH DESCRIPTION
+Without a mode,
+.B refresh_stats
+starts a small server on 127.0.0.1 and opens its page in the browser. The page says whether a
+new frame reaches the screen at every refresh, and shows it over time: smoothness, frames per
+second, skipped refreshes, the longest gaps between frames, how far frames are off the refresh
+grid, and the clock that frame times are on. Sleeps, hibernations, screen\-off and logged\-out
+stretches and provision runs are marked over the charts, and so is the mode that was recorded
+in. It runs until Ctrl+C.
+.PP
+With a mode, it sets when the recording is made on this machine, and exits.
+.PP
+The recording is made in the background, for as long as the desktop session runs, by the user
+unit
+.B refresh\-monitor.service
+(which
+.BR provision (1)
+sets up). It keeps an invisible one\-pixel window on screen, gives the compositor a new picture
+of it at every refresh, and notes when each one was shown. A refresh without one is a skipped
+refresh: the screen showed the same picture again.
+.SH MODES
+Having a frame drawn at every refresh costs power where the screen would otherwise stand still:
+the compositor and the graphics card never idle (some 10 W on a desktop graphics card, and
+battery life on a laptop). The mode says when that is done.
+.TP
+.B always
+Record all the time. The default.
+.TP
+.B efficient
+Record only while the machine is in use: there was input (mouse, keyboard, touch) in the last
+second, or an app keeps the screen awake, as a video player does. While it is idle with a still
+screen, nothing is drawn for the recording and nothing is recorded, as neither frames nor
+skipped refreshes. The screen going off while idle isn't recorded either.
+.IP
+The compositor can't be asked when it draws a frame of its own accord (asking makes it draw
+one), so use of the machine stands in for it. What moves on screen without input and without
+keeping the screen awake, like a clock or a blinking cursor, is not recorded.
+.TP
+.B off
+Don't record. Sleeps and hibernations still are.
+.PP
+The mode is kept for this machine and holds until another is set, also over reboots and runs of
+.BR provision (1).
+The recording follows a change within a second. The page shows the mode in a lane over its
+charts.
+.SH OPTIONS
+.TP
+.BI \-\-port " N"
+Port on 127.0.0.1 for the page (default: any free one).
+.TP
+.BI \-\-dir " PATH"
+Where the recordings are (default:
+.IR ~/.cache/refresh_stats ).
+.TP
+.B \-\-no\-browser
+Only print the page's address.
+.TP
+.B \-\-dump
+Print the boots recorded and their totals as JSON, and exit.
+.TP
+.BR \-h ", " \-\-help
+Show a summary of the usage and the modes, with the mode set now, and exit.
+.SH WHAT IS KEPT
+For each boot: a row per second for the last 10 hours with frames, a row per minute for the
+whole boot, the gaps that skipped refreshes (at most 60 a minute), the events and the modes. A
+boot last recorded over a month ago is kept by the minute only. The last 2 seconds before the
+recording is stopped (a logout, a sleep) are left out: frames come unevenly while the session is
+taken down.
+.SH FILES
+.TP
+.I ~/.local/state/refresh_stats/mode
+The mode set, one word. Without it the mode is
+.BR always .
+.TP
+.I ~/.cache/refresh_stats/boots/
+The recordings, a folder per boot.
+.TP
+.I ~/.local/lib/refresh_stats/probe
+The program with the one\-pixel window, built by
+.BR provision (1).
+.SH EXAMPLES
+Show the page:
+.PP
+.RS
+.B refresh_stats
+.RE
+.PP
+On a laptop, record only while it is in use:
+.PP
+.RS
+.B refresh_stats efficient
+.RE
+.PP
+See whether the recording runs, and what it logged:
+.PP
+.RS
+.B systemctl \-\-user status refresh\-monitor
+.RE
+.SH SEE ALSO
+.BR provision (1),
+.BR systemctl (1)
+.SH AUTHOR
+Danylo Malyuta.

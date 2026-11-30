@@ -7,14 +7,17 @@ invisible overlay window that has the compositor draw a frame at every refresh a
 each one reached the screen, and times the mouse's motion from its input device. Out of that it
 keeps, for the running boot, in ~/.cache/refresh_stats/boots/BOOT_ID:
 
-  sec.csv       one row per second, for the last hour or so (older rows are dropped)
+  sec.csv       one row per second with frames, for the last 10 hours of them (older rows are
+                dropped): 10 hours of the screen being on, however long ago they began
   min.csv       one row per minute, for the whole boot
   gaps.csv      each gap between frames that skipped a refresh (at most GAPS_PER_MINUTE a minute)
   events.csv    sleeps, hibernations, and stretches with the screen off or nobody logged in
+  modes.csv     the mode this recorded in, see below: a row at each change, with its time
   meta.json     the machine, kernel and graphics driver of the boot
   summary.json  totals over the boot, for the list of boots
 
-Earlier boots' folders stay as they are. The sleeps and hibernations are the kernel's own log of
+Earlier boots' folders stay as they are for KEEP_BOOT_DAYS after their last recording. After that
+a boot is kept by the minute only: its sec.csv is deleted at the next start of this. The sleeps and hibernations are the kernel's own log of
 them, read at each start and after a gap that spans one, so they are listed even where the probe
 doesn't outlive a sleep. A logged-out stretch runs from the last recording (or the boot) to the
 login of the desktop session that this was started in, as logind has it. The columns of sec.csv and min.csv are COLUMNS below.
@@ -25,6 +28,19 @@ PAUSE_SECONDS is not that but a pause: the screen was off or the machine slept, 
 were wanted. Each frame time should also sit on the refresh grid (its distance from the frame
 before a whole number of periods), and be on CLOCK_MONOTONIC: it is the driver's vblank
 timestamp, which NVIDIA's driver has given on another clock.
+
+The mode says when this records: `always`, `efficient` or `off`. It is what `refresh_stats MODE`
+last set on this machine, kept in MODE_FILE, and followed here within a second of a change.
+Drawing a frame at every refresh costs power on a screen that would stand still. With
+`efficient` the probe only does so while the machine is in use (see scripts/refresh-probe): the
+stretches that it is idle for aren't recorded at all, as neither frames nor gaps, and nor is the
+screen going off in them. With `off` there is no probe, and only sleeps and hibernations are
+recorded.
+
+The last HOLD_SECONDS before this is stopped aren't recorded: frames come unevenly while the
+session is torn down at a logout, or the screens go away before a sleep, and that says nothing
+about how the screen is refreshed in use. So each frame is counted HOLD_SECONDS after it came,
+and the files are that far behind.
 
 Usage: collector.py [--dir DIR] [--probe PATH]
 """
@@ -46,12 +62,18 @@ from collections import deque
 HOME = os.path.expanduser("~")
 DATA = os.path.join(HOME, ".cache", "refresh_stats")
 PROBE = os.path.join(HOME, ".local", "lib", "refresh_stats", "probe")
+# The mode to record in, one word. Not with the recordings: it is a setting of the machine, kept
+# when those are cleared.
+MODE_FILE = os.path.join(HOME, ".local", "state", "refresh_stats", "mode")
+MODES = ("always", "efficient", "off")
 
 PAUSE_SECONDS = 1.0     # A longer gap between frames is a pause, not skipped refreshes.
 SCREEN_OFF_SECONDS = 5  # A pause this long, without a sleep, is listed as an event.
 OFF_GRID_MS = 0.5       # A frame further from the refresh grid counts as off it.
 WARM_UP_FRAMES = 40     # The probe's first frames aren't judged.
-KEEP_SECONDS = 3900     # sec.csv keeps this many rows, a bit over the hour that the page shows.
+HOLD_SECONDS = 2.0      # Nor is what came this long before the recording was stopped.
+KEEP_SECONDS = 36000    # sec.csv keeps this many rows: 10 hours of seconds with frames.
+KEEP_BOOT_DAYS = 30     # An earlier boot keeps its sec.csv for this long after its last recording.
 GAPS_PER_MINUTE = 60    # More gaps than this in a minute are counted, not listed.
 ERR_BINS = 22           # Timing error histogram: under -1 ms, 20 bins of 0.1 ms, 1 ms and over.
 GAP_BINS = 5            # Gap length histogram: 1, 2, 3, 4, and 5 or more refresh periods.
@@ -194,6 +216,12 @@ def run(*cmd):
         return ""
 
 
+def read_mode():
+    """The mode to record in: `always` unless MODE_FILE names another."""
+    mode = read(MODE_FILE)
+    return mode if mode in MODES else "always"
+
+
 def display_drivers():
     """The kernel driver of each graphics card with a screen on it, e.g. ["nvidia"]."""
     drivers = []
@@ -326,7 +354,7 @@ class Recorder:
         with open(self.sec_path, "a") as f:
             f.write(bucket.line())
         self.sec_rows += 1
-        if self.sec_rows > 2 * KEEP_SECONDS:
+        if self.sec_rows > KEEP_SECONDS + KEEP_SECONDS // 5:
             self.trim()
         self.total.add(bucket)
         minute = bucket.v["t"] // 60 * 60
@@ -377,6 +405,20 @@ class Recorder:
             f.write(f"{start:.3f},{end:.3f},{kind}\n")
         self.events += 1
 
+    def mode(self, t, mode, since=None):
+        """Record that this records in `mode` from Unix time t, unless it did already. A boot
+        recorded since `since`, from before modes were, was recorded in `always` until now."""
+        path = os.path.join(self.folder, "modes.csv")
+        rows = read(path).splitlines()
+        if rows and rows[-1].split(",")[-1] == mode:
+            return
+        with open(path, "a") as f:
+            if not rows and since is not None:
+                f.write(f"{since:.3f},always\n")
+                if mode == "always":
+                    return
+            f.write(f"{t:.3f},{mode}\n")
+
     def has(self, start, end, kinds):
         """Whether an event of one of `kinds` is recorded that overlaps Unix times start to end."""
         try:
@@ -416,6 +458,31 @@ class Recorder:
         return added
 
 
+def thin_old_boots(data, running):
+    """Delete the rows by the second of each boot, other than the `running` one, that was last
+    recorded over KEEP_BOOT_DAYS ago. Its rows by the minute and all else of it stay."""
+    for folder in glob.glob(os.path.join(data, "boots", "*")):
+        if os.path.basename(folder) == running:
+            continue
+        try:
+            with open(os.path.join(folder, "summary.json")) as f:
+                last = float(json.load(f).get("updated") or 0)
+        except (OSError, ValueError, TypeError, AttributeError):
+            last = 0
+        try:
+            # Without that, when its rows by the minute were last added to.
+            last = last or os.path.getmtime(os.path.join(folder, "min.csv"))
+        except OSError:
+            continue  # Not a boot's recording.
+        if time.time() - last < KEEP_BOOT_DAYS * 86400:
+            continue
+        for name in ("sec.csv", "sec.csv.old", "sec.csv.new"):
+            try:
+                os.remove(os.path.join(folder, name))
+            except OSError:
+                pass
+
+
 def main():
     p = argparse.ArgumentParser(description="Record how regularly the screen is refreshed.")
     p.add_argument("--dir", default=DATA, help="where to keep the recordings")
@@ -438,6 +505,7 @@ def main():
     except (OSError, ValueError):
         recorded_from = None
     rec = Recorder(folder)
+    thin_old_boots(args.dir, boot_id)
     meta_path = os.path.join(folder, "meta.json")
     meta = boot_meta(boot_id)
     try:
@@ -448,13 +516,11 @@ def main():
     with open(meta_path, "w") as f:
         json.dump(meta, f)
 
-    try:
-        probe = subprocess.Popen([args.probe], stdout=subprocess.PIPE, bufsize=0)
-    except OSError as e:
-        sys.exit(f"refresh_stats collector: can't run the probe {args.probe}: {e.strerror}. "
+    if not os.access(args.probe, os.X_OK):
+        sys.exit(f"refresh_stats collector: can't run the probe {args.probe}. "
                  "Build it with scripts/refresh-probe/build in the dotfiles.")
-    probe_fd = probe.stdout.fileno()
-    os.set_blocking(probe_fd, False)
+    mode = None      # The mode recorded in, and its probe: none with `off`.
+    probe = probe_fd = None
     mice = open_mice()
     mouse_event = struct.Struct("llHHi")
     moves = deque()  # Times the mouse moved, on CLOCK_MONOTONIC.
@@ -479,7 +545,7 @@ def main():
     # When this started waiting for the next frame, as Unix time, while none has come since the
     # start: a long wait for the first one is the screen being off, as after a wakeup that
     # nothing lit it for.
-    waiting = time.time()
+    waiting = None
 
     def wall_offset():
         # Unix time less CLOCK_MONOTONIC: constant, but for a sleep (which the clock leaves out)
@@ -491,10 +557,11 @@ def main():
 
     buf = b""
     last = None        # The frame before: its time, its time on CLOCK_MONOTONIC, the offset then.
-    pending = deque()  # Gaps waiting for the mouse's motion just after them.
+    # Gaps waiting to be counted, for HOLD_SECONDS: those still here at the end are dropped.
+    pending = deque()
     bucket = None      # The second being filled, and which one it is on CLOCK_MONOTONIC.
     bucket_second = None
-    discarded = 0
+    discards = deque()  # When each frame was discarded, on CLOCK_MONOTONIC, held like the gaps.
     period = 0.0
     recent = deque(maxlen=200)  # The latest gaps, for the refresh period where none is stated.
     warm_up = [WARM_UP_FRAMES]
@@ -507,17 +574,20 @@ def main():
         bucket = bucket_second = None
 
     def into_bucket(second):
-        nonlocal bucket, bucket_second, discarded
+        nonlocal bucket, bucket_second
         if bucket_second != second:
             close_bucket()
             bucket, bucket_second = Bucket(float(int(second + wall_offset()))), second
-            bucket.v["discarded"], discarded = discarded, 0
         return bucket
 
     def settle(g):
         """Count the gap `g` between two frames, now that the mouse's motion around it is known."""
         b = into_bucket(int(g["end"]))
         v = b.v
+        # The frames discarded up to this one.
+        while discards and discards[0] <= g["end"]:
+            discards.popleft()
+            v["discarded"] += 1
         v["frames"] += 1
         for c, lag in (("lag_mono_ms", g["lag_mono"]), ("lag_raw_ms", g["lag_raw"])):
             v[c] = lag if v[c] is None else min(v[c], lag)
@@ -597,10 +667,37 @@ def main():
                 rec.event(last[1] + offset, t + shift + offset, "screen_off")
         last = (t, t + shift, offset)
 
+    def set_mode(new):
+        """Record in the mode `new` from now on: with its probe, or none."""
+        nonlocal mode, probe, probe_fd, buf, last, waiting
+        if probe is not None:
+            probe.terminate()
+            probe.stdout.close()
+            probe.wait()
+        probe = probe_fd = None
+        # The frames of the next probe don't follow on those of this one.
+        buf, last, waiting = b"", None, None
+        warm_up[0] = WARM_UP_FRAMES
+        rec.mode(time.time(), new, recorded_from if mode is None else None)
+        mode = new
+        if mode == "off":
+            return
+        try:
+            probe = subprocess.Popen([args.probe] + (["efficient"] if mode == "efficient" else []),
+                                     stdout=subprocess.PIPE, bufsize=0)
+        except OSError as e:
+            sys.exit(f"refresh_stats collector: can't run the probe {args.probe}: {e.strerror}.")
+        probe_fd = probe.stdout.fileno()
+        os.set_blocking(probe_fd, False)
+        waiting = time.time()
+
     last_summary = time.monotonic()
     while not stop:
+        if read_mode() != mode:
+            set_mode(read_mode())
         try:
-            ready, _, _ = select.select([probe_fd] + mice, [], [], 0.25)
+            # With `off` there is nothing to read: the mouse's motion is left where it is.
+            ready, _, _ = select.select([probe_fd] + mice if probe else [], [], [], 0.25 if probe else 1)
         except InterruptedError:
             continue
         now = time.monotonic()
@@ -620,7 +717,11 @@ def main():
                     if len(f) == 5 and f[0] == b"F":
                         frame(float(f[1]), float(f[2]), float(f[3]), int(f[4]))
                     elif len(f) == 2 and f[0] == b"D":
-                        discarded += 1
+                        discards.append(float(f[1]))
+                    elif len(f) == 2 and f[0] == b"I":
+                        # The machine is idle (the `efficient` mode): the frames stop here, and
+                        # the next one doesn't follow on the last.
+                        last = None
             else:
                 try:
                     data = os.read(fd, mouse_event.size * 256)
@@ -633,12 +734,13 @@ def main():
                         t = sec + usec / 1e6
                         if not moves or t - moves[-1] > 0.002:
                             moves.append(t)
-        while moves and moves[0] < now - 5:
+        while moves and moves[0] < now - 5 - HOLD_SECONDS:
             moves.popleft()
-        # A gap is counted once the mouse had its 50 ms after it.
-        while pending and pending[0]["end"] + 0.06 < now:
+        # A gap is counted once it is clear that the recording went on for HOLD_SECONDS after
+        # it (by when the mouse has long had its 50 ms after it).
+        while pending and pending[0]["end"] + HOLD_SECONDS < now:
             settle(pending.popleft())
-        if bucket_second is not None and now > bucket_second + 1.5:
+        if bucket_second is not None and now > bucket_second + 1.5 + HOLD_SECONDS:
             close_bucket()
         if now - last_summary > 60:
             last_summary = now
@@ -652,11 +754,15 @@ def main():
     if "probe" in stop and last is not None and time.monotonic() - last[1] >= SCREEN_OFF_SECONDS:
         # On the clock offset of that last frame, so that a sleep since then isn't counted in.
         rec.event(last[1] + last[2], time.monotonic() + last[2], "screen_off")
-    while pending:
+    # What came in the last HOLD_SECONDS is left out, see the top: only the gaps before count.
+    now = time.monotonic()
+    while pending and pending[0]["end"] + HOLD_SECONDS < now:
         settle(pending.popleft())
+    pending.clear()
     close_bucket()
     rec.flush_minute()
-    probe.terminate()
+    if probe is not None:
+        probe.terminate()
     # Without the probe (the compositor went away), have systemd start this again.
     sys.exit(1 if "probe" in stop else 0)
 

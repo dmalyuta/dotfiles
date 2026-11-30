@@ -54,9 +54,9 @@ link_dotfiles() {
 	ln -sf "$dotfiles"/config/tmux-powerline/config.sh ~/.config/tmux-powerline/
 	ln -sf "$dotfiles"/config/tmux-powerline/themes/danylo-theme.sh ~/.config/tmux-powerline/themes/
 	ln -sf "$dotfiles"/config/.blue-owl-custom.omp.json ~
-	# `man provision`: man looks in ~/.local/share/man, next to ~/.local/bin on PATH. Without the
-	# page under its earlier name.
-	ln -sf "$dotfiles"/man/provision.1 ~/.local/share/man/man1/
+	# `man provision`, `man refresh_stats`: man looks in ~/.local/share/man, next to ~/.local/bin
+	# on PATH. Without the page under its earlier name.
+	ln -sf "$dotfiles"/man/{provision,refresh_stats}.1 ~/.local/share/man/man1/
 	rm -f ~/.local/share/man/man1/start_fresh.1
 	echo 'kitty.desktop' >~/.config/xdg-terminals.list
 

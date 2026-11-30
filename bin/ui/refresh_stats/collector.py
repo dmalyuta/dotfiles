@@ -10,11 +10,14 @@ keeps, for the running boot, in ~/.cache/refresh_stats/boots/BOOT_ID:
   sec.csv       one row per second, for the last hour or so (older rows are dropped)
   min.csv       one row per minute, for the whole boot
   gaps.csv      each gap between frames that skipped a refresh (at most GAPS_PER_MINUTE a minute)
-  events.csv    sleeps, hibernations, and stretches with the screen off
+  events.csv    sleeps, hibernations, and stretches with the screen off or nobody logged in
   meta.json     the machine, kernel and graphics driver of the boot
   summary.json  totals over the boot, for the list of boots
 
-Earlier boots' folders stay as they are. The columns of sec.csv and min.csv are COLUMNS below.
+Earlier boots' folders stay as they are. The sleeps and hibernations are the kernel's own log of
+them, read at each start and after a gap that spans one, so they are listed even where the probe
+doesn't outlive a sleep. A logged-out stretch runs from the last recording (or the boot) to the
+login of the desktop session that this was started in, as logind has it. The columns of sec.csv and min.csv are COLUMNS below.
 
 How a frame is judged. The time between two frames, in refresh periods, should be 1. Two or more
 is a gap that skipped refreshes: the screen showed the same picture again. A gap of over
@@ -52,6 +55,12 @@ KEEP_SECONDS = 3900     # sec.csv keeps this many rows, a bit over the hour that
 GAPS_PER_MINUTE = 60    # More gaps than this in a minute are counted, not listed.
 ERR_BINS = 22           # Timing error histogram: under -1 ms, 20 bins of 0.1 ms, 1 ms and over.
 GAP_BINS = 5            # Gap length histogram: 1, 2, 3, 4, and 5 or more refresh periods.
+SMOOTH_BINS = 10        # Smoothness histogram: seconds by their smoothness, in tenths.
+# Smoothness is 0 where a picture stays on screen this many times longer than it should, at a
+# moment picked at random: as with one frame in three missing, all the time.
+CHOPPY_RATIO = 1.5
+# This many single skipped refreshes in a second don't lower its smoothness: nobody sees them.
+FORGIVEN_SKIPS = 2
 
 # Which clock the frame times are on, the `clock` column: the worst seen in the row.
 CLOCK_MONOTONIC, CLOCK_RAW, CLOCK_UNKNOWN = 0, 1, 2
@@ -78,11 +87,14 @@ COLUMNS = (
      "m_refreshes",  # refreshes and skipped refreshes while the mouse was moving
      "m_skipped"]
     + [f"g{i + 1}" for i in range(GAP_BINS)]
-    + [f"e{i}" for i in range(ERR_BINS)])
+    + [f"e{i}" for i in range(ERR_BINS)]
+    # Added later, so after the others: files from before lack them, see Recorder.
+    + ["smooth"]     # the smoothness of the row's second, or of the least smooth of its seconds
+    + [f"s{i}" for i in range(SMOOTH_BINS)])
 SUMS = ["span", "frames", "refreshes", "skipped", "long_gaps", "discarded", "pauses", "pause_s",
         "err_sum_ms", "off_grid", "m_refreshes", "m_skipped"]
 MAXES = ["worst_ms", "err_max_ms", "clock"]
-MINS = ["lag_mono_ms", "lag_raw_ms"]
+MINS = ["lag_mono_ms", "lag_raw_ms", "smooth"]
 LAST = ["mono_raw_s", "period_ms"]
 
 
@@ -92,9 +104,11 @@ class Bucket:
     def __init__(self, t=0.0):
         self.v = {c: 0 for c in COLUMNS}
         self.v["t"] = t
-        self.v["lag_mono_ms"] = self.v["lag_raw_ms"] = None
+        self.v["lag_mono_ms"] = self.v["lag_raw_ms"] = self.v["smooth"] = None
         self.gaps = [0] * GAP_BINS
         self.errs = [0] * ERR_BINS
+        self.smooths = [0] * SMOOTH_BINS
+        self.gap_sq = 0.0  # The sum of the squares of a second's gaps, for its smoothness.
 
     def add(self, other):
         for c in SUMS:
@@ -109,6 +123,27 @@ class Bucket:
                 self.v[c] = other.v[c]
         self.gaps = [a + b for a, b in zip(self.gaps, other.gaps)]
         self.errs = [a + b for a, b in zip(self.errs, other.errs)]
+        self.smooths = [a + b for a, b in zip(self.smooths, other.smooths)]
+
+    def rate_smoothness(self):
+        """Rate this second, once it is over: how smooth the screen was in it, 1 to 0.
+
+        At a moment picked at random, the picture on screen stays there for sum(gap^2) / sum(gap)
+        from one frame to the next: long gaps count for more, as more moments fall into them.
+        With a frame at every refresh that is the refresh period, and the smoothness is 1. It is
+        0 from CHOPPY_RATIO times the period on: one frame in three missing all second, or a
+        single gap of some 80 ms on a 75 Hz screen. Up to FORGIVEN_SKIPS gaps of two periods (one
+        skipped refresh each) count as if their frame had come, so a second with only those is 1.
+        """
+        span, period = self.v["span"], self.v["period_ms"] / 1000
+        if span <= 0 or period <= 0:
+            return
+        # A gap of two periods is 4 period^2 of the sum, the two gaps it should have been are 2.
+        forgiven = min(FORGIVEN_SKIPS, self.gaps[1]) * 2 * period ** 2
+        ratio = (self.gap_sq - forgiven) / span / period
+        smooth = max(0.0, min(1.0, 1 - (ratio - 1) / (CHOPPY_RATIO - 1)))
+        self.v["smooth"] = smooth
+        self.smooths[min(SMOOTH_BINS - 1, int(smooth * SMOOTH_BINS))] += 1
 
     def empty(self):
         return not (self.v["frames"] or self.v["discarded"] or self.v["pauses"])
@@ -123,10 +158,13 @@ class Bucket:
                 out.append(f"{x:.3f}".rstrip("0").rstrip("."))
             else:
                 out.append(str(x))
-        return ",".join(out + [str(n) for n in self.gaps + self.errs]) + "\n"
+        smooth = self.v["smooth"]
+        return ",".join(out + [str(n) for n in self.gaps + self.errs]
+                        + ["" if smooth is None else f"{smooth:.3f}".rstrip("0").rstrip(".")]
+                        + [str(n) for n in self.smooths]) + "\n"
 
     def totals(self):
-        return dict(self.v, gaps=self.gaps, errs=self.errs)
+        return dict(self.v, gaps=self.gaps, errs=self.errs, smooths=self.smooths)
 
     @classmethod
     def from_totals(cls, d):
@@ -136,6 +174,8 @@ class Bucket:
                 b.v[c] = d[c]
         b.gaps = (list(d.get("gaps", [])) + [0] * GAP_BINS)[:GAP_BINS]
         b.errs = (list(d.get("errs", [])) + [0] * ERR_BINS)[:ERR_BINS]
+        b.v["smooth"] = d.get("smooth")
+        b.smooths = (list(d.get("smooths", [])) + [0] * SMOOTH_BINS)[:SMOOTH_BINS]
         return b
 
 
@@ -225,6 +265,18 @@ def sleeps_since(since):
     return events
 
 
+def session_started():
+    """When the user's desktop session was logged in to, as Unix time, from logind. None if it
+    can't be told."""
+    login1 = ("busctl", "get-property", "org.freedesktop.login1")
+    display = run(*login1, "/org/freedesktop/login1/user/self", "org.freedesktop.login1.User", "Display")
+    m = re.search(r'"(/org/freedesktop/login1/session/[^"]+)"', display)
+    if not m:
+        return None
+    m = re.match(r"t (\d+)", run(*login1, m[1], "org.freedesktop.login1.Session", "Timestamp"))
+    return int(m[1]) / 1e6 if m and int(m[1]) else None
+
+
 class Recorder:
     def __init__(self, folder):
         self.folder = folder
@@ -233,11 +285,20 @@ class Recorder:
         self.min_path = os.path.join(folder, "min.csv")
         self.header = ",".join(COLUMNS) + "\n"
         for path in (self.sec_path, self.min_path):
-            # A file of another version's columns is set aside rather than mixed with these.
             if os.path.exists(path):
                 with open(path) as f:
-                    if f.readline() != self.header:
-                        os.replace(path, path + ".old")
+                    header = f.readline()
+                    rows = f.readlines() if header != self.header else []
+                if header != self.header and header.strip() and self.header.startswith(header.strip() + ","):
+                    # A file from before columns were added at the end: its rows get them, empty.
+                    more = "," * (self.header.count(",") - header.count(","))
+                    with open(path + ".new", "w") as f:
+                        f.write(self.header)
+                        f.writelines(row.rstrip("\n") + more + "\n" for row in rows if row.strip())
+                    os.replace(path + ".new", path)
+                elif header != self.header:
+                    # A file of other columns is set aside rather than mixed with these.
+                    os.replace(path, path + ".old")
             if not os.path.exists(path):
                 with open(path, "w") as f:
                     f.write(self.header)
@@ -316,6 +377,44 @@ class Recorder:
             f.write(f"{start:.3f},{end:.3f},{kind}\n")
         self.events += 1
 
+    def has(self, start, end, kinds):
+        """Whether an event of one of `kinds` is recorded that overlaps Unix times start to end."""
+        try:
+            with open(os.path.join(self.folder, "events.csv")) as f:
+                for line in f:
+                    a, b, kind = line.strip().split(",")
+                    if kind in kinds and float(a) < end and float(b) > start:
+                        return True
+        except (OSError, ValueError):
+            pass
+        return False
+
+    def slept(self, start, end):
+        """Whether a sleep or hibernation is recorded that overlaps Unix times start to end."""
+        return self.has(start, end, ("sleep", "hibernate"))
+
+    def logged_out(self, since, login):
+        """Record that nobody was logged in from Unix time `since` (the boot, or the last
+        recording before this start) to `login`, when the session was logged in to. Not if the
+        session is older: this was only started again within it."""
+        if login <= since or self.has(since, login, ("logged_out",)):
+            return False
+        self.event(since, login, "logged_out")
+        self.summary()
+        return True
+
+    def sleeps(self, since=0):
+        """Record the sleeps and hibernations that the kernel logged since Unix time `since` and
+        that aren't recorded yet. Returns how many it added."""
+        added = 0
+        for start, end, kind in sleeps_since(since):
+            if not self.slept(start, end):
+                self.event(start, end, kind)
+                added += 1
+        if added:
+            self.summary()
+        return added
+
 
 def main():
     p = argparse.ArgumentParser(description="Record how regularly the screen is refreshed.")
@@ -325,6 +424,19 @@ def main():
 
     boot_id = read("/proc/sys/kernel/random/boot_id")
     folder = os.path.join(args.dir, "boots", boot_id)
+    # When the recording stopped the last time, if this boot has one.
+    try:
+        with open(os.path.join(folder, "summary.json")) as f:
+            recorded_until = json.load(f).get("updated")
+    except (OSError, ValueError):
+        recorded_until = None
+    # And when it began: the first minute recorded.
+    try:
+        with open(os.path.join(folder, "min.csv")) as f:
+            f.readline()
+            recorded_from = float(f.readline().split(",", 1)[0])
+    except (OSError, ValueError):
+        recorded_from = None
     rec = Recorder(folder)
     meta_path = os.path.join(folder, "meta.json")
     meta = boot_meta(boot_id)
@@ -351,6 +463,24 @@ def main():
     signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
     signal.signal(signal.SIGINT, lambda *a: stop.append(1))
 
+    # The sleeps of this boot so far. Where the compositor closes the probe's window as the machine
+    # goes to sleep (with NVIDIA's driver it loses its screens then), this ends, and systemd starts
+    # it again after the wakeup: no gap between two frames spans the sleep, so it's taken from the
+    # kernel's log here. Once more a bit later, for a wakeup whose end wasn't logged yet.
+    rec.sleeps()
+    sleeps_check = time.monotonic() + 20
+    # Nobody was logged in before this session: since the session before it was logged out of,
+    # which ended the recording, or since the boot, if the boot's recording began in this one.
+    login = session_started()
+    if login is not None and recorded_until is not None and login > recorded_until:
+        rec.logged_out(recorded_until, login)
+    elif login is not None and (recorded_from is None or login <= recorded_from):
+        rec.logged_out(meta["booted"], login)
+    # When this started waiting for the next frame, as Unix time, while none has come since the
+    # start: a long wait for the first one is the screen being off, as after a wakeup that
+    # nothing lit it for.
+    waiting = time.time()
+
     def wall_offset():
         # Unix time less CLOCK_MONOTONIC: constant, but for a sleep (which the clock leaves out)
         # or the clock being set.
@@ -372,6 +502,7 @@ def main():
     def close_bucket():
         nonlocal bucket, bucket_second
         if bucket is not None:
+            bucket.rate_smoothness()
             rec.second(bucket)
         bucket = bucket_second = None
 
@@ -403,6 +534,7 @@ def main():
         if n < 1:
             return  # Two frames with one vblank's time: no refresh passed between them.
         v["span"] += g["gap"]
+        b.gap_sq += g["gap"] ** 2
         v["refreshes"] += n
         v["skipped"] += n - 1
         v["long_gaps"] += n > 1
@@ -421,8 +553,12 @@ def main():
             rec.gap(g["end"] + g["offset"], g["gap"] * 1000, n - 1, moving, "skip")
 
     def frame(t, mono, raw, refresh_ns):
-        nonlocal last, period
+        nonlocal last, period, waiting
         offset = wall_offset()
+        if waiting is not None:
+            if time.time() - waiting >= SCREEN_OFF_SECONDS and not rec.slept(waiting, time.time()):
+                rec.event(waiting, time.time(), "screen_off")
+            waiting = None
         if refresh_ns:
             period = refresh_ns / 1e9
         # The clock that the frame's time is on: it reaches the probe within a few refresh
@@ -453,10 +589,9 @@ def main():
                 "mono_raw": mono - raw,
             })
             if slept:
-                found = sleeps_since(last[1] + last[2] - 30)
-                for start, end, kind in found:
-                    rec.event(start, end, kind)
-                if not found:
+                rec.sleeps(last[1] + last[2] - 30)
+                # One that the kernel's log doesn't have: the gap itself.
+                if not rec.slept(last[1] + last[2], t + shift + offset):
                     rec.event(last[1] + last[2], t + shift + offset, "sleep")
             elif gap >= SCREEN_OFF_SECONDS:
                 rec.event(last[1] + offset, t + shift + offset, "screen_off")
@@ -508,7 +643,15 @@ def main():
         if now - last_summary > 60:
             last_summary = now
             rec.summary()
+        if sleeps_check is not None and now > sleeps_check:
+            sleeps_check = None
+            rec.sleeps()
 
+    # The probe ended after a while without frames: the screen was off until then (as when the
+    # machine goes to sleep with its screen already off, see above).
+    if "probe" in stop and last is not None and time.monotonic() - last[1] >= SCREEN_OFF_SECONDS:
+        # On the clock offset of that last frame, so that a sleep since then isn't counted in.
+        rec.event(last[1] + last[2], time.monotonic() + last[2], "screen_off")
     while pending:
         settle(pending.popleft())
     close_bucket()

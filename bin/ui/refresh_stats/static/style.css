@@ -5,6 +5,7 @@
   --ev-hibernate: var(--cat-2);
   --ev-provision: var(--cat-3);
   --ev-screen_off: var(--cat-6);
+  --ev-logged_out: var(--cat-5);
   /* The series. */
   --series: var(--cat-4);
   --series-2: var(--cat-5);
@@ -17,6 +18,9 @@ select {
   border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; max-width: 320px;
 }
 select:focus-visible { outline: 2px solid var(--cat-1); outline-offset: 2px; }
+.icon-button { display: inline-flex; align-items: center; gap: 6px; }
+.icon-button.busy svg { animation: turn 0.8s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
 .live { display: inline-flex; align-items: center; gap: 6px; min-width: 9em; color: var(--muted); }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; }
 
@@ -36,13 +40,19 @@ select:focus-visible { outline: 2px solid var(--cat-1); outline-offset: 2px; }
 /* The charts */
 .chart-tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: flex-end; }
 .chart-tools .legend { margin: 0; }
+/* The two lines over the charts: the first right under the title, the second above the charts. */
+#span-note { margin-bottom: 0; }
 .timeline { position: relative; margin-top: 8px; user-select: none; }
 .timeline canvas { display: block; width: 100%; }
 .timeline #over { position: absolute; inset: 0; cursor: crosshair; }
+.timeline #over.pans { cursor: grab; }
+.timeline #over.panning { cursor: grabbing; }
 .hist { height: 240px; }
 .hist canvas { display: block; width: 100%; height: 100%; }
 
 /* The tables */
+/* As tall with few gaps in the span shown as with many: zooming doesn't change the page's height. */
+#gaps-card .scroll { height: 320px; overflow-y: auto; }
 #boots tr.pick { cursor: pointer; }
 #boots tr.pick:hover td { background: var(--surface-2); }
 #boots tr.shown td { background: var(--surface-2); color: var(--text-1); }

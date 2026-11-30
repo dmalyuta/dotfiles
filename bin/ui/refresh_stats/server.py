@@ -4,7 +4,7 @@
 Serves the page in static/ on 127.0.0.1 and opens it in the browser. The page shows what
 collector.py (the user unit refresh-monitor.service) recorded into ~/.cache/refresh_stats, see
 there for the files: the running boot's last hour by the second, or a whole boot by the minute,
-with the sleeps, hibernations, screen-off stretches and provision runs marked.
+with the sleeps, hibernations, screen-off and logged-out stretches and provision runs marked.
 
 The page asks for:
   /api/boots                           the boots recorded, newest first, with their totals

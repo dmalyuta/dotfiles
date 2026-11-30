@@ -31,6 +31,12 @@
         <option value="0">never</option>
       </select>
     </label>
+    <button type="button" class="icon-button" id="refresh" title="Load what was recorded since, now">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/>
+      </svg>
+      Refresh now
+    </button>
     <span class="live" id="live"></span>
   </div>
 </header>
@@ -50,20 +56,30 @@
       <div>
         <h2>Over time</h2>
         <p class="sub" id="span-note"></p>
+        <p class="sub" id="zoom-note">&nbsp;</p>
       </div>
       <div class="chart-tools">
         <div class="legend" id="event-legend"></div>
-        <button type="button" id="unzoom" hidden>Reset zoom</button>
+        <div class="seg" id="tool" role="group" aria-label="What dragging over the charts does">
+          <button type="button" data-tool="pan" title="Drag to move through time">Pan</button>
+          <button type="button" data-tool="select" title="Drag across a span of time to zoom in on it">Zoom to span</button>
+        </div>
+        <button type="button" id="unzoom" disabled>Reset zoom</button>
       </div>
     </div>
     <div class="timeline" id="timeline">
       <canvas id="base"></canvas>
       <canvas id="over"></canvas>
     </div>
-    <p class="note">Drag across the charts to zoom in, double-click to zoom back out. The figures above and the histograms below follow the span shown.</p>
+    <p class="note">Scroll over the charts to zoom in and out around the pointer. Dragging pans through the boot or marks a span to zoom in on, as picked above (with Shift, the other of the two). Double-click zooms back out. The last hour recorded is kept by the second and shown so when zoomed in on; the rest of a boot is by the minute. The figures above and the histograms below follow the span shown.</p>
   </section>
 
-  <section class="row two">
+  <section class="row three">
+    <article class="card">
+      <h2>Smoothness</h2>
+      <p class="sub">How many seconds were how smooth. A second with a frame at every refresh is 1 (one or two single skips are let pass); long or many gaps bring it down.</p>
+      <div class="hist"><canvas id="hist-smooth"></canvas></div>
+    </article>
     <article class="card">
       <h2>Time between frames</h2>
       <p class="sub">In refresh periods. 1 is a new frame at the next refresh; more is a gap that skipped refreshes.</p>
@@ -91,7 +107,9 @@
   <footer class="note" id="method">
     Measured by an invisible one-pixel overlay window that has the compositor draw a frame at every refresh and reports when each
     one reached the screen (refresh-monitor.service). A gap of two or more refresh periods between frames is skipped refreshes: the
-    screen showed the same picture again. Gaps of over a second are pauses, with the screen off or the machine asleep, and don't count.
+    screen showed the same picture again. Smoothness rates each second from 1 to 0 by how long a picture stays on screen at a
+    moment picked at random: the refresh period is 1, and half as long again or more is 0, as with every third frame missing or
+    one gap of some 80 ms. Up to two single skipped refreshes in a second don't count against it. Gaps of over a second are pauses, with the screen off or the machine asleep, and don't count.
     Recordings are in ~/.cache/refresh_stats.
   </footer>
 </main>

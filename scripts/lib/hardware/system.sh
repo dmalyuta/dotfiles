@@ -28,6 +28,8 @@ EOF
 # reported each frame instead, many of them not at a vblank, its timing drifts, and the cursor
 # stutters at random moments on a screen on the NVIDIA GPU (KDE bugs 489952, 525229). Smooth with
 # it on kernel 7.3.6 and driver 620.73; on kernel 7.2.15 it slowed the desktop to about 2 fps.
+# The driver gives these timestamps on the wrong clock, which
+# scripts/patches/nvidia-drm-vblank-timestamps-monotonic.patch fixes.
 # To boot without it once, press e in GRUB's menu and delete it. New kernels copy the option from
 # the running one.
 nvidia_vblank_timestamps() {

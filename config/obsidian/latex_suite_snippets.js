@@ -47,9 +47,11 @@ export default [
             do {
                 inList =
                     cursor.name.includes("List") ||
-                    (!["Blockqoute", "QouteMark"].includes(cursor.name) &&
+                    (!["Blockquote", "QuoteMark"].includes(cursor.name) &&
                         inList);
-                lastMarkTo = marks.includes(cursor) ? cursor.to : lastMarkTo;
+                // Text after the last quote/list mark decides whether `$$` needs a new line;
+                // in a quote with nothing else (`> dm`) it doesn't, so no empty `>` line is left.
+                lastMarkTo = marks.includes(cursor.name) ? cursor.to : lastMarkTo;
             } while (cursor.next() && cursor.node.from < range.to);
             let indent = "";
             let newline = "";
@@ -371,7 +373,20 @@ export default [
     { trigger: "LL", replacement: "\\mathcal{L}", options: "mA" },
     { trigger: "HH", replacement: "\\mathcal{H}", options: "mA" },
     { trigger: "CC", replacement: "\\C^{$0}", options: "mA" },
-    { trigger: "RR", replacement: "\\R^{$0}", options: "mA" },
+    // RR -> \R, with an exponent only if one is typed. RR first inserts the marker \R{}
+    // (so a hand-typed \Re, \Rp, \Rightarrow, ... is never touched), and the next
+    // character resolves it:
+    //   letter/digit  -> \R^{n|}   exponent, cursor inside
+    //   ^             -> \R^{|}    empty exponent, cursor inside
+    //   anything else -> \R x|     space, then the character
+    //   space         -> \R{} |, and the next character x makes it \R x| (a snippet can't
+    //                    end in a space: "removeSnippetWhitespace" trims it in inline math)
+    // This avoids an empty \R^{}, which breaks the math preview at the end of inline math.
+    { trigger: "RR", replacement: "\\R{}", options: "mA" },
+    { trigger: /\\R\{\}([a-zA-Z0-9])/, replacement: "\\R^{[[0]]$0}", options: "rmA", priority: 1 },
+    { trigger: /\\R\{\}\^/, replacement: "\\R^{$0}", options: "rmA", priority: 1 },
+    { trigger: /\\R\{\}([^a-zA-Z0-9\s^])/, replacement: "\\R [[0]]", options: "rmA", priority: 1 },
+    { trigger: /\\R\{\}\s+(\S)/, replacement: "\\R [[0]]", options: "rmA", priority: 1 },
     { trigger: "R+ ", replacement: "\\Rp^{$0}", options: "mA" },
     { trigger: "R++", replacement: "\\Rpp^{$0}", options: "mA" },
     { trigger: "ZZ", replacement: "\\Z", options: "mA" },

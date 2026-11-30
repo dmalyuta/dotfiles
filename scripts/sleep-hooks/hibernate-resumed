@@ -1,7 +1,7 @@
 #!/bin/sh
 # Leave /run/hibernate-resumed when the system resumes from a hibernation, and remove it before
 # each sleep, so that what runs after the wakeup can tell a hibernation from a sleep. KWin turns
-# the screens on with it, see scripts/patches/kwin-screens-on-after-hibernation.patch: a
+# the screens on with it, see scripts/patches/kwin-screens-on-after-wakeup.patch: a
 # hibernation is resumed with the power button, which no input comes from to wake them.
 #
 # A systemd sleep hook, installed by scripts/configure_hardware. Its "post" runs before logind

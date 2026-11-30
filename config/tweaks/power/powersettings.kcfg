@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Read by Plasma, KIdleTime and KWin, see scripts/patches/plasma-battery-absent-devices.patch,
-     kidletime-wayland-simulate-activity.patch and kwin-screens-on-after-hibernation.patch: the
+     kidletime-wayland-simulate-activity.patch and kwin-screens-on-after-wakeup.patch: the
      defaults must match. -->
 <kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <include>QDir</include>
   <kcfgfile name="danylo-tweaksrc"/>
   <group name="Battery">
     <entry name="hideAbsentDeviceBatteries" key="HideAbsentDeviceBatteries" type="Bool"><default>true</default></entry>
@@ -12,5 +13,7 @@
   <group name="Power">
     <entry name="restartIdleTimers" key="RestartIdleTimers" type="Bool"><default>true</default></entry>
     <entry name="screensOnAfterHibernation" key="ScreensOnAfterHibernation" type="Bool"><default>true</default></entry>
+    <!-- On where there's no battery: a desktop's wakeups are all asked for. -->
+    <entry name="screensOnAfterSleep" key="ScreensOnAfterSleep" type="Bool"><default code="true">QDir(QStringLiteral("/sys/class/power_supply"), QStringLiteral("BAT*")).isEmpty()</default></entry>
   </group>
 </kcfg>

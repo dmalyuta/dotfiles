@@ -116,10 +116,14 @@ if is_laptop; then
 		libinput-touchpad-lag.patch libinput libinput.so
 	step 6 "Patching KWin for touchpad gestures and hibernation"
 	patch_library "three-finger swipes will switch desktops, not windows, and the screen will stay black after a hibernation until the touchpad is touched" \
-		kwin-touchpad-gestures.patch,kwin-screens-on-after-hibernation.patch kwin-libs libkwin.so
+		kwin-touchpad-gestures.patch,kwin-screens-on-after-wakeup.patch kwin-libs libkwin.so
 	step 4 "Patching Plasma's battery menu"
 	patch_library "the battery menu will list the touchscreen pen's battery" \
 		plasma-battery-absent-devices.patch plasma-workspace-libs libbatterycontrol.so
+else
+	step 6 "Patching KWin to turn the screen on after a sleep"
+	patch_library "the screen will stay black after a sleep until the mouse is moved or a key pressed" \
+		kwin-screens-on-after-wakeup.patch kwin-libs libkwin.so
 fi
 
 [ -z "${need_reboot:-}" ] || exit 2

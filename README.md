@@ -81,7 +81,7 @@ installed software, and again after an update undoes one.
 | `combase-endpoint.patch` | Wine's COM library | PDF-XChange Editor crashes. | It keeps running. |
 | `libinput-touchpad-lag.patch` | libinput (laptop) | The touchpad cursor and scrolling start late. | They start at once. |
 | `kwin-touchpad-gestures.patch` | KWin (laptop) | Three-finger swipes switch desktops. | Three fingers switch windows, four switch desktops. |
-| `kwin-screens-on-after-hibernation.patch` | KWin (laptop) | After a hibernation, the screen stays black until the touchpad is touched. | The screens turn on by themselves. |
+| `kwin-screens-on-after-wakeup.patch` | KWin | After a hibernation, and on the desktop after a sleep, the screen stays black until the touchpad, the mouse or a key is touched. | The screens turn on by themselves, and the lock screen shows. |
 | `plasma-battery-absent-devices.patch` | Plasma battery menu (laptop) | The menu lists the touchscreen pen's battery when the pen is away. | A battery is listed only once its device is there. |
 
 Paths are under `scripts/`.

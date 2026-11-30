@@ -1,5 +1,5 @@
 // Settings of scripts/patches/plasma-battery-absent-devices.patch,
-// kidletime-wayland-simulate-activity.patch and kwin-screens-on-after-hibernation.patch.
+// kidletime-wayland-simulate-activity.patch and kwin-screens-on-after-wakeup.patch.
 
 import QtQuick
 import QtQuick.Controls as QQC2
@@ -42,6 +42,18 @@ KCM.SimpleKCM {
         }
         Help {
             text: "After a wakeup nobody touches, sleep again once the idle time has passed. Off: it stays awake until used."
+        }
+        QQC2.CheckBox {
+            text: "Show the lock screen as soon as it wakes up"
+            checked: kcm.settings.screensOnAfterSleep
+            onToggled: kcm.settings.screensOnAfterSleep = checked
+            KCM.SettingStateBinding {
+                configObject: kcm.settings
+                settingName: "screensOnAfterSleep"
+            }
+        }
+        Help {
+            text: "Turn the screen on after a sleep. Off: it stays black until the mouse, the touchpad or a key is touched, so a wakeup nobody asked for doesn't light it. On by default without a battery."
         }
         QQC2.CheckBox {
             Kirigami.FormData.label: "Hibernation:"

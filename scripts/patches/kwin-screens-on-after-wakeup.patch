@@ -1,0 +1,67 @@
+After a wakeup that no input comes with, turn the screens on, so the lock screen shows by itself.
+
+When the system goes to sleep, KWin turns the screens off, and they come back on with the first
+input (Workspace::requestDpmsState, DpmsInputEventFilter). On a laptop, waking up from a sleep
+makes that input: opening the lid, a key. Two wakeups don't:
+
+- A hibernation is resumed with the power button, which the firmware takes, so no input event
+  comes from it: after the boot splash, the screen stayed black until the touchpad or a key was
+  touched.
+- A desktop is woken from a sleep with a key or the power button, which the firmware takes as
+  well: the screen stayed black until the mouse was moved or another key pressed.
+
+With NVIDIA's driver, the resume also gives KWin its outputs back afresh (its sleep script switches
+the console away and back), and they come up in that off state.
+
+So on waking up (logind's PrepareForSleep(false)), set the screens on in those two cases: outputs
+that come back later come back on too.
+
+- After a hibernation. KWin can't tell one from a sleep, so scripts/sleep-hooks/hibernate-resumed
+  leaves /run/hibernate-resumed for each resume from one, and removes it before the next sleep.
+- After a sleep, on a machine without a battery (no /sys/class/power_supply/BAT*, as is_laptop of
+  scripts/functions.sh). With a battery, the screens still wait for input as before, so a wakeup
+  nobody asked for (in a bag) doesn't light them.
+
+To change either, set ScreensOnAfterHibernation or ScreensOnAfterSleep in the [Power] group of
+~/.config/danylo-tweaksrc (System Settings > Danylo's Linux Tweaks > Power & Battery), read at each
+wakeup. ScreensOnAfterSleep=true turns the screens on after every sleep of a laptop too.
+
+Applied by scripts/patching/patch-library, on a laptop with kwin-touchpad-gestures.patch, see
+scripts/configure_hardware.
+
+diff --git a/src/workspace.cpp b/src/workspace.cpp
+--- a/src/workspace.cpp
++++ b/src/workspace.cpp
+@@ -83,7 +83,11 @@
+ #include <QCryptographicHash>
+ #include <QDBusConnection>
+ #include <QDBusPendingCall>
++#include <QDir>
++#include <QFile>
+ #include <QMetaProperty>
++#include <QSettings>
++#include <QStandardPaths>
+ #include <ranges>
+ 
+ namespace KWin
+@@ -383,6 +387,20 @@
+     });
+     connect(kwinApp()->session(), &Session::awoke, this, [this]() {
+         m_sleepPending = false;
++        // Turn the screens back on, where the wakeup gives no input event to do it: they'd stay
++        // off until the mouse, the touchpad or a key is touched. That's after a hibernation,
++        // resumed with the power button (scripts/sleep-hooks/hibernate-resumed leaves the file
++        // for each resume from one), and after a sleep too on a machine without a battery, whose
++        // wakeups are all asked for. Unless turned off in System Settings > Danylo's Linux Tweaks.
++        const QSettings tweaks(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
++                                   + QStringLiteral("/danylo-tweaksrc"),
++                               QSettings::IniFormat);
++        const bool hibernated = QFile::exists(QStringLiteral("/run/hibernate-resumed"));
++        const bool noBattery = QDir(QStringLiteral("/sys/class/power_supply"), QStringLiteral("BAT*")).isEmpty();
++        if (hibernated ? tweaks.value(QStringLiteral("Power/ScreensOnAfterHibernation"), true).toBool()
++                       : tweaks.value(QStringLiteral("Power/ScreensOnAfterSleep"), noBattery).toBool()) {
++            requestDpmsState(DpmsState::On);
++        }
+     });
+ 
+     m_sleepInhibitor = kwinApp()->session()->delaySleep("turning screens off");

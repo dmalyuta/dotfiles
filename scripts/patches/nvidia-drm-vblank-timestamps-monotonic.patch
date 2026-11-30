@@ -1,0 +1,59 @@
+NVIDIA driver: give vblank timestamps on CLOCK_MONOTONIC, the clock DRM's events are on.
+
+With nvidia-drm.vblank=1 (see nvidia_vblank_timestamps in scripts/lib/hardware/system.sh) the
+driver stamps each vblank and page flip event with the time NvKms recorded for the vblank. NvKms
+reads CLOCK_MONOTONIC_RAW, but DRM's events are on CLOCK_MONOTONIC, and KWin reads them as that.
+NTP slews CLOCK_MONOTONIC away from the raw clock: 1.2 s after 3 hours here, growing by 16 us
+each second. So KWin places the vblank at a moment that slides through the whole refresh period
+every 14 minutes or so, plans its frames from that, and now and then skips a refresh (several in a
+few seconds as its commit slides over the real vblank), and apps are told their frames were shown
+1.2 s ago. Now the driver moves the timestamp over to CLOCK_MONOTONIC before DRM gets it.
+
+To check: a vblank's timestamp (drmWaitVBlank, or a Wayland frame's presentation time) is at most
+a few milliseconds before CLOCK_MONOTONIC when it arrives, not the 1.2 s and growing it was.
+
+Not reported to NVIDIA yet. No driver up to 620.73.04 has a fix: drop this patch once one does (it
+will stop applying, or frame times will be off CLOCK_MONOTONIC the other way with it).
+
+Applied by scripts/patching/patch-nvidia-driver, see build_kernel_modules in
+scripts/lib/provision/packages.sh.
+
+diff --git a/kernel-open/nvidia-drm/nvidia-drm-crtc.c b/kernel-open/nvidia-drm/nvidia-drm-crtc.c
+--- a/kernel-open/nvidia-drm/nvidia-drm-crtc.c
++++ b/kernel-open/nvidia-drm/nvidia-drm-crtc.c
+@@ -3279,6 +3279,24 @@
+     return ERR_PTR(ret);
+ }
+ 
++#if defined(NV_DRM_CRTC_FUNCS_HAS_GET_VBLANK_TIMESTAMP)
++/*
++ * NvKms takes its vblank timestamps from CLOCK_MONOTONIC_RAW (nv_ktime_get_raw_ns()), but DRM's
++ * vblank and page flip events are on CLOCK_MONOTONIC (DRM_CAP_TIMESTAMP_MONOTONIC), which NTP
++ * slews away from the raw clock. Move a raw timestamp over by the two clocks' present distance:
++ * that changes by under a nanosecond in the time since a vblank. The raw clock is read on both
++ * sides of the other, so that the time between the reads cancels out.
++ */
++static NvU64 nv_drm_raw_to_monotonic_ns(NvU64 raw_ns)
++{
++    s64 raw_before = ktime_to_ns(ktime_get_raw());
++    s64 monotonic = ktime_to_ns(ktime_get());
++    s64 raw_after = ktime_to_ns(ktime_get_raw());
++
++    return raw_ns + (monotonic - (raw_before + (raw_after - raw_before) / 2));
++}
++#endif
++
+ static void nv_drm_crtc_vblank_callback(NvU64 param1, NvU64 param2)
+ {
+     struct nv_drm_crtc *nv_crtc = (void*)(NvUPtr)param1;
+@@ -3289,8 +3307,8 @@
+     spin_lock_irqsave(&dev->vblank_time_lock, irqflags);
+ 
+ #if defined(NV_DRM_CRTC_FUNCS_HAS_GET_VBLANK_TIMESTAMP)
+-    /* Store the timestamp passed from NvKms */
+-    nv_crtc->last_vblank_time = param2;
++    /* Store the timestamp passed from NvKms, on DRM's clock */
++    nv_crtc->last_vblank_time = nv_drm_raw_to_monotonic_ns(param2);
+ #endif
+ 
+     spin_unlock_irqrestore(&dev->vblank_time_lock, irqflags);

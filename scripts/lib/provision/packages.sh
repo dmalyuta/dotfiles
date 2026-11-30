@@ -271,8 +271,9 @@ build_kernel_modules() {
 	fi
 	installed akmods || installed dkms || return 0
 	installed akmod-nvidia && nvidia_ver=$(rpm -q --qf '%{VERSION}' akmod-nvidia)
-	# With a fix that lets the GPU sleep on Linux 7.3, in the driver's source before any build. After
-	# each driver update, which undoes it.
+	# With the fixes of scripts/patches/nvidia-*.patch (the GPU sleeps on Linux 7.3, vblank times on
+	# the right clock), in the driver's source before any build. After each driver update, which
+	# undoes them.
 	[ -n "${nvidia_ver:-}" ] && "$dotfiles"/scripts/patching/patch-nvidia-driver
 	for k in "${kernels[@]}"; do
 		# An old kernel's kernel-devel may be gone from the repos, after a Fedora upgrade.
@@ -285,7 +286,7 @@ build_kernel_modules() {
 		installed akmods || continue
 		# Without the line that says the modules are already there, when nothing is built.
 		sudo akmods --kernels "$k" 2>&1 | grep --line-buffered -v '^Checking kmods exist for .*OK'
-		# A module built before the source had the fix (the update's own build) is built again.
+		# A module built before the source had the fixes (the update's own build) is built again.
 		[ -n "${nvidia_ver:-}" ] && "$dotfiles"/scripts/patching/patch-nvidia-driver --kernel "$k"
 		# The module of this driver version: one of the previous version would load, and fail.
 		if [ -n "${nvidia_ver:-}" ] && [ "$(modinfo -k "$k" -F version nvidia 2>/dev/null)" != "$nvidia_ver" ]; then

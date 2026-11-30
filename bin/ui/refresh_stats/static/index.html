@@ -59,7 +59,6 @@
         <p class="sub" id="zoom-note">&nbsp;</p>
       </div>
       <div class="chart-tools">
-        <div class="legend" id="event-legend"></div>
         <div class="seg" id="tool" role="group" aria-label="What dragging over the charts does">
           <button type="button" data-tool="pan" title="Drag to move through time">Pan</button>
           <button type="button" data-tool="select" title="Drag across a span of time to zoom in on it">Zoom to span</button>
@@ -71,7 +70,7 @@
       <canvas id="base"></canvas>
       <canvas id="over"></canvas>
     </div>
-    <p class="note">Scroll over the charts to zoom in and out around the pointer. Dragging pans through the boot or marks a span to zoom in on, as picked above (with Shift, the other of the two). Double-click zooms back out. The last hour recorded is kept by the second and shown so when zoomed in on; the rest of a boot is by the minute. The figures above and the histograms below follow the span shown.</p>
+    <p class="note">Scroll over the charts to zoom in and out around the pointer. Dragging pans through the boot or marks a span to zoom in on, as picked above (with Shift, the other of the two). Double-click zooms back out. The last 10 hours of frames recorded are kept by the second and shown so when zoomed in on up to two hours of them; the rest of a boot is by the minute, and so is all of a boot that ended over a month ago. The figures above and the histograms below follow the span shown.</p>
   </section>
 
   <section class="row three">
@@ -110,6 +109,9 @@
     screen showed the same picture again. Smoothness rates each second from 1 to 0 by how long a picture stays on screen at a
     moment picked at random: the refresh period is 1, and half as long again or more is 0, as with every third frame missing or
     one gap of some 80 ms. Up to two single skipped refreshes in a second don't count against it. Gaps of over a second are pauses, with the screen off or the machine asleep, and don't count.
+    Drawing a frame at every refresh keeps the graphics card from idling, so the recording has modes, set by
+    <code>refresh_stats always</code>, <code>efficient</code> or <code>off</code> and shown in the lane over the charts: with efficient, only while the machine
+    is in use (input in the last second, or an app that keeps the screen awake), and a still screen that nobody touches isn't recorded.
     Recordings are in ~/.cache/refresh_stats.
   </footer>
 </main>

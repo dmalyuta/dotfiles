@@ -6,6 +6,10 @@
   --ev-provision: var(--cat-3);
   --ev-screen_off: var(--cat-6);
   --ev-logged_out: var(--cat-5);
+  /* The modes of the recording. */
+  --mode-always: var(--cat-4);
+  --mode-efficient: var(--cat-5);
+  --mode-off: var(--cat-6);
   /* The series. */
   --series: var(--cat-4);
   --series-2: var(--cat-5);
@@ -20,19 +24,25 @@
 /* The verdict */
 .verdict-head { display: flex; flex-wrap: wrap; gap: 12px 40px; align-items: flex-start; }
 .status { font-size: 26px; font-weight: 600; display: flex; align-items: center; gap: 12px; }
-.status .dot { width: 14px; height: 14px; }
+/* The dot at the middle of the verdict's own line, whatever lines follow under it: 1lh is that
+   line's height. */
+.status .dot { width: 14px; height: 14px; align-self: flex-start; margin-top: calc((1lh - 14px) / 2); }
 .status small { display: block; font-size: 13px; font-weight: 400; color: var(--text-2); }
 .checks { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; color: var(--text-2); }
 .checks li { display: flex; align-items: baseline; gap: 8px; }
 .checks li .dot { transform: translateY(-1px); }
 .checks b { color: var(--text-1); font-weight: 600; }
+/* A count of events, with the colour of its kind. */
+.status .count { white-space: nowrap; }
+.status .count .key-band { display: inline-block; margin-right: 5px; }
+.status small + small { margin-top: 2px; }
 .tile .value.good { color: var(--good); }
 .tile .value.warn { color: var(--warn); }
 .tile .value.bad { color: var(--critical); }
 
 /* The charts */
-.chart-tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: flex-end; }
-.chart-tools .legend { margin: 0; }
+/* On the right, also where they don't fit next to the title and take a line of their own. */
+.chart-tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 /* The two lines over the charts: the first right under the title, the second above the charts. */
 #span-note { margin-bottom: 0; }
 .timeline { position: relative; margin-top: 8px; user-select: none; }

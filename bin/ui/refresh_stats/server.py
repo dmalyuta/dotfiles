@@ -3,14 +3,20 @@
 
 Serves the page in static/ on 127.0.0.1 and opens it in the browser. The page shows what
 collector.py (the user unit refresh-monitor.service) recorded into ~/.cache/refresh_stats, see
-there for the files: the running boot's last hour by the second, or a whole boot by the minute,
-with the sleeps, hibernations, screen-off and logged-out stretches and provision runs marked.
+there for the files: a boot's last 10 hours of frames by the second (not for a boot of over a
+month ago), or a whole boot by the minute,
+with the sleeps, hibernations, screen-off and logged-out stretches and provision runs marked, and
+the mode that it was recorded in.
+
+With a mode for its argument (`always`, `efficient` or `off`, see collector.py) this instead sets
+the mode that the recording is made in on this machine from now on, and exits.
 
 The page asks for:
   /api/boots                           the boots recorded, newest first, with their totals
   /api/update?boot=ID&res=sec|min&since=T&gaps_since=T
                                        the boot's rows and listed gaps after Unix time T, as CSV
-                                       text for the page to parse, with its events and totals.
+                                       text for the page to parse, with its events, modes and
+                                       totals.
                                        The page calls this over and over while it follows the
                                        running boot, so it only reads the end of the files then.
 """
@@ -18,6 +24,7 @@ The page asks for:
 import argparse
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -36,6 +43,13 @@ FILES = {
     "/theme.css": ("../../theme.css", "text/css; charset=utf-8"),
 }
 DATA = os.path.join(os.path.expanduser("~"), ".cache", "refresh_stats")
+# The mode to record in, as the collector reads it: see MODE_FILE there.
+MODE_FILE = os.path.join(os.path.expanduser("~"), ".local", "state", "refresh_stats", "mode")
+MODES = {
+    "always": "The screen's refreshes are recorded all the time.",
+    "efficient": "The screen's refreshes are recorded only while the machine is in use, not while it is idle with a still screen.",
+    "off": "The screen's refreshes aren't recorded.",
+}
 TAIL_BYTES = 256 * 1024  # Enough of a file's end for the rows of the last quarter of an hour.
 
 
@@ -143,6 +157,43 @@ def events(data, folder, start, end, current):
     return out
 
 
+def read_mode():
+    mode = read(MODE_FILE).strip()
+    return mode if mode in MODES else "always"
+
+
+def set_mode(mode):
+    """Have the recording made in `mode` from now on, and say so."""
+    was = read_mode()
+    os.makedirs(os.path.dirname(MODE_FILE), exist_ok=True)
+    with open(MODE_FILE + ".new", "w") as f:
+        f.write(mode + "\n")
+    os.replace(MODE_FILE + ".new", MODE_FILE)
+    print(f"Recording mode: {mode}" + ("" if was == mode else f" (was {was})") + f". {MODES[mode]}")
+    # The collector follows the file by itself, if it runs.
+    try:
+        active = subprocess.run(["systemctl", "--user", "-q", "is-active", "refresh-monitor.service"], timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        active = True
+    if not active and mode != "off":
+        print("The recording isn't running, though: start it with systemctl --user start refresh-monitor "
+              "(provision sets it up).")
+
+
+def modes(folder, first):
+    """The modes that the boot in `folder` was recorded in: [since, mode] at each change. A boot
+    from before modes were recorded was in `always`, since its first recording at `first`."""
+    out = []
+    for line in read(os.path.join(folder, "modes.csv")).splitlines():
+        f = line.split(",")
+        try:
+            if f[1] in MODES:
+                out.append([float(f[0]), f[1]])
+        except (IndexError, ValueError):
+            pass
+    return out or ([[first, "always"]] if first else [])
+
+
 def boot_info(data, boot, now_boot):
     folder = boot_dir(data, boot)
     meta = read_json(os.path.join(folder, "meta.json"))
@@ -203,6 +254,9 @@ def update(data, q):
         "gaps": rows_after(os.path.join(folder, "gaps.csv"), num("gaps_since")) if os.path.exists(
             os.path.join(folder, "gaps.csv")) else "",
         "events": events(data, folder, (info["meta"].get("booted") or info["first"]) - 60, end, info["current"]),
+        "modes": modes(folder, info["first"]),
+        # The mode set now, for the running boot: the last of `modes` once the collector follows.
+        "mode": read_mode() if info["current"] else None,
     })
     return info
 
@@ -242,13 +296,28 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     p = argparse.ArgumentParser(
         prog="refresh_stats",
-        description="Show how regularly the screen is refreshed in the browser.")
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Show how regularly the screen is refreshed, as a page in the browser.\n"
+                    "With a mode, set when that is recorded in the background instead.",
+        epilog="modes, for this machine, from now on until another is set (now: " + read_mode() + "):\n"
+               "  always      Record all the time. A frame is drawn at every refresh for it, so the\n"
+               "              graphics card never idles: that costs power on a still screen.\n"
+               "  efficient   Record only while the machine is in use: there was input in the last\n"
+               "              second, or an app keeps the screen awake (a video). Costs nothing\n"
+               "              while it is idle with a still screen, which then isn't recorded.\n"
+               "  off         Don't record. Sleeps and hibernations still are.\n\n"
+               "More in `man refresh_stats`.")
+    p.add_argument("mode", nargs="?", choices=list(MODES), metavar="always|efficient|off",
+                   help="set when the recording is made, and exit (see below)")
     p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)")
     p.add_argument("--dir", default=DATA, help="the recordings (default: ~/.cache/refresh_stats)")
     p.add_argument("--no-browser", action="store_true", help="only print the address")
     p.add_argument("--dump", action="store_true", help="print the boots and their totals as JSON and exit")
     args = p.parse_args()
 
+    if args.mode:
+        set_mode(args.mode)
+        return
     if args.dump:
         json.dump(boots(args.dir), sys.stdout, indent=1)
         print()

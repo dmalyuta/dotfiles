@@ -1,5 +1,5 @@
 // Refresh stats page: draws what collector.py recorded (see server.py) on canvases, no libraries,
-// so it works offline and stays quick with an hour of per-second rows. It keeps the rows it has
+// so it works offline and stays quick with ten hours of per-second rows. It keeps the rows it has
 // and only asks the server for the ones after them.
 'use strict';
 
@@ -8,12 +8,20 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 const HOUR = 3600;
+const KEEP_SECONDS = 36000; // The rows by the second kept: as many as collector.py keeps.
+// The kinds of events: `one` and `many` name a count of them.
 const EVENTS = {
-  sleep: { name: 'Sleep', color: '--ev-sleep' },
-  hibernate: { name: 'Hibernation', color: '--ev-hibernate' },
-  provision: { name: 'Provision run', color: '--ev-provision' },
-  screen_off: { name: 'Screen off', color: '--ev-screen_off' },
-  logged_out: { name: 'Logged out', color: '--ev-logged_out' },
+  sleep: { name: 'Sleep', color: '--ev-sleep', one: 'sleep', many: 'sleeps' },
+  hibernate: { name: 'Hibernation', color: '--ev-hibernate', one: 'hibernation', many: 'hibernations' },
+  provision: { name: 'Provision run', color: '--ev-provision', one: 'provision run', many: 'provision runs' },
+  screen_off: { name: 'Screen off', color: '--ev-screen_off', one: 'screen-off', many: 'screen-offs' },
+  logged_out: { name: 'Logged out', color: '--ev-logged_out', one: 'logout', many: 'logouts' },
+};
+// The modes of the recording, see collector.py.
+const MODES = {
+  always: { name: 'Always', color: '--mode-always' },
+  efficient: { name: 'Efficient', color: '--mode-efficient' },
+  off: { name: 'Off', color: '--mode-off' },
 };
 const CLOCKS = ['CLOCK_MONOTONIC', 'CLOCK_MONOTONIC_RAW', 'an unknown clock'];
 
@@ -21,10 +29,10 @@ const state = {
   boots: [],        // From /api/boots
   boot: null,       // The boot shown: its id
   preset: 'sec',    // The span shown while not zoomed: 'sec' the last hour, 'min' the whole boot.
-  data: { sec: [], min: [] }, // The rows by the second (the last hour) and by the minute (the
-                    // whole boot), each an array of numbers, in time order
-  // The rows drawn: by the second where the span shown lies in the hour that is kept so, by
-  // the minute elsewhere.
+  data: { sec: [], min: [] }, // The rows by the second (the last 10 hours with frames) and by
+                    // the minute (the whole boot), each an array of numbers, in time order
+  // The rows drawn: by the second where the span shown is two hours at most and lies in those
+  // kept so, by the minute elsewhere.
   get res() { return resFor(state.zoom); },
   get rows() { return state.data[state.res]; },
   info: null,       // The last /api/update answer, less its rows
@@ -38,6 +46,73 @@ const state = {
   pan: null,        // A drag that pans: where it began, { x, t0, t1 }
   tool: 'pan',      // What a drag over the charts does: 'pan', or 'select' a span to zoom in on
 };
+
+// ---- Updating the page ----
+
+// An update must not disturb what is being done on the page: text that is selected stays
+// selected, a row or control that has the focus keeps it, an open list stays open. So the page's
+// elements are never built anew. setHTML and setText change what is there into what is wanted,
+// and leave alone all that is the same already.
+
+// Run `change`, which rewrites text, and put the ends of the text selection back where they
+// were: rewriting the text that one lies in moves it to the start of that text.
+function keepSelection(change) {
+  const s = getSelection();
+  const was = s && s.rangeCount ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] : null;
+  change();
+  if (!was) return;
+  const [an, ao, fn, fo] = was;
+  if (!an.isConnected || !fn.isConnected) return;
+  // Only an end in a text. One between elements is kept by the browser as they come and go.
+  const a = an.nodeType === 3 ? Math.min(ao, an.nodeValue.length) : s.anchorOffset;
+  const f = fn.nodeType === 3 ? Math.min(fo, fn.nodeValue.length) : s.focusOffset;
+  if (s.anchorNode !== an || s.anchorOffset !== a || s.focusNode !== fn || s.focusOffset !== f) s.setBaseAndExtent(an, a, fn, f);
+}
+
+const keyOf = n => (n.nodeType === 1 ? n.getAttribute('data-key') : null);
+
+// Make the children of `parent` like those of `want`, keeping the nodes that are there: one is
+// matched with the one wanted at its place, or with the one of its data-key where it has one (a
+// row of a table that rows are added to and dropped from), and only what differs is changed.
+function morph(parent, want) {
+  const wanted = new Set(), keyed = new Map();
+  for (const n of want.childNodes) if (keyOf(n) != null) wanted.add(keyOf(n));
+  for (const n of parent.childNodes) if (keyOf(n) != null) keyed.set(keyOf(n), n);
+  let at = parent.firstChild;
+  for (const n of [...want.childNodes]) {
+    while (at && keyOf(at) != null && !wanted.has(keyOf(at))) { const gone = at; at = at.nextSibling; gone.remove(); }
+    const key = keyOf(n);
+    let have = key != null ? keyed.get(key) : at;
+    if (have && (have.nodeType !== n.nodeType || have.nodeName !== n.nodeName || keyOf(have) !== key)) have = null;
+    if (!have) { parent.insertBefore(n, at); continue; }
+    if (key != null) keyed.delete(key);
+    if (have === at) at = at.nextSibling; else parent.insertBefore(have, at);
+    if (n.nodeType === 1) {
+      for (const a of [...have.attributes]) if (!n.hasAttribute(a.name)) have.removeAttribute(a.name);
+      for (const a of n.attributes) if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value);
+      morph(have, n);
+    } else if (have.nodeValue !== n.nodeValue) {
+      have.nodeValue = n.nodeValue;
+    }
+  }
+  while (at) { const gone = at; at = at.nextSibling; gone.remove(); }
+}
+
+// Have `el` hold `html`. A table's rows are given in their <tbody>, as they are in the page.
+const shown = new WeakMap();
+function setHTML(el, html) {
+  if (shown.get(el) === html) return;
+  shown.set(el, html);
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  keepSelection(() => morph(el, t.content));
+}
+
+function setText(el, text) {
+  if (el.textContent === text) return;
+  const only = el.childNodes.length === 1 && el.firstChild.nodeType === 3 ? el.firstChild : null;
+  keepSelection(() => { if (only) only.nodeValue = text; else el.textContent = text; });
+}
 
 // ---- Formatting ----
 
@@ -55,6 +130,11 @@ function dur(s) {
   const h = Math.floor(m / 60);
   if (h < 48) return `${h} h ${String(m % 60).padStart(2, '0')} min`;
   return `${Math.floor(h / 24)} d ${h % 24} h`;
+}
+// A duration in hours and minutes, however long.
+function hm(s) {
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
 }
 const ms = v => (v < 1 ? (v * 1000).toFixed(0) + ' µs' : v < 100 ? v.toFixed(2) + ' ms' : v < 10000 ? v.toFixed(0) + ' ms' : (v / 1000).toFixed(1) + ' s');
 const clock = (t, secs) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: secs ? '2-digit' : undefined });
@@ -246,6 +326,22 @@ function checks(T) {
   return out;
 }
 
+// How long the machine was awake in the boot shown, all of it whatever span is shown: the time
+// since it booted (to now, or to the end of an earlier boot's recording), less its sleeps and
+// hibernations.
+function awake() {
+  const info = state.info;
+  const t0 = info.meta.booted || info.first, t1 = info.current ? info.now : info.last;
+  let asleep = 0, until = t0;
+  const sleeps = info.events.filter(e => e[2] === 'sleep' || e[2] === 'hibernate').sort((a, b) => a[0] - b[0]);
+  for (const [a, b] of sleeps) {
+    // From `until` on, so that two that overlap aren't counted twice.
+    const from = Math.max(a, until), to = Math.min(b ?? t1, t1);
+    if (to > from) { asleep += to - from; until = to; }
+  }
+  return { awake: Math.max(0, t1 - t0 - asleep), total: Math.max(0, t1 - t0) };
+}
+
 function renderVerdict(T) {
   const info = state.info;
   const list = checks(T);
@@ -255,25 +351,35 @@ function renderVerdict(T) {
     const secs = state.data.sec;
     const age = info.now - Math.max(secs.length ? secs[secs.length - 1][0] + 1 : 0, info.last);
     fresh = age < 15;
-    if (!fresh) {
+    if (!fresh && info.mode === 'off') {
+      list.push({ level: 'none', text: '<b>The recording is off</b>: turn it on with refresh_stats always, or refresh_stats efficient.' });
+    } else if (!fresh) {
       list.push({
-        level: 'warn',
-        text: `<b>Nothing recorded for ${dur(age)}</b>: the screen is off, or the recording isn't running (systemctl --user status refresh-monitor).`,
+        level: info.mode === 'efficient' ? 'none' : 'warn',
+        text: `<b>Nothing recorded for ${dur(age)}</b>: ${info.mode === 'efficient' ? 'the machine is idle, which the efficient mode leaves out, or ' : ''}the screen is off, or the recording isn't running (systemctl --user status refresh-monitor).`,
       });
     }
   }
+  // The events of the boot shown, all of it whatever span is shown: how many of each kind, in
+  // the colours that they have over the charts. A line under the verdict.
+  const count = {};
+  for (const e of info.events) count[e[2]] = (count[e[2]] || 0) + 1;
+  const kinds = Object.keys(EVENTS).filter(k => count[k]);
+  const counts = kinds.map(k =>
+    `<span class="count"><span class="key-band" style="--c: var(${EVENTS[k].color})"></span>${num(count[k])} ${count[k] === 1 ? EVENTS[k].one : EVENTS[k].many}</span>`).join(', ');
   let level = 'none', head = 'Nothing recorded in this span', sub = '';
   if (T.refreshes) {
-    level = list.reduce((a, c) => (RANK[c.level] > RANK[a] ? c.level : a), 'good');
+    level = list.reduce((a, c) => (RANK[c.level] > RANK[a] ? c.level : a), 'good'); // 'none' ranks nowhere.
     head = { good: 'Refreshing properly', warn: 'Refreshing, with hiccups', bad: 'Not refreshing properly' }[level];
     sub = `Over ${dur(T.span)} of frames, ${clock(span()[0], state.res === 'sec')} to ${clock(span()[1], state.res === 'sec')}${state.zoom ? ' (zoomed in)' : ''}.`;
   }
-  $('#status').innerHTML = `${dot(level)}<div>${head}<small>${sub || '&nbsp;'}</small></div>`;
-  $('#checks').innerHTML = list.map(c => `<li>${dot(c.level)}<span>${c.text}</span></li>`).join('');
+  setHTML($('#status'), `${dot(level)}<div>${head}<small>${sub || '&nbsp;'}</small>${counts ? `<small>${counts}.</small>` : ''}</div>`);
+  setHTML($('#checks'), list.map(c => `<li>${dot(c.level)}<span>${c.text}</span></li>`).join(''));
 
   const hz = T.period_ms ? 1000 / T.period_ms : NaN;
   const fps = T.span ? T.frames / T.span : NaN;
   const skipLevel = !T.refreshes ? '' : T.skipped / T.refreshes < 0.001 ? 'good' : T.skipped / T.refreshes < 0.01 ? 'warn' : 'bad';
+  const up = awake();
   const tiles = [
     ['Refresh rate', isNaN(hz) ? '–' : hz.toFixed(2) + ' Hz', isNaN(fps) ? '' : `${fps.toFixed(2)} frames shown per second`, ''],
     ['Skipped refreshes', T.refreshes ? pct(T.skipped, T.refreshes) : '–', `${num(T.skipped)} of ${num(T.refreshes)}`, skipLevel],
@@ -284,10 +390,10 @@ function renderVerdict(T) {
     ['Frame time clock', T.rows ? (T.clock === 0 ? 'Monotonic' : T.clock === 1 ? 'Raw' : 'Unknown') : '–',
       isNaN(T.mono_raw_s) ? '' : `the two clocks are ${T.mono_raw_s.toFixed(3)} s apart`, T.rows ? (T.clock === 0 ? 'good' : 'bad') : ''],
     ['Frames never shown', num(T.discarded), 'discarded by the compositor', ''],
-    ['Paused', T.pause_s ? dur(T.pause_s) : '0 s', `${num(T.pauses)} times: screen off or asleep`, ''],
+    ['Awake', pct(up.awake, up.total), up.total ? `${hm(up.awake)} of this boot's ${hm(up.total)}` : '', ''],
   ];
-  $('#tiles').innerHTML = tiles.map(([label, value, detail, cls]) =>
-    `<div class="tile"><div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="detail">${detail}</div></div>`).join('');
+  setHTML($('#tiles'), tiles.map(([label, value, detail, cls]) =>
+    `<div class="tile"><div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="detail">${detail}</div></div>`).join(''));
 }
 
 // ---- The charts over time ----
@@ -341,7 +447,7 @@ function charts() {
   ];
 }
 
-const L = { left: 56, right: 14, lane: 26, laneGap: 8, title: 20, plot: 96, gap: 18, axis: 24 };
+const L = { left: 56, right: 14, lane: 26, modeGap: 4, modeLane: 26, laneGap: 8, title: 20, plot: 96, gap: 18, axis: 24 };
 const view = { w: 0, h: 0, x0: 0, x1: 0, t0: 0, t1: 0, panels: [], dpr: 1 };
 
 function setup(canvas, w, h) {
@@ -377,7 +483,7 @@ function drawTimeline() {
   const box = $('#timeline');
   const defs = charts();
   const w = box.clientWidth;
-  const h = L.lane + L.laneGap + defs.length * (L.title + L.plot + L.gap) + L.axis;
+  const h = L.lane + L.modeGap + L.modeLane + L.laneGap + defs.length * (L.title + L.plot + L.gap) + L.axis;
   const g = setup($('#base'), w, h);
   setup($('#over'), w, h);
   const [t0, t1] = span();
@@ -396,7 +502,7 @@ function drawTimeline() {
 
   // The lane of events on top, then each chart.
   const laneY = 0;
-  let y = L.lane + L.laneGap;
+  let y = L.lane + L.modeGap + L.modeLane + L.laneGap;
   for (const def of defs) {
     const top = y + L.title, bottom = top + L.plot;
     // The axis's top: the largest value shown, rounded up.
@@ -523,8 +629,12 @@ function drawTimeline() {
 
   // The events: a band down all the charts, and a block with its name in the lane on top.
   const firstTop = view.panels[0].top;
-  g.strokeStyle = col.axis;
-  g.strokeRect(x0 + 0.5, laneY + 0.5, pw - 1, L.lane - 1);
+  // A lane is a track a little darker than the card (halfway to the page's colour), as tall as
+  // its blocks: where it shows, there was no event (or nothing is known of the mode).
+  g.fillStyle = css('--page');
+  g.globalAlpha = 0.5;
+  g.fillRect(x0, laneY + 3, pw, L.lane - 6);
+  g.globalAlpha = 1;
   g.save();
   g.beginPath(); g.rect(x0, 0, pw, h); g.clip();
   view.events = [];
@@ -565,6 +675,33 @@ function drawTimeline() {
   g.fillStyle = col.muted;
   g.textAlign = 'right';
   g.fillText('Events', x0 - 8, laneY + L.lane / 2);
+
+  // The mode that was recorded in: a lane of its own under the events, a block from each change
+  // of it to the next.
+  const modeY = laneY + L.lane + L.modeGap;
+  g.fillStyle = css('--page');
+  g.globalAlpha = 0.5;
+  g.fillRect(x0, modeY + 3, pw, L.modeLane - 6);
+  g.globalAlpha = 1;
+  g.save();
+  g.beginPath(); g.rect(x0, modeY, pw, L.modeLane); g.clip();
+  g.font = '600 11px system-ui, sans-serif';
+  g.textAlign = 'left';
+  for (const [a, b, mode] of modeSpans()) {
+    if (b < t0 || a > t1) continue;
+    const xa = Math.max(x0, sx(a)), xb = Math.min(x1, sx(b));
+    g.fillStyle = css(MODES[mode].color);
+    g.fillRect(xa, modeY + 3, Math.max(1, xb - xa - 1), L.modeLane - 6);
+    if (g.measureText(MODES[mode].name).width + 10 < xb - xa) {
+      g.fillStyle = col.text1;
+      g.fillText(MODES[mode].name, xa + 5, modeY + L.modeLane / 2 + 0.5);
+    }
+  }
+  g.restore();
+  g.font = '11px system-ui, sans-serif';
+  g.fillStyle = col.muted;
+  g.textAlign = 'right';
+  g.fillText('Mode', x0 - 8, modeY + L.modeLane / 2);
   drawOver();
 }
 
@@ -603,6 +740,14 @@ function drawOver() {
   }
 }
 
+// The modes that the boot shown was recorded in: [from, to, mode], each until the next one, the
+// last until now or the end of the boot's recording.
+function modeSpans() {
+  const info = state.info, list = (info.modes || []).filter(m => MODES[m[1]]);
+  const end = info.current ? info.now : info.last;
+  return list.map(([t, mode], i) => [t, i + 1 < list.length ? list[i + 1][0] : Math.max(end, t), mode]);
+}
+
 // The row nearest to time t, if within two steps of it.
 function nearest(t) {
   const i = lower(t - step() / 2);
@@ -625,6 +770,8 @@ function showTip(ev) {
     const ev2 = EVENTS[e.kind] || { name: e.kind, color: '--ev-screen_off' };
     html += `<div class="r"><span><span class="key-band" style="--c: var(${ev2.color})"></span>${ev2.name}</span><span>${e.on ? 'for ' + dur(e.b - e.a) + ' so far' : dur(e.b - e.a)}</span></div>`;
   }
+  const mode = modeSpans().find(m => t >= m[0] && t < m[1]);
+  if (mode) html += `<div class="r"><span><span class="key-band" style="--c: var(${MODES[mode[2]].color})"></span>Recording mode</span><span>${MODES[mode[2]].name}</span></div>`;
   if (row) {
     for (const p of view.panels) {
       for (const s of p.def.series) {
@@ -636,7 +783,7 @@ function showTip(ev) {
     const c = state.cols;
     html += `<div class="w">${num(row[c.frames])} frames over ${num(row[c.refreshes])} refreshes${row[c.clock] > 0 ? ', frame times on ' + CLOCKS[row[c.clock]] : ''}</div>`;
   } else if (!here.length) {
-    html += '<div class="w">Nothing recorded here.</div>';
+    html += `<div class="w">Nothing recorded here${mode && mode[2] === 'efficient' ? ': the machine was idle, or the screen off' : ''}.</div>`;
   }
   tip.innerHTML = html;
   tip.hidden = false;
@@ -785,28 +932,18 @@ function drawHists(T) {
   }), 'ms from the refresh grid (red: over 0.5 ms off)');
 }
 
-// ---- Events legend, gaps, boots ----
-
-function renderLegend() {
-  const [t0, t1] = span();
-  const count = {};
-  for (const [a, b, kind] of state.info.events) {
-    if ((b ?? state.info.now) >= t0 && a <= t1) count[kind] = (count[kind] || 0) + 1;
-  }
-  $('#event-legend').innerHTML = Object.entries(EVENTS).map(([kind, e]) =>
-    `<span><span class="key-band" style="--c: var(${e.color})"></span>${e.name} (${count[kind] || 0})</span>`).join('');
-}
+// ---- Gaps, boots ----
 
 function renderGaps() {
   const [t0, t1] = span();
-  const shown = state.gaps.filter(g => g[0] >= t0 && g[0] <= t1 && g[4] === 'skip');
-  $('#gaps-card summary').textContent = `Gaps that skipped refreshes (${num(shown.length)} listed in this span)`;
-  $('#gaps-note').textContent = shown.length > 300 ? 'The latest 300. At most 60 are listed for each minute.' : 'At most 60 are listed for each minute.';
+  const listed = state.gaps.filter(g => g[0] >= t0 && g[0] <= t1 && g[4] === 'skip');
+  setText($('#gaps-card summary'), `Gaps that skipped refreshes (${num(listed.length)} listed in this span)`);
+  setText($('#gaps-note'), listed.length > 300 ? 'The latest 300. At most 60 are listed for each minute.' : 'At most 60 are listed for each minute.');
   if (!$('#gaps-card').open) return;
-  const rows = shown.slice(-300).reverse().map(g =>
-    `<tr><td>${stamp(g[0])}</td><td class="num">${ms(g[1])}</td><td class="num">${num(g[2])}</td><td class="dim">${g[3] ? 'mouse moving' : ''}</td></tr>`);
-  $('#gaps').innerHTML = '<tr><th>When</th><th class="num">Time between the frames</th><th class="num">Refreshes skipped</th><th></th></tr>' +
-    (rows.join('') || '<tr><td class="dim" colspan="4">None.</td></tr>');
+  const rows = listed.slice(-300).reverse().map(g =>
+    `<tr data-key="${g[0]}"><td>${stamp(g[0])}</td><td class="num">${ms(g[1])}</td><td class="num">${num(g[2])}</td><td class="dim">${g[3] ? 'mouse moving' : ''}</td></tr>`);
+  setHTML($('#gaps'), '<tbody><tr><th>When</th><th class="num">Time between the frames</th><th class="num">Refreshes skipped</th><th></th></tr>' +
+    (rows.join('') || '<tr><td class="dim" colspan="4">None.</td></tr>') + '</tbody>');
 }
 
 function driverOf(meta) {
@@ -821,7 +958,7 @@ function renderBoots() {
     const T = b.totals || {};
     const skip = T.refreshes ? T.skipped / T.refreshes : 0;
     const level = !T.refreshes ? 'none' : T.clock > 0 || skip >= 0.01 ? 'bad' : skip >= 0.001 ? 'warn' : 'good';
-    return `<tr class="pick${b.id === state.boot ? ' shown' : ''}" data-boot="${esc(b.id)}" tabindex="0">` +
+    return `<tr class="pick${b.id === state.boot ? ' shown' : ''}" data-key="${esc(b.id)}" data-boot="${esc(b.id)}" tabindex="0">` +
       `<td><span class="tag">${dot(level)}${stamp(b.meta.booted || b.first)}${b.current ? ' (running)' : ''}</span></td>` +
       `<td>${b.current ? 'now' : stamp(b.last)}</td>` +
       `<td class="num">${T.span ? dur(T.span) : '–'}</td><td>${esc(b.meta.kernel || '–')}</td><td>${esc(driverOf(b.meta))}</td>` +
@@ -829,27 +966,33 @@ function renderBoots() {
       `<td class="num">${T.worst_ms ? ms(T.worst_ms) : '–'}</td><td>${T.refreshes ? (T.clock > 0 ? CLOCKS[T.clock] : 'CLOCK_MONOTONIC') : '–'}</td>` +
       `<td class="num">${num(b.event_count ?? 0)}</td></tr>`;
   });
-  $('#boots').innerHTML = head + (rows.join('') || '<tr><td class="dim" colspan="10">No boots recorded yet.</td></tr>');
+  setHTML($('#boots'), '<tbody>' + head + (rows.join('') || '<tr><td class="dim" colspan="10">No boots recorded yet.</td></tr>') + '</tbody>');
   const sel = $('#boot');
-  sel.innerHTML = state.boots.map(b =>
-    `<option value="${esc(b.id)}"${b.id === state.boot ? ' selected' : ''}>${stamp(b.meta.booted || b.first)}${b.current ? ' (running)' : ''}</option>`).join('');
+  setHTML(sel, state.boots.map(b =>
+    `<option value="${esc(b.id)}"${b.id === state.boot ? ' selected' : ''}>${stamp(b.meta.booted || b.first)}${b.current ? ' (running)' : ''}</option>`).join(''));
+  // The list stays as it is while it is open; the boot shown is picked in it once it differs.
+  if (state.boot && sel.value !== state.boot) sel.value = state.boot;
 }
 
 function renderMeta() {
   const info = state.info, m = info.meta;
   const parts = [m.host, m.kernel && 'kernel ' + m.kernel, 'screen on ' + driverOf(m), ...(m.cmdline || [])].filter(Boolean);
+  if (info.mode) parts.push('recording mode: ' + info.mode);
   if (m.nvidia_patches) parts.push('driver patched with ' + m.nvidia_patches.replace(/-[0-9a-f]{12}$/, '').replace(/\+/g, ', '));
-  $('#meta').textContent = parts.join(' · ');
-  $('#span-note').textContent = `The boot of ${stamp(m.booted || info.first)}, one point per ${state.res === 'sec' ? 'second' : 'minute'}.`;
+  setText($('#meta'), parts.join(' · '));
+  setText($('#span-note'), `The boot of ${stamp(m.booted || info.first)}, one point per ${state.res === 'sec' ? 'second' : 'minute'}.`);
   // Always there, zoomed in or not, so that zooming doesn't add a line.
   const [s0, s1] = span();
-  $('#zoom-note').textContent = `${state.zoom ? 'Zoomed in on' : 'Showing'} ${dur(s1 - s0)}, from ${clock(s0, true)} to ${clock(s1, true)}.`;
-  for (const b of $('#range').children) b.setAttribute('aria-pressed', !state.zoom && b.dataset.res === state.preset);
+  setText($('#zoom-note'), `${state.zoom ? 'Zoomed in on' : 'Showing'} ${dur(s1 - s0)}, from ${clock(s0, true)} to ${clock(s1, true)}.`);
+  for (const b of $('#range').children) {
+    b.setAttribute('aria-pressed', !state.zoom && b.dataset.res === state.preset);
+    if (b.dataset.res === 'sec') b.disabled = !state.data.sec.length && state.data.min.length > 0;
+  }
   $('#unzoom').disabled = !state.zoom;
   const live = info.current && state.every > 0;
-  $('#live').innerHTML = info.current
+  setHTML($('#live'), info.current
     ? `${dot(live ? 'good' : 'none')}${live ? 'Updated ' : 'As of '}${clock(info.now, true)}`
-    : `${dot('none')}An earlier boot`;
+    : `${dot('none')}An earlier boot`);
 }
 
 // The parts whose text follows the span shown (and so wraps onto more or fewer lines, or is
@@ -873,7 +1016,6 @@ function render() {
   view.totals = T;
   renderMeta();
   renderVerdict(T);
-  renderLegend();
   drawTimeline();
   drawHists(T);
   renderGaps();
@@ -885,7 +1027,7 @@ function render() {
 
 function fail(e) {
   const box = $('#error');
-  box.textContent = e ? `Can't load the recordings: ${e.message}` : '';
+  setText(box, e ? `Can't load the recordings: ${e.message}` : '');
   box.hidden = !e;
 }
 
@@ -908,12 +1050,10 @@ async function update(fresh) {
   }
   const gaps = info.gaps.split('\n').slice(1).filter(Boolean).map(l => { const f = l.split(','); return [+f[0], +f[1], +f[2], +f[3], f[4]]; });
   state.gaps = fresh ? gaps : state.gaps.concat(gaps);
-  // By the second, only the hour shown is kept.
-  const secs = state.data.sec;
-  if (secs.length) {
-    const cut = lowerIn(secs, (info.current ? info.now : secs[secs.length - 1][0]) - HOUR - 120);
-    if (cut > 0) state.data.sec = secs.slice(cut);
-  }
+  // By the second, only so many rows are kept: the file has some more until it is next cut.
+  if (state.data.sec.length > KEEP_SECONDS) state.data.sec = state.data.sec.slice(-KEEP_SECONDS);
+  // A boot of over a month ago has none by the second: it is shown whole.
+  if (!state.data.sec.length && state.data.min.length && state.preset === 'sec') state.preset = 'min';
   delete info.rows;
   delete info.gaps;
   state.info = info;
@@ -932,7 +1072,7 @@ async function loadBoots() {
     state.preset = first && !first.current ? 'min' : 'sec';
   }
   if (!state.boots.length) {
-    $('#meta').textContent = 'Nothing recorded yet.';
+    setText($('#meta'), 'Nothing recorded yet.');
     fail(new Error('nothing is recorded yet. Start the recording with: systemctl --user enable --now refresh-monitor'));
     renderBoots();
   }

@@ -4,8 +4,9 @@
 # Only when its source changed: the source it was built from is kept next to it. Run by provision,
 # see set_up_refresh_monitor in scripts/lib/provision/services.sh.
 #
-# The Wayland protocols it speaks come as descriptions that wayland-scanner turns into C: two from
-# the wayland-protocols package, and layer-shell (for an overlay window), kept in this folder.
+# The Wayland protocols it speaks come as descriptions that wayland-scanner turns into C: three
+# from the wayland-protocols package (idle-notify is for the probe's efficient mode), and
+# layer-shell (for an overlay window), kept in this folder.
 #
 # Usage: build
 #
@@ -23,7 +24,8 @@ trap 'rm -rf "$build"' EXIT
 protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
 sources=()
 for xml in "$protocols/stable/presentation-time/presentation-time.xml" \
-	"$protocols/stable/xdg-shell/xdg-shell.xml" "$here/wlr-layer-shell-unstable-v1.xml"; do
+	"$protocols/stable/xdg-shell/xdg-shell.xml" "$protocols/staging/ext-idle-notify/ext-idle-notify-v1.xml" \
+	"$here/wlr-layer-shell-unstable-v1.xml"; do
 	name=$(basename "$xml" .xml)
 	wayland-scanner client-header "$xml" "$build/$name.h"
 	wayland-scanner private-code "$xml" "$build/$name.c"

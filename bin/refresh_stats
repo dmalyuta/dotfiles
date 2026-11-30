@@ -9,10 +9,19 @@
 #
 # The recording is made in the background by the user unit refresh-monitor.service
 # (ui/refresh_stats/collector.py with the probe of scripts/refresh-probe), which provision sets
-# up, into ~/.cache/refresh_stats. This command only shows it, in ui/refresh_stats/server.py.
+# up, into ~/.cache/refresh_stats. This command shows it, in ui/refresh_stats/server.py, and sets
+# the mode that it is made in. See `man refresh_stats` (man/refresh_stats.1).
 #
 # Usage: refresh_stats [--port N] [--dir PATH] [--no-browser] [--dump]
+#        refresh_stats always|efficient|off
 #
+#   always        Record all the time. A frame is drawn at every refresh for it, which keeps the
+#                 graphics card from idling: that costs power on a still screen.
+#   efficient     Record only while the machine is in use (input in the last second, or an app
+#                 that keeps the screen awake), not while it is idle with a still screen.
+#   off           Don't record.
+#                 The mode is kept for this machine (~/.local/state/refresh_stats/mode) and holds
+#                 until another is set. Without one ever set it is always.
 #   --port N      Port on 127.0.0.1 (default: any free one).
 #   --dir PATH    The recordings (default: ~/.cache/refresh_stats).
 #   --no-browser  Only print the page's address.

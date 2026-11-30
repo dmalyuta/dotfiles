@@ -1,0 +1,32 @@
+/* What only the edit image page needs, on top of ../../theme.css. */
+:root {
+  /* What is drawn over the photo. */
+  --keep: var(--cat-5);
+  --keep-picked: var(--cat-1);
+  --erase: var(--critical);
+  --crop: var(--good);
+}
+
+/* The original and the cleaned image, side by side */
+.work { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pane { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; padding: 12px; }
+.stage { position: relative; background: var(--page); border-radius: 6px; overflow: hidden; min-height: 0; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#orig { cursor: crosshair; }
+#clean { cursor: grab; }
+#clean.panning, #orig.panning { cursor: grabbing; }
+
+/* Sizes of the ink blobs, under the min area slider */
+#hist {
+  display: block; width: 100%; height: 72px; margin-top: 8px;
+  border: 1px solid var(--border); border-radius: 6px; cursor: crosshair;
+}
+.hist-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+#strokes { max-height: 168px; overflow-y: auto; }
+#strokes li { cursor: pointer; }
+#result { word-break: break-word; }
+#result.error { color: var(--critical); }
+/* A commit that worked: a tick, then what was saved. */
+#result.done { display: flex; align-items: flex-start; gap: 8px; color: var(--good); }
+#result.done svg { flex: none; margin-top: 2px; }

@@ -1,6 +1,7 @@
 /* The default theme of the web pages that the dotfiles' scripts show (bin/sleep_stats,
-   bin/refresh_stats): dark, with cards on a near-black page. A page links this file first, then
-   its own style.css with what only it needs. See "Web pages" in the repo's CLAUDE.md. */
+   bin/refresh_stats, bin/edit_image): dark, with cards on a near-black page. A page links this
+   file first, then its own style.css with what only it needs. See "Web pages" in the repo's
+   CLAUDE.md. */
 :root {
   color-scheme: dark;
   --page: #0d0d0d;
@@ -25,10 +26,20 @@
   --good: #3fae6a;
   --warn: #d9a326;
   --critical: #d03b3b;
+  /* What stands out as the thing to press or the part chosen. */
+  --accent: var(--cat-1);
+  /* For a page that shows images: the white and the checkerboard under a transparent image, the
+     shade over the parts of an image that do not count, and the handles to drag on it. */
+  --paper: #ffffff;
+  --paper-check: #d6d9de;
+  --shade: rgba(0, 0, 0, 0.45);
+  --handle: #ffffff;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 * { box-sizing: border-box; }
+/* Thin scrollbars: a rounded thumb on no track. */
+* { scrollbar-width: thin; scrollbar-color: var(--axis) transparent; }
 body {
   margin: 0;
   background: var(--page);
@@ -62,9 +73,39 @@ button {
 }
 button:hover { border-color: rgba(255, 255, 255, 0.25); }
 button:disabled { color: var(--muted); cursor: default; border-color: var(--border); }
-button:focus-visible, input:focus-visible, summary:focus-visible {
-  outline: 2px solid var(--suspend); outline-offset: 2px;
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
 }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--page); font-weight: 600; }
+button.primary:disabled { opacity: 0.5; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* Form controls */
+select, input[type="number"], input[type="text"] {
+  font: inherit; font-size: 13px; color: var(--text-1); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px;
+}
+select { max-width: 320px; }
+input[type="number"] { font-variant-numeric: tabular-nums; }
+input[type="range"], input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
+/* The controls at the right of the page's top line. */
+.controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; color: var(--text-2); font-size: 13px; }
+.controls label, .choices label, .check { display: inline-flex; align-items: center; gap: 6px; }
+/* A setting: its name and value in a line, a slider (or choices) below, then a note. */
+.field { margin-top: 12px; }
+.field-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; }
+.field-head input[type="number"] { width: 84px; padding: 2px 6px; text-align: right; }
+.field input[type="range"] { display: block; width: 100%; margin: 6px 0 0; }
+.field .note { margin-top: 4px; }
+.choices { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; font-size: 13px; }
+.check { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+/* A list of things to pick from or remove. */
+.list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 4px 2px 8px; border-radius: 6px; color: var(--text-2); }
+.list li:hover, .list li.hover { background: var(--surface-2); }
+.list li.picked { background: var(--surface-2); color: var(--text-1); box-shadow: inset 3px 0 0 var(--accent); }
+.list li.none { color: var(--muted); padding-left: 0; background: none; }
+.list li button { padding: 0 7px; }
 
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
@@ -120,6 +161,17 @@ th { color: var(--text-2); font-weight: 600; }
 td.num, th.num { text-align: right; }
 td.dim { color: var(--muted); }
 .tag { display: inline-flex; align-items: center; gap: 6px; }
+
+/* A tool: a page that fills the window (<body class="tool">), with a side panel of cards
+   (.side) next to the work area (.work), which the page lays out. Both scroll on their own. */
+body.tool { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+body.tool .top, body.tool main { max-width: none; margin: 0; }
+body.tool .top { align-items: center; padding-top: 14px; padding-bottom: 12px; }
+body.tool main { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; padding-bottom: 16px; min-height: 0; }
+.side { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.side .card { flex: none; padding: 14px; }
+.side .card > .note:first-of-type { margin-top: 4px; }
+.work { display: grid; gap: 16px; min-width: 0; min-height: 0; }
 
 #tip {
   position: fixed; z-index: 10; pointer-events: none; max-width: 320px;

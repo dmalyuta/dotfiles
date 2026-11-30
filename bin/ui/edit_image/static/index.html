@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Edit image</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="tool">
+<header class="top">
+  <div>
+    <h1>Edit image</h1>
+    <p class="meta" id="status">Loading…</p>
+  </div>
+  <div class="controls">
+    <label>Image <select id="figure"></select></label>
+    <label>Drag on the original to
+      <span class="seg" id="mode" role="group" aria-label="What dragging on the original does">
+        <button type="button" data-mode="keep" aria-pressed="true" title="Paint over the parts to keep (H)">Highlight</button>
+        <button type="button" data-mode="erase" aria-pressed="false" title="Draw around marks to remove (E)">Erase</button>
+        <button type="button" data-mode="crop" aria-pressed="false" title="Set the crop box and turn the photo (C)">Crop &amp; rotate</button>
+      </span>
+    </label>
+    <button type="button" id="quit">Quit</button>
+  </div>
+</header>
+
+<main>
+  <aside class="side">
+    <section class="card">
+      <h2>Highlight</h2>
+      <p class="note">In Highlight mode (press H), paint over the parts of the original to keep. Everything else is left out, and core and min area are set to suit the highlighted ink. Click a stroke to select it; right-click it or press Delete to remove it.</p>
+      <div class="buttons">
+        <span class="seg" id="tool" role="group" aria-label="Highlight tool">
+          <button type="button" data-tool="brush" aria-pressed="true" title="Paint highlight (B)">Brush</button>
+          <button type="button" data-tool="eraser" aria-pressed="false" title="Take highlight away, to reshape it (X)">Eraser</button>
+        </span>
+      </div>
+      <div class="field">
+        <div class="field-head"><label for="brush">brush size (px on screen)</label>
+          <input type="number" id="brush-n" min="4" max="400" step="1" title="Type a size, then Enter. [ and ] also change it"></div>
+        <input type="range" id="brush" min="4" max="400" step="1">
+      </div>
+      <label class="check"><input type="checkbox" id="auto-opt" checked> Set core and min area from the highlights</label>
+      <p class="note" id="opt-note"></p>
+      <ul class="list" id="strokes"></ul>
+      <div class="buttons">
+        <button type="button" id="keep-delete">Delete selected</button>
+        <button type="button" id="keep-clear">Clear all</button>
+        <button type="button" id="optimize" title="Set core and min area from the highlights now">Set settings now</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Settings</h2>
+      <div id="settings"></div>
+      <div class="buttons">
+        <button type="button" id="reset">Reset to defaults</button>
+        <button type="button" id="revert" title="Back to the settings, highlights, erase areas, crop and rotation this image was last committed with">Revert to committed</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Erase areas</h2>
+      <p class="note">In Erase mode (press E), draw around stray marks on the original to remove them. Hover an area below to find it; right-click it or press × to bring it back.</p>
+      <ul class="list" id="shapes"></ul>
+      <div class="buttons"><button type="button" id="clear">Clear all</button></div>
+    </section>
+    <section class="card">
+      <h2>Crop &amp; rotate</h2>
+      <p class="note">In Crop &amp; rotate mode (press C), drag on the original to draw the crop box. Drag its corners to correct perspective, its edge handles to resize, or inside it to move it. Drag just outside a corner to turn the photo under the box (Shift: whole degrees), or use straighten below.</p>
+      <div class="field">
+        <div class="field-head"><label for="straighten">straighten (°)</label>
+          <input type="number" id="straighten-n" step="0.1" min="-45" max="45" title="Type an angle, then Enter"></div>
+        <input type="range" id="straighten" min="-45" max="45" step="0.1">
+      </div>
+      <div class="buttons">
+        <button type="button" id="rot-left" title="Rotate 90° counter-clockwise">⟲ 90°</button>
+        <button type="button" id="rot-right" title="Rotate 90° clockwise">⟳ 90°</button>
+      </div>
+      <p class="readout" id="crop-box"></p>
+      <div class="buttons">
+        <button type="button" id="crop-ink" title="Crop around all remaining ink, with a margin, upright as shown">Crop to ink</button>
+        <button type="button" id="crop-clear">Clear crop &amp; rotation</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>View</h2>
+      <p class="note">Scroll to zoom both images. Drag the cleaned image (or Shift+drag the original) to pan. Double-click to fit. Ctrl+Z undoes, Ctrl+Shift+Z (or Ctrl+Y) redoes.</p>
+      <div class="field">
+        <div class="field-head">show transparency on</div>
+        <div class="choices">
+          <label><input type="radio" name="bg" value="white" checked> White</label>
+          <label><input type="radio" name="bg" value="checker"> Checkerboard</label>
+        </div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Commit</h2>
+      <div id="choices"></div>
+      <div class="buttons">
+        <button type="button" id="commit" class="primary">Commit</button>
+      </div>
+      <p class="note">Commit moves the original, with these settings, to .edit_image_originals/ next to it and saves the cleaned image in its place (as PNG, on the background chosen above), so you can come back and edit it further.</p>
+      <p class="readout" id="result"></p>
+    </section>
+  </aside>
+  <div class="work">
+    <section class="card pane"><h2>Original</h2><div class="stage"><canvas id="orig"></canvas></div></section>
+    <section class="card pane"><h2>Cleaned</h2><div class="stage"><canvas id="clean"></canvas></div></section>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

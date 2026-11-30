@@ -15,7 +15,6 @@
 .slider label { color: var(--text-2); }
 .slider input { width: 100%; accent-color: var(--hibernate); margin: 0; }
 .slider output { font-weight: 600; min-width: 6.5em; text-align: right; font-variant-numeric: tabular-nums; }
-.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 
 
 /* Battery */

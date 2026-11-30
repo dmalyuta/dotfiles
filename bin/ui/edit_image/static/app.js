@@ -1,161 +1,3 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Edit image</title>
-<style>
-  :root {
-    --bg: #f4f5f7; --panel: #ffffff; --text: #1d2330; --muted: #5d6677;
-    --border: #d9dde4; --accent: #456aff; --accent-text: #ffffff;
-    --danger: #e0473f; --box: #ff3b30; --crop: #1f9d55; --stage: #e9ebef;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #15181e; --panel: #1e222a; --text: #e6e9ef; --muted: #9aa3b2;
-      --border: #333a46; --accent: #6d8bff; --accent-text: #0e1220;
-      --danger: #ff6b63; --box: #ff5a50; --crop: #3ddc84; --stage: #2a2f39;
-    }
-  }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body {
-    background: var(--bg); color: var(--text);
-    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-    display: grid; grid-template-rows: auto 1fr; overflow: hidden;
-  }
-  header {
-    display: flex; align-items: center; gap: 12px; padding: 10px 16px;
-    background: var(--panel); border-bottom: 1px solid var(--border);
-  }
-  header h1 { font-size: 16px; margin: 0 8px 0 0; }
-  select, button {
-    font: inherit; color: var(--text); background: var(--panel);
-    border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px;
-  }
-  button { cursor: pointer; }
-  button:hover { border-color: var(--muted); }
-  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
-  button:disabled { opacity: .5; cursor: default; }
-  #status { color: var(--muted); margin-left: auto; white-space: nowrap; }
-  .layout { display: grid; grid-template-columns: 290px 1fr; min-height: 0; }
-  aside {
-    background: var(--panel); border-right: 1px solid var(--border);
-    padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px;
-    scrollbar-gutter: stable;
-  }
-  /* Thin scrollbars in the theme's colours: a rounded thumb on no track. */
-  * { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
-  *:hover { scrollbar-color: var(--muted) transparent; }
-  ::-webkit-scrollbar { width: 10px; height: 10px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb {
-    background: var(--border); border-radius: 10px;
-    border: 3px solid transparent; background-clip: padding-box;
-  }
-  ::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
-  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
-  .setting { margin-bottom: 12px; }
-  .setting-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: 2px; }
-  .setting-head input {
-    width: 80px; font: inherit; font-weight: 400; font-variant-numeric: tabular-nums; text-align: right;
-    color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 1px 4px;
-  }
-  .setting input[type=range] { width: 100%; accent-color: var(--accent); }
-  #hist {
-    position: static; display: block; width: 100%; height: 72px; margin-top: 4px;
-    border: 1px solid var(--border); border-radius: 4px; cursor: crosshair;
-  }
-  .hist-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .setting small, .hint { display: block; color: var(--muted); font-size: 12px; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  #shapes { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 2px; }
-  #shapes li { display: flex; justify-content: space-between; align-items: center; font-variant-numeric: tabular-nums; font-size: 12px; padding: 1px 4px; border-radius: 4px; }
-  #shapes li.hover { background: var(--stage); }
-  #shapes li button { padding: 0 7px; color: var(--danger); }
-  #crop-box { font-variant-numeric: tabular-nums; font-size: 12px; margin: 6px 0; }
-  #result { font-size: 12px; word-break: break-word; }
-  #result code { display: block; margin-top: 6px; padding: 6px 8px; background: var(--stage); border-radius: 4px; user-select: all; }
-  #result.error { color: var(--danger); }
-  main { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px; min-height: 0; min-width: 0; }
-  .pane { display: grid; grid-template-rows: auto 1fr; min-height: 0; min-width: 0; }
-  .pane h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
-  .stage { position: relative; background: var(--stage); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; min-height: 0; }
-  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
-  #orig { cursor: crosshair; }
-  #clean { cursor: grab; }
-  #clean.panning, #orig.panning { cursor: grabbing; }
-</style>
-</head>
-<body>
-<header>
-  <h1>Edit image</h1>
-  <label>Image <select id="figure"></select></label>
-  <span class="row">Drag on original:
-    <label><input type="radio" name="mode" value="erase" checked> Erase</label>
-    <label><input type="radio" name="mode" value="crop"> Crop &amp; rotate</label>
-  </span>
-  <span id="status">Loading…</span>
-</header>
-<div class="layout">
-  <aside>
-    <section>
-      <h2>Settings</h2>
-      <div id="settings"></div>
-      <div class="row">
-        <button id="reset">Reset to defaults</button>
-        <button id="revert" title="Back to the settings, erase areas, crop and rotation this image was last committed with">Revert to committed</button>
-      </div>
-    </section>
-    <section>
-      <h2>Erase areas</h2>
-      <span class="hint">In Erase mode (press E), draw around stray marks on the original to remove them. Hover an area below to find it; right-click it or press × to bring it back.</span>
-      <ul id="shapes"></ul>
-      <button id="clear">Clear all</button>
-    </section>
-    <section>
-      <h2>Crop &amp; rotate</h2>
-      <span class="hint">In Crop &amp; rotate mode (press C), drag on the original to draw the crop box. Drag its corners to correct perspective, its edge handles to resize, or inside it to move it. Drag just outside a corner to turn the photo under the box (Shift: whole degrees), or use straighten below.</span>
-      <div class="setting" style="margin:8px 0 6px">
-        <div class="setting-head"><label for="straighten">straighten (°)</label>
-          <input type="number" id="straighten-n" step="0.1" min="-45" max="45" title="Type an angle, then Enter"></div>
-        <input type="range" id="straighten" min="-45" max="45" step="0.1">
-      </div>
-      <div class="row">
-        <button id="rot-left" title="Rotate 90° counter-clockwise">⟲ 90°</button>
-        <button id="rot-right" title="Rotate 90° clockwise">⟳ 90°</button>
-      </div>
-      <div id="crop-box"></div>
-      <div class="row">
-        <button id="crop-ink" title="Crop around all remaining ink, with a margin, upright as shown">Crop to ink</button>
-        <button id="crop-clear">Clear crop &amp; rotation</button>
-      </div>
-    </section>
-    <section>
-      <h2>View</h2>
-      <span class="hint">Scroll to zoom both images. Drag the cleaned image (or Shift+drag the original) to pan. Double-click to fit. Ctrl+Z undoes, Ctrl+Shift+Z (or Ctrl+Y) redoes.</span>
-      <div class="row" style="margin-top:8px">Show transparency on:
-        <label><input type="radio" name="bg" value="white" checked> White</label>
-        <label><input type="radio" name="bg" value="checker"> Checkerboard</label>
-      </div>
-    </section>
-    <section>
-      <h2>Commit</h2>
-      <div id="choices"></div>
-      <div class="row">
-        <button id="commit" class="primary">Commit</button>
-        <button id="quit">Quit</button>
-      </div>
-      <p class="hint">Commit moves the original, with these settings, to .edit_image_originals/ next to it and saves the cleaned image in its place (as PNG, on the background chosen above), so you can come back and edit it further.</p>
-      <div id="result"></div>
-    </section>
-  </aside>
-  <main>
-    <div class="pane"><h3>Original</h3><div class="stage"><canvas id="orig"></canvas></div></div>
-    <div class="pane"><h3>Cleaned</h3><div class="stage"><canvas id="clean"></canvas></div></div>
-  </main>
-</div>
-<script>
 "use strict";
 const $ = (id) => document.getElementById(id);
 const canvases = { orig: $("orig"), clean: $("clean") };
@@ -170,6 +12,7 @@ let figures = [];         // [{name, cleaned}]
 let current = null;       // current figure name
 // name -> {settings, win, saved, angle, crop: quad or null,
 //          erase: [{box: [x0, y0, x1, y1]} or {lasso: [[x, y], ...]}],
+//          keep: [{width, points: [[x, y], ...], erase}] (highlight strokes, see Highlights),
 //          history: {undo, redo, last} (see Undo and redo)}
 const perFigure = {};
 let selectToken = 0;      // latest figure selection, to drop stale ones
@@ -178,11 +21,21 @@ let cleanQuad = null;     // effective crop quad cleanImg was made with
 let view = null;          // {s, tx, ty}: screen = s * R(angle) (p - centre) + t (CSS pixels)
 let drag = null;          // active pointer gesture
 let hover = -1;           // erase area highlighted from the list
+let modeNow = "keep";     // what dragging on the original does: "keep", "erase" or "crop"
+let tool = "brush";       // in Highlight mode: "brush" or "eraser"
+let brushSize = 40;       // brush width on screen (CSS pixels)
+let picked = -1;          // highlight stroke selected (index into st().keep)
+let hoverKeep = -1;       // highlight stroke pointed at in the list
+let pointer = null;       // where the mouse is over the original (CSS pixels)
+let stopped = false;      // after Quit
 let pending = null, timer = null;
 
 function st() { return perFigure[current]; }
 
 function setStatus(text) { $("status").textContent = text; }
+
+// A colour of the theme (see theme.css and style.css), for drawing on a canvas.
+const themeColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : {
@@ -213,11 +66,11 @@ function buildChoices() {
   for (const [key, s] of Object.entries(spec)) {
     if (!isChoice(key)) continue;
     const div = document.createElement("div");
-    div.className = "setting";
-    div.innerHTML = `<div class="setting-head">${key.replace("_", " ")}</div>
-      <div class="row">${s.choices.map((c) =>
+    div.className = "field";
+    div.innerHTML = `<div class="field-head">${key.replace("_", " ")}</div>
+      <div class="choices">${s.choices.map((c) =>
         `<label><input type="radio" name="c-${key}" value="${c}"> ${c[0].toUpperCase() + c.slice(1)}</label>`).join("")}</div>
-      <small>${s.help}</small>`;
+      <p class="note">${s.help}</p>`;
     box.appendChild(div);
     for (const r of div.querySelectorAll("input")) {
       r.addEventListener("change", () => {
@@ -234,14 +87,14 @@ function buildSettings() {
   for (const [key, s] of Object.entries(spec)) {
     if (isChoice(key)) continue;
     const div = document.createElement("div");
-    div.className = "setting";
-    div.innerHTML = `<div class="setting-head"><label for="s-${key}">${key.replace("_", " ")}</label>
+    div.className = "field";
+    div.innerHTML = `<div class="field-head"><label for="s-${key}">${key.replace("_", " ")}</label>
         <input type="number" id="n-${key}" step="${s.step}" title="Type a value, then Enter"></div>
       <input type="range" id="s-${key}" min="${s.min}" max="${s.max}" step="${s.step}">
       ${key === "min_area" ? `<canvas id="hist" title="Drag to set the slider's range; drag the range to move it, or its edges to resize it. Double-click for the full range."></canvas>
         <div class="hist-axis"><span>1</span><span id="hist-max"></span></div>
-        <small id="hist-info"></small>` : ""}
-      <small>${s.help}${key === "min_area" ? "; the slider and wheel step through the blob sizes present" : ""}</small>`;
+        <p class="note" id="hist-info"></p>` : ""}
+      <p class="note">${s.help}${key === "min_area" ? "; the slider and wheel step through the blob sizes present" : ""}</p>`;
     box.appendChild(div);
     const range = $("s-" + key), num = $("n-" + key);
     range.addEventListener("input", () => {
@@ -268,6 +121,7 @@ function sliderRange(key) {
 
 // Set a setting from the slider, the number box or the wheel.
 function setSetting(key, v) {
+  if (!st()) return;
   const s = spec[key];
   if (!Number.isFinite(v)) { showSettings(true); return; }
   const top = key === "min_area" ? histMax() : s.max;
@@ -291,6 +145,7 @@ function setSetting(key, v) {
 // blob size present instead.
 function wheelSetting(key, e) {
   e.preventDefault();
+  if (!st()) return;
   const dir = -Math.sign(e.deltaY || e.deltaX);
   if (!dir) return;
   const stops = key === "min_area" && areaStops();
@@ -305,6 +160,7 @@ function wheelSetting(key, e) {
 
 // `force` also rewrites number boxes that have focus (mid-typing otherwise).
 function showSettings(force) {
+  if (!st()) return;
   for (const key of Object.keys(spec)) {
     if (isChoice(key)) {
       for (const r of document.getElementsByName("c-" + key)) r.checked = r.value === st().settings[key];
@@ -358,6 +214,7 @@ function stopIndex(stops, v) {
 // is min area from the drag's start, so a window that sweeps past it does not
 // leave it moved.
 function setWindow(lo, hi, base = st().settings.min_area) {
+  if (!st()) return;
   const D = histMax();
   lo = Math.round(clamp(lo, spec.min_area.min, D - 1));
   hi = Math.round(clamp(hi, lo + 1, D));
@@ -378,6 +235,7 @@ async function loadHist() {
   if (histCtrl) histCtrl.abort();
   const ctrl = histCtrl = new AbortController();
   const name = current;
+  if (!name) return;
   try {
     const res = await fetch("/api/blobs", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -407,8 +265,8 @@ function drawHist() {
   const { w, h, dpr } = sizeCanvas(c);
   const ctx = c.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const css = getComputedStyle(document.documentElement), col = (n) => css.getPropertyValue(n).trim();
-  ctx.fillStyle = col("--stage");
+  const col = themeColor;
+  ctx.fillStyle = col("--surface-2");
   ctx.fillRect(0, 0, w, h);
   $("hist-max").textContent = histMax().toLocaleString();
   if (!hist || hist.name !== current) {
@@ -445,16 +303,16 @@ function drawHist() {
   // Dim outside the window; draw its edges and the min-area threshold.
   const [lo, hi] = areaWindow(), xl = histX(lo, w), xh = histX(hi, w);
   ctx.globalAlpha = 0.65;
-  ctx.fillStyle = col("--panel");
+  ctx.fillStyle = col("--surface");
   ctx.fillRect(0, 0, xl, h);
   ctx.fillRect(xh, 0, w - xh, h);
   ctx.globalAlpha = 1;
-  ctx.fillStyle = col("--text");
+  ctx.fillStyle = col("--text-1");
   for (const x of [xl, xh]) {
     ctx.fillRect(x - 1, 0, 2, h);
     ctx.fillRect(x - 3, h / 2 - 8, 6, 16);
   }
-  ctx.strokeStyle = col("--box");
+  ctx.strokeStyle = col("--erase");
   ctx.lineWidth = 1.5;
   const xm = histX(min, w);
   ctx.beginPath(); ctx.moveTo(xm, 0); ctx.lineTo(xm, h); ctx.stroke();
@@ -478,13 +336,14 @@ function setupHistogram() {
     return x > xl && x < xh ? "pan" : "new";
   };
   c.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || !hist || hist.name !== current) return;
+    if (e.button !== 0 || !st() || !hist || hist.name !== current) return;
     c.setPointerCapture(e.pointerId);
     const { x, w } = at(e), [lo, hi] = areaWindow();
     histDrag = { kind: target(x, w), x, xl: histX(lo, w), xh: histX(hi, w), v: st().settings.min_area };
   });
   c.addEventListener("pointermove", (e) => {
     const { x, w } = at(e);
+    if (!st()) return;
     if (!histDrag) {
       const t = hist && hist.name === current ? target(x, w) : "new";
       c.style.cursor = t === "pan" ? "grab" : t === "new" ? "crosshair" : "ew-resize";
@@ -504,7 +363,7 @@ function setupHistogram() {
   const end = () => { histDrag = null; c.style.cursor = ""; };
   c.addEventListener("pointerup", end);
   c.addEventListener("pointercancel", end);
-  c.addEventListener("dblclick", () => setWindow(1, histMax()));
+  c.addEventListener("dblclick", () => { if (st()) setWindow(1, histMax()); });
   c.addEventListener("wheel", (e) => wheelSetting("min_area", e), { passive: false });
 }
 
@@ -596,6 +455,7 @@ function toScreenDir([x, y]) {
 function showShapes() {
   const ul = $("shapes");
   ul.innerHTML = "";
+  if (!st()) return;
   st().erase.forEach((item, i) => {
     const li = document.createElement("li");
     const pts = shapePoints(item), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
@@ -610,12 +470,13 @@ function showShapes() {
     li.onmouseleave = () => { hover = -1; li.classList.remove("hover"); draw(); };
     ul.appendChild(li);
   });
-  if (!st().erase.length) ul.innerHTML = '<li class="hint">None</li>';
+  if (!st().erase.length) ul.innerHTML = '<li class="none">None</li>';
 }
 
 function shapesChanged() { showShapes(); draw(); schedulePreview(); }
 
 function showCrop() {
+  if (!st()) return;
   const a = st().angle, straight = a - 90 * Math.round(a / 90);
   $("straighten").value = straight;
   if (document.activeElement !== $("straighten-n")) $("straighten-n").value = straight.toFixed(1);
@@ -649,18 +510,57 @@ function setAngle(a, turn) {
   cropChanged();
 }
 
-function mode() { return document.querySelector('input[name="mode"]:checked').value; }
+function mode() { return modeNow; }
+
+function setMode(m) {
+  modeNow = m;
+  for (const b of $("mode").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.mode === m);
+  canvases.orig.style.cursor = "";
+  draw();
+}
+
+function setTool(t) {
+  tool = t;
+  for (const b of $("tool").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.tool === t);
+  setMode("keep");
+}
 
 function showFigures() {
   const sel = $("figure");
   sel.innerHTML = "";
-  for (const f of figures) {
+  // The image being edited stays listed if its file is gone.
+  const gone = current && !figures.some((f) => f.name === current) ? [{ name: current, gone: true }] : [];
+  for (const f of [...figures, ...gone]) {
     const opt = document.createElement("option");
     opt.value = f.name;
-    opt.textContent = f.name + (f.cleaned ? "  ✓ cleaned" : "");
+    opt.textContent = f.name + (f.gone ? "  (file gone)" : f.cleaned ? "  ✓ cleaned" : "");
     sel.appendChild(opt);
   }
-  sel.value = current || figures[0].name;
+  if (!sel.options.length) sel.innerHTML = '<option value="">No images yet</option>';
+  sel.disabled = !current && !figures.length;
+  if (current) sel.value = current;
+}
+
+// Take a new list of the directory's images from the server. Images that
+// appear while the page is open are added (and, with `announce`, named in the
+// status line); the first one is opened if nothing is.
+function updateFigures(list, announce) {
+  const had = new Set(figures.map((f) => f.name));
+  const fresh = list.filter((f) => !had.has(f.name)).map((f) => f.name);
+  const changed = JSON.stringify(list) !== JSON.stringify(figures);
+  figures = list;
+  if (changed) showFigures();
+  if (!current && figures.length) selectFigure(figures[0].name);
+  else if (announce && fresh.length) {
+    setStatus(fresh.length === 1 ? `New image: ${fresh[0]}` : `${fresh.length} new images: ${fresh.join(", ")}`);
+  }
+}
+
+async function pollFigures() {
+  if (stopped || document.hidden) return;
+  try {
+    updateFigures((await (await api("/api/figures")).json()).figures, true);
+  } catch (e) {}  // the server is busy or gone: the next round tries again
 }
 
 // ---- Drawing --------------------------------------------------------------
@@ -688,8 +588,8 @@ function checkerPattern(ctx) {
     const t = document.createElement("canvas");
     t.width = t.height = 16;
     const g = t.getContext("2d");
-    g.fillStyle = "#ffffff"; g.fillRect(0, 0, 16, 16);
-    g.fillStyle = "#d6d9de"; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8);
+    g.fillStyle = themeColor("--paper"); g.fillRect(0, 0, 16, 16);
+    g.fillStyle = themeColor("--paper-check"); g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8);
     checker = t;
   }
   return ctx.createPattern(checker, "repeat");
@@ -716,7 +616,7 @@ function drawPane(c, isOrig) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   if (!view || !origImg || !st()) return;
-  const css = getComputedStyle(document.documentElement), col = (n) => css.getPropertyValue(n).trim();
+  const col = themeColor;
   const quad = effectiveQuad();
   ctx.imageSmoothingEnabled = view.s < 2;
   ctx.imageSmoothingQuality = "high";
@@ -728,8 +628,9 @@ function drawPane(c, isOrig) {
     ctx.scale(view.s, view.s);
     ctx.drawImage(origImg, -cx, -cy);
     ctx.restore();
+    drawKeep(ctx, c, w, h, dpr);
     if (quad) {  // dim what the crop removes
-      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+      ctx.fillStyle = col("--shade");
       polyPath(ctx, quad.map(toScreen));
       ctx.rect(0, 0, w, h);
       ctx.fill("evenodd");
@@ -737,16 +638,16 @@ function drawPane(c, isOrig) {
   } else {
     const r = cleanImg ? cleanRect(cleanQuad, [cleanImg.width, cleanImg.height]) : cleanRect(quad);
     const bg = document.querySelector('input[name="bg"]:checked').value;
-    ctx.fillStyle = bg === "white" ? "#ffffff" : checkerPattern(ctx);
+    ctx.fillStyle = bg === "white" ? col("--paper") : checkerPattern(ctx);
     ctx.fillRect(...r);
     if (cleanImg) ctx.drawImage(cleanImg, ...r);
   }
   // Erase areas (the hovered one filled), and a lasso being drawn.
-  ctx.strokeStyle = col("--box");
+  ctx.strokeStyle = col("--erase");
   st().erase.forEach((item, i) => {
     polyPath(ctx, shapePoints(item).map(toScreen));
     if (i === hover) {
-      ctx.globalAlpha = 0.3; ctx.fillStyle = col("--box"); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.globalAlpha = 0.3; ctx.fillStyle = col("--erase"); ctx.fill(); ctx.globalAlpha = 1;
       ctx.lineWidth = 2.5; ctx.setLineDash([]);
     } else {
       ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
@@ -775,12 +676,19 @@ function drawPane(c, isOrig) {
         polyPath(ctx, [at(0, t), at(1, t)], false); ctx.stroke();
       }
       ctx.globalAlpha = 1;
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = col("--handle");
       ctx.lineWidth = 2;
       for (const [x, y] of sq) { ctx.fillRect(x - 5, y - 5, 10, 10); ctx.strokeRect(x - 5, y - 5, 10, 10); }
       for (const [x, y] of edgeMids(sq)) {
         ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
       }
+    }
+  }
+  // The brush, as large as it paints.
+  if (isOrig && mode() === "keep" && pointer && !(drag && drag.kind === "pan")) {
+    for (const [colour, width] of [["--page", 3], ["--handle", 1.25]]) {
+      ctx.strokeStyle = col(colour); ctx.lineWidth = width;
+      ctx.beginPath(); ctx.arc(pointer[0], pointer[1], brushSize / 2, 0, 2 * Math.PI); ctx.stroke();
     }
   }
 }
@@ -815,11 +723,13 @@ function cropTarget(m) {
 }
 
 const ROTATE_REACH = 30;  // CSS pixels from a corner, outside the box, that turn the photo
-const ROTATE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+// A turning arrow, in the theme's colours.
+const ROTATE_CURSOR = ((ink, rim) => `url("data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">' +
-  '<g fill="none" stroke-linecap="round"><path d="M18 6.5A8 8 0 1 0 20 12" stroke="#fff" stroke-width="4.5"/>' +
-  '<path d="M18 6.5A8 8 0 1 0 20 12" stroke="#000" stroke-width="2"/></g>' +
-  '<path d="M20.5 2.5v6h-6z" fill="#000" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>')}") 12 12, alias`;
+  `<g fill="none" stroke-linecap="round"><path d="M18 6.5A8 8 0 1 0 20 12" stroke="${rim}" stroke-width="4.5"/>` +
+  `<path d="M18 6.5A8 8 0 1 0 20 12" stroke="${ink}" stroke-width="2"/></g>` +
+  `<path d="M20.5 2.5v6h-6z" fill="${ink}" stroke="${rim}" stroke-width="1.2" stroke-linejoin="round"/></svg>`)}") 12 12, alias`
+)(themeColor("--page"), themeColor("--handle"));
 const cursors = { new: "crosshair", corner: "grab", edge: "grab", move: "move", rotate: ROTATE_CURSOR };
 
 for (const [name, c] of Object.entries(canvases)) {
@@ -842,6 +752,11 @@ for (const [name, c] of Object.entries(canvases)) {
     if (name === "clean" || e.shiftKey || e.button === 1) {
       drag = { kind: "pan", x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
       c.classList.add("panning");
+    } else if (mode() === "keep") {
+      // The brush keeps its size on screen: zoom in for a finer one.
+      drag = { kind: "keep", erase: tool === "eraser", width: brushSize / view.s,
+               pts: [fromScreen(...m)], last: m, start: m, moved: false };
+      draw();
     } else if (mode() === "erase") {
       drag = { kind: "lasso", pts: [fromScreen(...m)], last: m };
     } else {
@@ -859,7 +774,9 @@ for (const [name, c] of Object.entries(canvases)) {
 
   c.addEventListener("pointermove", (e) => {
     const m = screenPos(c, e);
+    if (name === "orig") pointer = m;
     if (!drag) {
+      if (name === "orig" && mode() === "keep" && st()) drawPane(c, true);
       if (name === "orig" && origImg && view && mode() === "crop" && !e.shiftKey) {
         c.style.cursor = cursors[cropTarget(m).kind];
       } else c.style.cursor = "";
@@ -872,6 +789,12 @@ for (const [name, c] of Object.entries(canvases)) {
       view.ty = d.ty + e.clientY - d.y;
     } else if (d.kind === "lasso") {
       if (Math.hypot(m[0] - d.last[0], m[1] - d.last[1]) >= 3) {
+        d.pts.push(fromScreen(...m));
+        d.last = m;
+      }
+    } else if (d.kind === "keep") {
+      if (Math.hypot(m[0] - d.start[0], m[1] - d.start[1]) > 3) d.moved = true;
+      if (Math.hypot(m[0] - d.last[0], m[1] - d.last[1]) >= 2) {
         d.pts.push(fromScreen(...m));
         d.last = m;
       }
@@ -914,7 +837,9 @@ for (const [name, c] of Object.entries(canvases)) {
     c.classList.remove("panning");
     const d = drag;
     drag = null;
-    if (d.kind === "lasso") {
+    if (d.kind === "keep") {
+      endKeep(d);
+    } else if (d.kind === "lasso") {
       const pts = d.pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
       // Keep it if it encloses some area (shoelace formula, photo pixels).
       let area = 0;
@@ -929,26 +854,235 @@ for (const [name, c] of Object.entries(canvases)) {
   c.addEventListener("pointercancel", end);
   c.addEventListener("dblclick", fit);
   c.addEventListener("contextmenu", (e) => {
-    if (!view || !origImg) return;
     e.preventDefault();
+    if (!view || !origImg) return;
     const p = fromScreen(...screenPos(c, e)), items = st().erase;
+    if (mode() === "keep") {  // a right-click removes the highlight stroke under it
+      const hit = strokeAt(p);
+      if (hit >= 0) deleteStroke(hit);
+      return;
+    }
     for (let i = items.length - 1; i >= 0; i--) {
       if (inPolygon(p, shapePoints(items[i]))) { items.splice(i, 1); hover = -1; shapesChanged(); return; }
     }
   });
 }
 
+canvases.orig.addEventListener("pointerleave", () => { pointer = null; draw(); });
+
 new ResizeObserver(() => { draw(); drawHist(); }).observe(document.querySelector("main"));
 document.querySelectorAll('input[name="bg"]').forEach((r) => r.addEventListener("change", draw));
-document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", draw));
+for (const b of $("mode").querySelectorAll("button")) b.onclick = () => setMode(b.dataset.mode);
+for (const b of $("tool").querySelectorAll("button")) b.onclick = () => setTool(b.dataset.tool);
 document.addEventListener("keydown", (e) => {
-  if (e.target.matches("input[type=range], input[type=number], select") || e.ctrlKey || e.metaKey || e.altKey) return;
-  const m = { e: "erase", c: "crop" }[e.key.toLowerCase()];
-  if (m) { document.querySelector(`input[name="mode"][value="${m}"]`).checked = true; draw(); }
+  if ((e.target.matches && e.target.matches("input[type=range], input[type=number], select")) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "h") setMode("keep");
+  else if (k === "e") setMode("erase");
+  else if (k === "c") setMode("crop");
+  else if (k === "b") setTool("brush");
+  else if (k === "x") setTool("eraser");
+  else if (k === "[" || k === "]") setBrush(brushSize * (k === "]" ? 1.15 : 1 / 1.15));
+  else if ((k === "delete" || k === "backspace") && st() && picked >= 0) deleteStroke(picked);
+  else return;
+  e.preventDefault();
 });
+
+// ---- Highlights -----------------------------------------------------------
+// Brush strokes over the parts of the photo to keep, in the order they were
+// made: {width, points, erase}, the width and centre line in photo pixels.
+// One with `erase` is of the eraser and takes away from the strokes before it
+// (so a stroke painted later covers it again). With any, the server keeps
+// only what is under them, and suggests the settings that suit that.
+
+// The highlight strokes on a canvas the size of `c`, in one colour: all of
+// them, or only stroke `only` (with what the eraser took from it).
+function keepLayer(layer, c, dpr, strokes, colour, only) {
+  if (layer.width !== c.width || layer.height !== c.height) { layer.width = c.width; layer.height = c.height; }
+  const g = layer.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.globalCompositeOperation = "source-over";
+  g.clearRect(0, 0, c.width, c.height);
+  g.lineCap = g.lineJoin = "round";
+  g.strokeStyle = colour;
+  strokes.forEach((k, i) => {
+    if (only >= 0 && (k.erase ? i < only : i !== only)) return;
+    g.globalCompositeOperation = k.erase ? "destination-out" : "source-over";
+    g.lineWidth = k.width * view.s;
+    const pts = k.points.map(toScreen);
+    g.beginPath();
+    g.moveTo(...pts[0]);
+    for (const p of pts.slice(1)) g.lineTo(...p);
+    if (pts.length === 1) g.lineTo(pts[0][0] + 0.01, pts[0][1]);  // a dot
+    g.stroke();
+  });
+}
+
+const keepLayers = [document.createElement("canvas"), document.createElement("canvas")];
+
+// Tint the highlighted parts of the original, and the selected stroke in
+// another colour.
+function drawKeep(ctx, c, w, h, dpr) {
+  const strokes = drag && drag.kind === "keep"
+    ? [...st().keep, { width: drag.width, points: drag.pts, erase: drag.erase }] : st().keep;
+  if (!strokes.length) return;
+  keepLayer(keepLayers[0], c, dpr, strokes, themeColor("--keep"), -1);
+  ctx.globalAlpha = 0.45;
+  ctx.drawImage(keepLayers[0], 0, 0, w, h);
+  const lit = hoverKeep >= 0 ? hoverKeep : picked;
+  if (lit >= 0 && st().keep[lit]) {
+    keepLayer(keepLayers[1], c, dpr, strokes, themeColor("--keep-picked"), lit);
+    ctx.globalAlpha = 0.7;
+    ctx.drawImage(keepLayers[1], 0, 0, w, h);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Distance from point p to the line through points `pts`.
+function lineDistance([x, y], pts) {
+  let best = Math.hypot(x - pts[0][0], y - pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i], dx = bx - ax, dy = by - ay;
+    const t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return best;
+}
+
+// The topmost brush stroke that is highlighted at photo point p (so not
+// where the eraser has been since), or -1.
+function strokeAt(p) {
+  const strokes = st().keep, under = (k) => lineDistance(p, k.points) <= k.width / 2;
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    if (strokes[i].erase) { if (under(strokes[i])) return -1; continue; }
+    if (under(strokes[i])) return i;
+  }
+  return -1;
+}
+
+// A brush or eraser gesture ends. A click selects the stroke under it (or
+// unselects); otherwise it is a new stroke.
+function endKeep(d) {
+  if (!d.moved) {
+    const hit = strokeAt(d.pts[0]);
+    if (hit >= 0 || picked >= 0) {
+      picked = hit === picked ? -1 : hit;
+      showStrokes(); draw();
+      return;
+    }
+  }
+  const r1 = (v) => Math.round(v * 10) / 10;
+  // The eraser only has something to do after a brush stroke.
+  if (d.erase && !st().keep.some((k) => !k.erase)) { draw(); return; }
+  st().keep.push({ width: Math.max(r1(d.width), 1), erase: d.erase,
+                   points: (d.moved ? d.pts : d.pts.slice(0, 1)).map(([x, y]) => [r1(x), r1(y)]) });
+  picked = -1;
+  keepChanged();
+}
+
+function deleteStroke(i) {
+  const strokes = st().keep;
+  strokes.splice(i, 1);
+  while (strokes.length && strokes[0].erase) strokes.shift();  // nothing left for these to erase
+  picked = hoverKeep = -1;
+  keepChanged();
+}
+
+function keepChanged() { showStrokes(); draw(); schedulePreview(); scheduleOptimize(); }
+
+function showStrokes() {
+  const ul = $("strokes");
+  ul.innerHTML = "";
+  if (!st()) return;
+  let n = 0;
+  st().keep.forEach((k, i) => {
+    if (k.erase) return;
+    const li = document.createElement("li");
+    const xs = k.points.map((p) => p[0]), ys = k.points.map((p) => p[1]);
+    const size = `${Math.round(Math.max(...xs) - Math.min(...xs) + k.width)} × ${Math.round(Math.max(...ys) - Math.min(...ys) + k.width)} px`;
+    li.innerHTML = `<span>Stroke ${++n} · ${size}</span>`;
+    if (i === picked) li.classList.add("picked");
+    const del = document.createElement("button");
+    del.textContent = "×";
+    del.title = "Delete this stroke";
+    del.onclick = (e) => { e.stopPropagation(); deleteStroke(i); };
+    li.appendChild(del);
+    li.onclick = () => { picked = picked === i ? -1 : i; showStrokes(); draw(); };
+    li.onmouseenter = () => { hoverKeep = i; draw(); };
+    li.onmouseleave = () => { hoverKeep = -1; draw(); };
+    ul.appendChild(li);
+  });
+  if (!n) ul.innerHTML = '<li class="none">Nothing highlighted: the whole photo is kept</li>';
+  $("keep-delete").disabled = picked < 0;
+  $("keep-clear").disabled = !n;
+  $("optimize").disabled = !n;
+}
+
+function setBrush(v) {
+  if (!Number.isFinite(v)) v = brushSize;
+  brushSize = Math.round(clamp(v, Number($("brush").min), Number($("brush").max)));
+  $("brush").value = brushSize;
+  if (document.activeElement !== $("brush-n")) $("brush-n").value = brushSize;
+  draw();
+}
+$("brush").addEventListener("input", (e) => setBrush(Number(e.target.value)));
+$("brush-n").addEventListener("change", (e) => setBrush(e.target.value === "" ? NaN : Number(e.target.value)));
+for (const el of [$("brush"), $("brush-n")]) {
+  el.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    setBrush(brushSize - Math.sign(e.deltaY || e.deltaX) * (e.shiftKey ? 1 : 5));
+  }, { passive: false });
+}
+$("keep-delete").onclick = () => { if (st() && picked >= 0) deleteStroke(picked); };
+$("keep-clear").onclick = () => { if (!st()) return; st().keep = []; picked = hoverKeep = -1; keepChanged(); };
+$("optimize").onclick = () => { if (st()) scheduleOptimize(true); };
+
+// Settings from the highlights: after each change to them (if the box is
+// ticked) or on request, ask the server for the settings that suit what is
+// highlighted, and take them over. The change of the highlights and of the
+// settings is one step to undo.
+let optimizing = false, optTimer = null, optCtrl = null;
+
+function cancelOptimize() {
+  clearTimeout(optTimer);
+  if (optCtrl) optCtrl.abort();
+  optCtrl = null;
+  optimizing = false;
+}
+
+function scheduleOptimize(asked) {
+  cancelOptimize();
+  if (!asked && !$("auto-opt").checked) return;
+  if (!st().keep.some((k) => !k.erase)) { $("opt-note").textContent = ""; return; }
+  optimizing = true;
+  optTimer = setTimeout(optimize, asked ? 0 : 250);
+}
+
+async function optimize() {
+  const ctrl = optCtrl = new AbortController(), name = current;
+  try {
+    const res = await fetch("/api/optimize", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request()), signal: ctrl.signal,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    if (name !== current || ctrl.signal.aborted) return;
+    Object.assign(st().settings, data.settings);
+    const [lo, hi] = areaWindow(), a = st().settings.min_area;
+    if (a < lo || a > hi) st().win = [Math.min(lo, a), Math.max(hi, a)];
+    $("opt-note").textContent = "Set " + Object.entries(data.settings).map(([k, v]) => `${k.replace("_", " ")} to ${v}`).join(" and ") + `: ${data.what}.`;
+    showSettings(true); drawHist(); schedulePreview(); scheduleHist();
+  } catch (e) {
+    if (e.name !== "AbortError" && name === current) $("opt-note").textContent = "No settings from the highlights: " + e.message + ".";
+  } finally {
+    if (optCtrl === ctrl) { optCtrl = null; optimizing = false; }
+  }
+}
 
 // Straighten: -45..45 degrees on top of the 90-degree turns.
 function setStraighten(v) {
+  if (!st()) return;
   if (!Number.isFinite(v)) { showCrop(); return; }
   setAngle(90 * Math.round(st().angle / 90) + clamp(v, -45, 45));
 }
@@ -967,8 +1101,8 @@ for (const el of [$("straighten"), $("straighten-n")]) {
     setStraighten(Math.round((straight + dir * (e.shiftKey ? 0.1 : 0.5)) * 10) / 10);
   }, { passive: false });
 }
-$("rot-left").onclick = () => setAngle(st().angle - 90, true);
-$("rot-right").onclick = () => setAngle(st().angle + 90, true);
+$("rot-left").onclick = () => { if (st()) setAngle(st().angle - 90, true); };
+$("rot-right").onclick = () => { if (st()) setAngle(st().angle + 90, true); };
 
 // ---- Undo and redo --------------------------------------------------------
 // Each figure keeps snapshots of what the user edits: settings, min-area
@@ -981,7 +1115,7 @@ let quietHistory = false;  // changes the app makes on its own, not steps
 
 function snapshot(s = st()) {
   return JSON.parse(JSON.stringify({ settings: s.settings, win: s.win, angle: s.angle,
-                                     crop: s.crop, erase: s.erase }));
+                                     crop: s.crop, erase: s.erase, keep: s.keep }));
 }
 
 const sameSnap = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -996,7 +1130,7 @@ function recordHistory() {
   clearTimeout(historyTimer);
   historyTimer = null;
   if (!st()) return;
-  if (drag || histDrag) { historyTimer = setTimeout(recordHistory, 400); return; }
+  if (drag || histDrag || optimizing) { historyTimer = setTimeout(recordHistory, 400); return; }
   const h = st().history, now = snapshot();
   if (sameSnap(now, h.last)) return;
   h.undo.push(h.last);
@@ -1008,10 +1142,10 @@ function recordHistory() {
 function applySnapshot(snap) {
   const s = st(), turned = s.angle !== snap.angle;
   Object.assign(s, JSON.parse(JSON.stringify(snap)));
-  hover = -1;
+  hover = picked = hoverKeep = -1;
   quietHistory = true;
   try {
-    showSettings(true); showShapes(); showCrop();
+    showSettings(true); showShapes(); showStrokes(); showCrop();
     if (turned) fit(); else draw();
     drawHist(); schedulePreview(); scheduleHist();
   } finally {
@@ -1021,6 +1155,7 @@ function applySnapshot(snap) {
 
 function undoRedo(redo) {
   if (!st() || drag || histDrag) return;
+  cancelOptimize();
   recordHistory();  // pending changes become a step first
   const h = st().history, from = redo ? h.redo : h.undo, to = redo ? h.undo : h.redo;
   if (!from.length) { setStatus(redo ? "Nothing to redo" : "Nothing to undo"); return; }
@@ -1034,7 +1169,7 @@ document.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k !== "z" && k !== "y") return;
-  if (e.target.matches("input[type=number]")) return;  // the box's own text undo
+  if (e.target.matches && e.target.matches("input[type=number]")) return;  // the box's own text undo
   e.preventDefault();
   undoRedo(k === "y" || e.shiftKey);
 });
@@ -1047,6 +1182,7 @@ function request() {
     name: current, settings: s.settings,
     erase: s.erase.filter((x) => x.box).map((x) => x.box),
     erase_lassos: s.erase.filter((x) => x.lasso).map((x) => x.lasso),
+    keep_strokes: s.keep,
     crop_quad: effectiveQuad(), angle: s.angle,
     gui: { min_area_window: s.win, crop_angle: s.angle },
   };
@@ -1071,10 +1207,12 @@ function stateFrom(saved) {
     crop: quad ? quad.map((p) => p.slice()) : saved && saved.crop ? boxQuad(saved.crop) : null,
     erase: saved ? [...saved.erase.map((b) => ({ box: b.slice() })),
                     ...(saved.erase_lassos || []).map((p) => ({ lasso: p.map((q) => q.slice()) }))] : [],
+    keep: saved ? (saved.keep_strokes || []).map((k) => ({ width: k.width, erase: !!k.erase, points: k.points.map((p) => p.slice()) })) : [],
   };
 }
 
 function showSaved() {
+  if (!st()) return;
   const saved = st().saved;
   $("revert").disabled = !saved;
   $("result").className = "";
@@ -1091,6 +1229,7 @@ function schedulePreview() {
 }
 
 async function preview() {
+  if (!st()) return;
   if (pending) pending.abort();
   const ctrl = new AbortController();
   pending = ctrl;
@@ -1116,7 +1255,7 @@ async function preview() {
 }
 
 function showAll() {
-  showSettings(true); showShapes(); showCrop(); showSaved();
+  showSettings(true); showShapes(); showStrokes(); showCrop(); showSaved();
 }
 
 async function selectFigure(name) {
@@ -1135,9 +1274,12 @@ async function selectFigure(name) {
     perFigure[name].history = { undo: [], redo: [], last: snapshot(perFigure[name]) };
   }
   if (token !== selectToken) return;
+  cancelOptimize();
   current = name;
-  hover = -1;
+  hover = picked = hoverKeep = -1;
   origImg = cleanImg = cleanQuad = null;
+  $("opt-note").textContent = "";
+  $("figure").value = name;
   showAll();
   draw(); drawHist();
   setStatus("Loading…");
@@ -1151,27 +1293,30 @@ async function selectFigure(name) {
   loadHist();
 }
 
-$("figure").addEventListener("change", (e) => selectFigure(e.target.value));
+$("figure").addEventListener("change", (e) => { if (e.target.value) selectFigure(e.target.value); });
 
 $("reset").onclick = () => {
+  if (!st()) return;
   for (const [k, s] of Object.entries(spec)) st().settings[k] = s.default;
   st().win = null;
   showSettings(true); drawHist(); schedulePreview(); scheduleHist();
 };
 
 $("revert").onclick = () => {
-  if (!st().saved) return;
+  if (!st() || !st().saved) return;
+  cancelOptimize();
   perFigure[current] = { ...stateFrom(st().saved), history: st().history };
-  hover = -1;
+  hover = picked = hoverKeep = -1;
   showAll(); fit(); drawHist(); schedulePreview(); scheduleHist();
 };
 
-$("clear").onclick = () => { st().erase = []; hover = -1; shapesChanged(); };
+$("clear").onclick = () => { if (!st()) return; st().erase = []; hover = -1; shapesChanged(); };
 
-$("crop-clear").onclick = () => { st().crop = null; st().angle = 0; fit(); cropChanged(); };
+$("crop-clear").onclick = () => { if (!st()) return; st().crop = null; st().angle = 0; fit(); cropChanged(); };
 
 $("crop-ink").onclick = async () => {
   const name = current;
+  if (!st()) return;
   try {
     const { quad } = await (await api("/api/inkbox", request())).json();
     if (name !== current) return;
@@ -1185,18 +1330,26 @@ $("crop-ink").onclick = async () => {
 
 $("commit").onclick = async () => {
   const btn = $("commit"), out = $("result");
+  if (!st()) return;
+  const name = current;
   btn.disabled = true;
   out.className = ""; out.textContent = "Committing…";
   try {
     const data = await (await api("/api/commit", request())).json();
-    out.innerHTML = "";
-    out.append(data.message);
-    const code = document.createElement("code");
-    code.textContent = data.command;
-    out.append(code);
+    out.className = "done";
+    out.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+      '<circle cx="8" cy="8" r="6.5"/><path d="M5 8.2l2.1 2.1L11 6.2"/></svg><span></span>';
+    out.lastChild.textContent = data.message;
+    perFigure[name].saved = data.saved;
+    if (data.name !== name) {
+      // A photo that was not a PNG is now its cleaned PNG: the same image, renamed.
+      perFigure[data.name] = perFigure[name];
+      delete perFigure[name];
+      if (hist && hist.name === name) hist.name = data.name;
+      if (current === name) current = data.name;
+    }
     figures = data.figures; showFigures();
-    st().saved = data.saved;
-    $("revert").disabled = !data.saved;
+    if (current === data.name) $("revert").disabled = !data.saved;
     setStatus("Committed");
   } catch (e) {
     out.className = "error"; out.textContent = "Commit failed: " + e.message;
@@ -1206,22 +1359,21 @@ $("commit").onclick = async () => {
 };
 
 $("quit").onclick = async () => {
+  stopped = true;
   try { await api("/api/quit", {}); } catch (e) {}
-  document.body.innerHTML = '<p style="padding:24px">edit_image stopped. You can close this tab.</p>';
+  document.body.className = "";
+  document.body.innerHTML = '<header class="top"><div><h1>Edit image</h1><p class="meta">Stopped. You can close this tab.</p></div></header>';
 };
 
 (async function init() {
   try {
     const data = await (await api("/api/state")).json();
     spec = data.settings; figures = data.figures;
-    const start = figures.some((f) => f.name === data.start) ? data.start : figures[0].name;
-    buildSettings(); showFigures();
-    $("figure").value = start;
-    await selectFigure(start);
+    buildSettings(); showFigures(); showStrokes(); setBrush(brushSize);
+    setInterval(pollFigures, 2000);
+    if (!figures.length) { setStatus("No images here yet. Any that appear are listed."); return; }
+    await selectFigure(figures.some((f) => f.name === data.start) ? data.start : figures[0].name);
   } catch (e) {
     setStatus("Error: " + e.message);
   }
 })();
-</script>
-</body>
-</html>

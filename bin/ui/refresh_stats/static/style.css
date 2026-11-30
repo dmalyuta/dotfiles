@@ -11,13 +11,6 @@
   --series-2: var(--cat-5);
 }
 
-.controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; color: var(--text-2); font-size: 13px; }
-.controls label { display: inline-flex; align-items: center; gap: 6px; }
-select {
-  font: inherit; font-size: 13px; color: var(--text-1); background: var(--surface-2);
-  border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; max-width: 320px;
-}
-select:focus-visible { outline: 2px solid var(--cat-1); outline-offset: 2px; }
 .icon-button { display: inline-flex; align-items: center; gap: 6px; }
 .icon-button.busy svg { animation: turn 0.8s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }

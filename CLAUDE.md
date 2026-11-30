@@ -2,9 +2,9 @@
 
 ## Web pages: one theme
 
-A script that shows its output as a web page (`bin/sleep_stats`, `bin/refresh_stats`) uses the
-default theme, `bin/ui/theme.css`: dark, cards on a near-black page, the same type sizes, tiles,
-tables, legends and tooltip everywhere.
+A script that shows a web page (`bin/sleep_stats`, `bin/refresh_stats`, `bin/edit_image`) uses the
+default theme, `bin/ui/theme.css`: dark, cards on a near-black page, the same type sizes, buttons,
+form controls, tiles, tables, legends and tooltip everywhere.
 
 - The page links `theme.css` first (its server serves `bin/ui/theme.css` at `/theme.css`), then
   its own `style.css` with only what that page needs.
@@ -14,10 +14,20 @@ tables, legends and tooltip everywhere.
   colour value outside `theme.css`.
 - Something that several pages could use (a new component, another colour) goes into
   `theme.css`, and is checked on every page that links it.
+- A page is one of two kinds. A report (the stats pages) scrolls as a whole: a `.top` line with
+  the title, a `.meta` line and `.controls`, then `main` with `.card`s. A tool (`edit_image`)
+  fills the window, `<body class="tool">`: the same `.top` line, then `main` with a `.side` panel
+  of cards (settings as `.field`s, `.list`s, `.buttons`) next to a `.work` area that the page
+  lays out. Modes and other either-or choices are a `.seg` of buttons; the one main action is a
+  `button.primary`.
+- A canvas takes its colours from the same variables (read with `getComputedStyle`), also what it
+  draws over an image (`--paper`, `--shade`, `--handle`).
 - No libraries and nothing from the network: the pages work offline. Charts are drawn by the
   page's own `app.js` (SVG for a few marks, canvas for many).
 - The layout follows the existing pages: `bin/NAME` starts `bin/ui/NAME/server.py`, which serves
-  `bin/ui/NAME/static/` on 127.0.0.1 and opens the browser.
+  `bin/ui/NAME/static/` (`index.html`, `style.css`, `app.js`) on 127.0.0.1 and opens the browser.
+  `bin/edit_image` is the exception: it is one Python script, which also works without the page
+  (`--batch`), and serves `bin/ui/edit_image/static/` itself.
 
 ## bin/edit_image: saved settings must stay compatible
 

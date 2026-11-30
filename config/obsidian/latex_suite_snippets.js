@@ -564,6 +564,12 @@ export default [
     { trigger: "C", replacement: "\\cancel{ ${VISUAL} }", options: "mv" },
     { trigger: "|", replacement: "\\abs{ ${VISUAL} }", options: "mv" },
     {
+        trigger: "v",
+        replacement: "\\v{${VISUAL}}",
+        options: "mv",
+        description: "Make a bold vector",
+    },
+    {
         trigger: "K",
         replacement: "\\cancelto{ $0 }{ ${VISUAL} }",
         options: "mv",

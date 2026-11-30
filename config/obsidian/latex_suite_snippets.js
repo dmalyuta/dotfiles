@@ -905,7 +905,7 @@ export default [
 
     // Statistics.
     {
-        trigger: /(?<![A-Za-z\\])pr/,
+        trigger: /(?<![A-Za-z\\])pr /,
         replacement: "\\prob{$0} ",
         options: "rmA",
         description: "Probability",

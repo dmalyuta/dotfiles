@@ -1,0 +1,51 @@
+/* What only the refresh stats page needs, on top of ../../theme.css. */
+:root {
+  /* The kinds of events, each its own colour. */
+  --ev-sleep: var(--cat-1);
+  --ev-hibernate: var(--cat-2);
+  --ev-provision: var(--cat-3);
+  --ev-screen_off: var(--cat-6);
+  /* The series. */
+  --series: var(--cat-4);
+  --series-2: var(--cat-5);
+}
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; color: var(--text-2); font-size: 13px; }
+.controls label { display: inline-flex; align-items: center; gap: 6px; }
+select {
+  font: inherit; font-size: 13px; color: var(--text-1); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; max-width: 320px;
+}
+select:focus-visible { outline: 2px solid var(--cat-1); outline-offset: 2px; }
+.live { display: inline-flex; align-items: center; gap: 6px; min-width: 9em; color: var(--muted); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; }
+
+/* The verdict */
+.verdict-head { display: flex; flex-wrap: wrap; gap: 12px 40px; align-items: flex-start; }
+.status { font-size: 26px; font-weight: 600; display: flex; align-items: center; gap: 12px; }
+.status .dot { width: 14px; height: 14px; }
+.status small { display: block; font-size: 13px; font-weight: 400; color: var(--text-2); }
+.checks { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; color: var(--text-2); }
+.checks li { display: flex; align-items: baseline; gap: 8px; }
+.checks li .dot { transform: translateY(-1px); }
+.checks b { color: var(--text-1); font-weight: 600; }
+.tile .value.good { color: var(--good); }
+.tile .value.warn { color: var(--warn); }
+.tile .value.bad { color: var(--critical); }
+
+/* The charts */
+.chart-tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: flex-end; }
+.chart-tools .legend { margin: 0; }
+.timeline { position: relative; margin-top: 8px; user-select: none; }
+.timeline canvas { display: block; width: 100%; }
+.timeline #over { position: absolute; inset: 0; cursor: crosshair; }
+.hist { height: 240px; }
+.hist canvas { display: block; width: 100%; height: 100%; }
+
+/* The tables */
+#boots tr.pick { cursor: pointer; }
+#boots tr.pick:hover td { background: var(--surface-2); }
+#boots tr.shown td { background: var(--surface-2); color: var(--text-1); }
+#boots tr.shown td:first-child { box-shadow: inset 3px 0 0 var(--cat-1); }
+#boots td:first-child, #boots th:first-child { padding-left: 10px; }
+.table h2 + .sub { margin-bottom: 0; }

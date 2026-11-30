@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Refresh stats</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Refresh stats</h1>
+    <p class="meta" id="meta">Loading…</p>
+  </div>
+  <div class="controls">
+    <label>Boot <select id="boot"></select></label>
+    <div class="seg" id="range" role="group" aria-label="Time span">
+      <button type="button" data-res="sec">Last 60 min</button>
+      <button type="button" data-res="min">Whole boot</button>
+    </div>
+    <label>Update every
+      <select id="every">
+        <option value="1">second</option>
+        <option value="5">5 seconds</option>
+        <option value="10">10 seconds</option>
+        <option value="30">30 seconds</option>
+        <option value="60">minute</option>
+        <option value="300">5 minutes</option>
+        <option value="0">never</option>
+      </select>
+    </label>
+    <span class="live" id="live"></span>
+  </div>
+</header>
+<p class="banner" id="error" hidden></p>
+
+<main>
+  <section class="card" id="verdict">
+    <div class="verdict-head">
+      <div class="status" id="status"></div>
+      <ul class="checks" id="checks"></ul>
+    </div>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section class="card">
+    <div class="row-head">
+      <div>
+        <h2>Over time</h2>
+        <p class="sub" id="span-note"></p>
+      </div>
+      <div class="chart-tools">
+        <div class="legend" id="event-legend"></div>
+        <button type="button" id="unzoom" hidden>Reset zoom</button>
+      </div>
+    </div>
+    <div class="timeline" id="timeline">
+      <canvas id="base"></canvas>
+      <canvas id="over"></canvas>
+    </div>
+    <p class="note">Drag across the charts to zoom in, double-click to zoom back out. The figures above and the histograms below follow the span shown.</p>
+  </section>
+
+  <section class="row two">
+    <article class="card">
+      <h2>Time between frames</h2>
+      <p class="sub">In refresh periods. 1 is a new frame at the next refresh; more is a gap that skipped refreshes.</p>
+      <div class="hist"><canvas id="hist-gaps"></canvas></div>
+    </article>
+    <article class="card">
+      <h2>Timing error</h2>
+      <p class="sub">How far each frame's time is from the refresh grid, in ms. Frames on a steady grid pile up at 0.</p>
+      <div class="hist"><canvas id="hist-errs"></canvas></div>
+    </article>
+  </section>
+
+  <details class="card table" id="gaps-card">
+    <summary>Gaps that skipped refreshes</summary>
+    <p class="note" id="gaps-note"></p>
+    <div class="scroll"><table id="gaps"></table></div>
+  </details>
+
+  <section class="card table">
+    <h2>Boots</h2>
+    <p class="sub">Each boot recorded. Click one to show it.</p>
+    <div class="scroll"><table id="boots"></table></div>
+  </section>
+
+  <footer class="note" id="method">
+    Measured by an invisible one-pixel overlay window that has the compositor draw a frame at every refresh and reports when each
+    one reached the screen (refresh-monitor.service). A gap of two or more refresh periods between frames is skipped refreshes: the
+    screen showed the same picture again. Gaps of over a second are pauses, with the screen off or the machine asleep, and don't count.
+    Recordings are in ~/.cache/refresh_stats.
+  </footer>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

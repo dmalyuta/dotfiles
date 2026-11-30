@@ -1,5 +1,24 @@
 # Notes for Claude
 
+## Web pages: one theme
+
+A script that shows its output as a web page (`bin/sleep_stats`, `bin/refresh_stats`) uses the
+default theme, `bin/ui/theme.css`: dark, cards on a near-black page, the same type sizes, tiles,
+tables, legends and tooltip everywhere.
+
+- The page links `theme.css` first (its server serves `bin/ui/theme.css` at `/theme.css`), then
+  its own `style.css` with only what that page needs.
+- Use the theme's variables for every colour: text, surfaces, grid, the categorical colours
+  (`--cat-1` to `--cat-6`) and the status colours (`--good`, `--warn`, `--critical`). A page gives
+  them names of its own in its `style.css` (as `--ev-sleep: var(--cat-1)`), and never writes a
+  colour value outside `theme.css`.
+- Something that several pages could use (a new component, another colour) goes into
+  `theme.css`, and is checked on every page that links it.
+- No libraries and nothing from the network: the pages work offline. Charts are drawn by the
+  page's own `app.js` (SVG for a few marks, canvas for many).
+- The layout follows the existing pages: `bin/NAME` starts `bin/ui/NAME/server.py`, which serves
+  `bin/ui/NAME/static/` on 127.0.0.1 and opens the browser.
+
 ## bin/edit_image: saved settings must stay compatible
 
 Each commit of an image (GUI or `--batch`) saves the settings, erase boxes and

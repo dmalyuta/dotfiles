@@ -1,0 +1,38 @@
+#!/bin/bash
+#
+# Build refresh-probe.c, the probe of bin/refresh_stats, into ~/.local/lib/refresh_stats/probe.
+# Only when its source changed: the source it was built from is kept next to it. Run by provision,
+# see set_up_refresh_monitor in scripts/lib/provision/services.sh.
+#
+# The Wayland protocols it speaks come as descriptions that wayland-scanner turns into C: two from
+# the wayland-protocols package, and layer-shell (for an overlay window), kept in this folder.
+#
+# Usage: build
+#
+# Exits with status 0 if the probe is there and up to date, having printed "built" if it built it.
+#
+# Author: Danylo Malyuta, 2026.
+
+set -eu
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+out=~/.local/lib/refresh_stats
+[ -x "$out/probe" ] && cmp -s "$here/refresh-probe.c" "$out/refresh-probe.c" && exit 0
+
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
+sources=()
+for xml in "$protocols/stable/presentation-time/presentation-time.xml" \
+	"$protocols/stable/xdg-shell/xdg-shell.xml" "$here/wlr-layer-shell-unstable-v1.xml"; do
+	name=$(basename "$xml" .xml)
+	wayland-scanner client-header "$xml" "$build/$name.h"
+	wayland-scanner private-code "$xml" "$build/$name.c"
+	sources+=("$build/$name.c")
+done
+# shellcheck disable=SC2046 # pkg-config prints several options
+gcc -O2 -I"$build" -o "$build/probe" "$here/refresh-probe.c" "${sources[@]}" \
+	$(pkg-config --cflags --libs wayland-client)
+mkdir -p "$out"
+install -m755 "$build/probe" "$out/probe.new" && mv -f "$out/probe.new" "$out/probe"
+cp "$here/refresh-probe.c" "$out/refresh-probe.c"
+echo built

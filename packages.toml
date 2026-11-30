@@ -26,6 +26,8 @@ dnf = [
     # Development.
     "@c-development", "@development-tools", "git", "curl", "wget", "unzip", "openssh-clients",
     "shfmt", "ShellCheck", "sqlite", "rustup", "nodejs", "npm",
+    # To build the probe of bin/refresh_stats, see scripts/refresh-probe.
+    "wayland-devel", "wayland-protocols-devel",
     # To build RAD Debugger.
     "clang", "lld", "llvm", "libX11-devel", "libXext-devel", "libXfixes-devel",
     "mesa-libGL-devel", "mesa-libEGL-devel", "freetype-devel",

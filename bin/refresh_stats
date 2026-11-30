@@ -1,0 +1,27 @@
+#!/bin/bash
+#
+# How regularly the screen is refreshed, as a web page: starts a small local server and opens the
+# page in the browser. The page says whether a new frame reaches the screen at every refresh, and
+# shows it over time: frames per second, skipped refreshes, the longest gaps, how far frames are
+# off the refresh grid, and the clock that frame times are on, with sleeps, hibernations, screen-off
+# stretches and provision runs marked. For the running boot it shows the last hour and follows
+# along, for any boot the whole of it.
+#
+# The recording is made in the background by the user unit refresh-monitor.service
+# (ui/refresh_stats/collector.py with the probe of scripts/refresh-probe), which provision sets
+# up, into ~/.cache/refresh_stats. This command only shows it, in ui/refresh_stats/server.py.
+#
+# Usage: refresh_stats [--port N] [--dir PATH] [--no-browser] [--dump]
+#
+#   --port N      Port on 127.0.0.1 (default: any free one).
+#   --dir PATH    The recordings (default: ~/.cache/refresh_stats).
+#   --no-browser  Only print the page's address.
+#   --dump        Print the boots recorded and their totals as JSON and exit.
+#
+# Runs until Ctrl+C.
+#
+# Author: Danylo Malyuta, 2026.
+
+set -eu
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+exec python3 "$here/ui/refresh_stats/server.py" "$@"

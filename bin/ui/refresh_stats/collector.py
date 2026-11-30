@@ -1,0 +1,522 @@
+#!/usr/bin/env python3
+"""Records how regularly the screen is refreshed, for bin/refresh_stats to show.
+
+Runs in the background for as long as the desktop session does, as the user unit
+refresh-monitor.service (config/systemd-user). It runs the probe (scripts/refresh-probe), an
+invisible overlay window that has the compositor draw a frame at every refresh and reports when
+each one reached the screen, and times the mouse's motion from its input device. Out of that it
+keeps, for the running boot, in ~/.cache/refresh_stats/boots/BOOT_ID:
+
+  sec.csv       one row per second, for the last hour or so (older rows are dropped)
+  min.csv       one row per minute, for the whole boot
+  gaps.csv      each gap between frames that skipped a refresh (at most GAPS_PER_MINUTE a minute)
+  events.csv    sleeps, hibernations, and stretches with the screen off
+  meta.json     the machine, kernel and graphics driver of the boot
+  summary.json  totals over the boot, for the list of boots
+
+Earlier boots' folders stay as they are. The columns of sec.csv and min.csv are COLUMNS below.
+
+How a frame is judged. The time between two frames, in refresh periods, should be 1. Two or more
+is a gap that skipped refreshes: the screen showed the same picture again. A gap of over
+PAUSE_SECONDS is not that but a pause: the screen was off or the machine slept, and no frames
+were wanted. Each frame time should also sit on the refresh grid (its distance from the frame
+before a whole number of periods), and be on CLOCK_MONOTONIC: it is the driver's vblank
+timestamp, which NVIDIA's driver has given on another clock.
+
+Usage: collector.py [--dir DIR] [--probe PATH]
+"""
+
+import argparse
+import fcntl
+import glob
+import json
+import os
+import re
+import select
+import signal
+import struct
+import subprocess
+import sys
+import time
+from collections import deque
+
+HOME = os.path.expanduser("~")
+DATA = os.path.join(HOME, ".cache", "refresh_stats")
+PROBE = os.path.join(HOME, ".local", "lib", "refresh_stats", "probe")
+
+PAUSE_SECONDS = 1.0     # A longer gap between frames is a pause, not skipped refreshes.
+SCREEN_OFF_SECONDS = 5  # A pause this long, without a sleep, is listed as an event.
+OFF_GRID_MS = 0.5       # A frame further from the refresh grid counts as off it.
+WARM_UP_FRAMES = 40     # The probe's first frames aren't judged.
+KEEP_SECONDS = 3900     # sec.csv keeps this many rows, a bit over the hour that the page shows.
+GAPS_PER_MINUTE = 60    # More gaps than this in a minute are counted, not listed.
+ERR_BINS = 22           # Timing error histogram: under -1 ms, 20 bins of 0.1 ms, 1 ms and over.
+GAP_BINS = 5            # Gap length histogram: 1, 2, 3, 4, and 5 or more refresh periods.
+
+# Which clock the frame times are on, the `clock` column: the worst seen in the row.
+CLOCK_MONOTONIC, CLOCK_RAW, CLOCK_UNKNOWN = 0, 1, 2
+
+COLUMNS = (
+    ["t",            # Unix time at the start of the row's second or minute
+     "span",         # seconds between the frames counted here, pauses left out
+     "frames",       # frames shown
+     "refreshes",    # screen refreshes that passed between them
+     "skipped",      # of those, the refreshes without a new frame
+     "long_gaps",    # gaps between frames that skipped at least one
+     "discarded",    # frames the compositor never showed
+     "pauses",       # gaps over PAUSE_SECONDS, and the seconds in them
+     "pause_s",
+     "worst_ms",     # longest gap between frames, pauses left out
+     "err_sum_ms",   # sum and largest of the frames' distances from the refresh grid
+     "err_max_ms",
+     "off_grid",     # frames over OFF_GRID_MS from the grid
+     "lag_mono_ms",  # the least time a frame's time took to arrive, read on CLOCK_MONOTONIC
+     "lag_raw_ms",   # and on CLOCK_MONOTONIC_RAW
+     "clock",        # 0 frame times on CLOCK_MONOTONIC, 1 on CLOCK_MONOTONIC_RAW, 2 neither
+     "mono_raw_s",   # CLOCK_MONOTONIC minus CLOCK_MONOTONIC_RAW
+     "period_ms",    # the refresh period
+     "m_refreshes",  # refreshes and skipped refreshes while the mouse was moving
+     "m_skipped"]
+    + [f"g{i + 1}" for i in range(GAP_BINS)]
+    + [f"e{i}" for i in range(ERR_BINS)])
+SUMS = ["span", "frames", "refreshes", "skipped", "long_gaps", "discarded", "pauses", "pause_s",
+        "err_sum_ms", "off_grid", "m_refreshes", "m_skipped"]
+MAXES = ["worst_ms", "err_max_ms", "clock"]
+MINS = ["lag_mono_ms", "lag_raw_ms"]
+LAST = ["mono_raw_s", "period_ms"]
+
+
+class Bucket:
+    """The figures of one row: a second, a minute, or the whole boot."""
+
+    def __init__(self, t=0.0):
+        self.v = {c: 0 for c in COLUMNS}
+        self.v["t"] = t
+        self.v["lag_mono_ms"] = self.v["lag_raw_ms"] = None
+        self.gaps = [0] * GAP_BINS
+        self.errs = [0] * ERR_BINS
+
+    def add(self, other):
+        for c in SUMS:
+            self.v[c] += other.v[c]
+        for c in MAXES:
+            self.v[c] = max(self.v[c], other.v[c])
+        for c in MINS:
+            if other.v[c] is not None:
+                self.v[c] = other.v[c] if self.v[c] is None else min(self.v[c], other.v[c])
+        for c in LAST:
+            if other.v[c]:
+                self.v[c] = other.v[c]
+        self.gaps = [a + b for a, b in zip(self.gaps, other.gaps)]
+        self.errs = [a + b for a, b in zip(self.errs, other.errs)]
+
+    def empty(self):
+        return not (self.v["frames"] or self.v["discarded"] or self.v["pauses"])
+
+    def line(self):
+        out = []
+        for c in COLUMNS[:COLUMNS.index("g1")]:
+            x = self.v[c]
+            if x is None:
+                out.append("")
+            elif isinstance(x, float):
+                out.append(f"{x:.3f}".rstrip("0").rstrip("."))
+            else:
+                out.append(str(x))
+        return ",".join(out + [str(n) for n in self.gaps + self.errs]) + "\n"
+
+    def totals(self):
+        return dict(self.v, gaps=self.gaps, errs=self.errs)
+
+    @classmethod
+    def from_totals(cls, d):
+        b = cls(d.get("t", 0.0))
+        for c in COLUMNS[:COLUMNS.index("g1")]:
+            if c in d:
+                b.v[c] = d[c]
+        b.gaps = (list(d.get("gaps", [])) + [0] * GAP_BINS)[:GAP_BINS]
+        b.errs = (list(d.get("errs", [])) + [0] * ERR_BINS)[:ERR_BINS]
+        return b
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def run(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def display_drivers():
+    """The kernel driver of each graphics card with a screen on it, e.g. ["nvidia"]."""
+    drivers = []
+    for status in sorted(glob.glob("/sys/class/drm/card*-*/status")):
+        if read(status) != "connected" or read(os.path.join(os.path.dirname(status), "enabled")) != "enabled":
+            continue
+        # /sys/class/drm/card1-HDMI-A-2 is a connector of /sys/class/drm/card1.
+        card = re.sub(r"-[^/]*$", "", os.path.dirname(status))
+        try:
+            driver = os.path.basename(os.readlink(os.path.join(card, "device", "driver")))
+        except OSError:
+            continue
+        if driver not in drivers:
+            drivers.append(driver)
+    return drivers
+
+
+def boot_meta(boot_id):
+    uname = os.uname()
+    meta = {
+        "boot_id": boot_id,
+        "host": uname.nodename,
+        "kernel": uname.release,
+        # When the machine booted: now, less the time since then, sleeps included.
+        "booted": time.time() - time.clock_gettime(time.CLOCK_BOOTTIME),
+        "display_drivers": display_drivers(),
+        "cmdline": [a for a in read("/proc/cmdline").split() if a.startswith(("nvidia", "amdgpu", "i915", "xe."))],
+    }
+    nvidia = read("/sys/module/nvidia/version")
+    if nvidia:
+        meta["nvidia"] = nvidia
+        meta["nvidia_patches"] = run("modinfo", "-F", "patched_with", "nvidia").strip()
+    return meta
+
+
+def open_mice():
+    """The pointing devices, with their event times set to CLOCK_MONOTONIC."""
+    eviocsclockid = 0x400445A0
+    mice, seen = [], set()
+    for path in glob.glob("/dev/input/by-id/*-event-mouse") + glob.glob("/dev/input/by-path/*-event-mouse"):
+        real = os.path.realpath(path)
+        if real in seen:
+            continue
+        seen.add(real)
+        try:
+            fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK)
+            fcntl.ioctl(fd, eviocsclockid, struct.pack("i", time.CLOCK_MONOTONIC))
+            mice.append(fd)
+        except OSError:
+            pass
+    return mice
+
+
+def sleeps_since(since):
+    """The sleeps and hibernations the kernel logged since Unix time `since`: (start, end, kind)."""
+    out = run("journalctl", "-k", "-b", "-o", "short-unix", "--no-pager", f"--since=@{int(since)}",
+              "-g", "PM: (suspend|hibernation: hibernation) (entry|exit)")
+    events, start, kind = [], None, None
+    for line in out.splitlines():
+        m = re.match(r"\s*(\d+\.\d+) .*PM: (suspend|hibernation: hibernation) (entry|exit)", line)
+        if not m:
+            continue
+        t = float(m[1])
+        if m[3] == "entry":
+            start, kind = t, "hibernate" if m[2].startswith("hibernation") else "sleep"
+        elif start is not None:
+            events.append((start, t, kind))
+            start = None
+    return events
+
+
+class Recorder:
+    def __init__(self, folder):
+        self.folder = folder
+        os.makedirs(folder, exist_ok=True)
+        self.sec_path = os.path.join(folder, "sec.csv")
+        self.min_path = os.path.join(folder, "min.csv")
+        self.header = ",".join(COLUMNS) + "\n"
+        for path in (self.sec_path, self.min_path):
+            # A file of another version's columns is set aside rather than mixed with these.
+            if os.path.exists(path):
+                with open(path) as f:
+                    if f.readline() != self.header:
+                        os.replace(path, path + ".old")
+            if not os.path.exists(path):
+                with open(path, "w") as f:
+                    f.write(self.header)
+        with open(self.sec_path) as f:
+            self.sec_rows = max(0, sum(1 for _ in f) - 1)
+        try:
+            with open(os.path.join(folder, "summary.json")) as f:
+                self.total = Bucket.from_totals(json.load(f).get("totals", {}))
+        except (OSError, ValueError):
+            self.total = Bucket()
+        self.minute = None
+        self.gaps_listed = (None, 0)
+        self.events = 0
+        try:
+            with open(os.path.join(folder, "events.csv")) as f:
+                self.events = sum(1 for _ in f)
+        except OSError:
+            pass
+        self.first = None
+
+    def second(self, bucket):
+        """Record a finished second."""
+        if bucket.empty():
+            return
+        with open(self.sec_path, "a") as f:
+            f.write(bucket.line())
+        self.sec_rows += 1
+        if self.sec_rows > 2 * KEEP_SECONDS:
+            self.trim()
+        self.total.add(bucket)
+        minute = bucket.v["t"] // 60 * 60
+        if self.minute is not None and self.minute.v["t"] != minute:
+            self.flush_minute()
+        if self.minute is None:
+            self.minute = Bucket(minute)
+        self.minute.add(bucket)
+
+    def trim(self):
+        with open(self.sec_path) as f:
+            rows = f.readlines()[1:][-KEEP_SECONDS:]
+        with open(self.sec_path + ".new", "w") as f:
+            f.write(self.header)
+            f.writelines(rows)
+        os.replace(self.sec_path + ".new", self.sec_path)
+        self.sec_rows = len(rows)
+
+    def flush_minute(self):
+        if self.minute is not None and not self.minute.empty():
+            with open(self.min_path, "a") as f:
+                f.write(self.minute.line())
+        self.minute = None
+        self.summary()
+
+    def summary(self):
+        path = os.path.join(self.folder, "summary.json")
+        with open(path + ".new", "w") as f:
+            json.dump({"updated": time.time(), "events": self.events, "totals": self.total.totals()}, f)
+        os.replace(path + ".new", path)
+
+    def gap(self, t, gap_ms, skipped, moving, kind):
+        minute = t // 60
+        if self.gaps_listed[0] != minute:
+            self.gaps_listed = (minute, 0)
+        if self.gaps_listed[1] >= GAPS_PER_MINUTE:
+            return
+        self.gaps_listed = (minute, self.gaps_listed[1] + 1)
+        path = os.path.join(self.folder, "gaps.csv")
+        new = not os.path.exists(path)
+        with open(path, "a") as f:
+            if new:
+                f.write("t,gap_ms,skipped,moving,kind\n")
+            f.write(f"{t:.3f},{gap_ms:.1f},{skipped},{int(moving)},{kind}\n")
+
+    def event(self, start, end, kind):
+        with open(os.path.join(self.folder, "events.csv"), "a") as f:
+            f.write(f"{start:.3f},{end:.3f},{kind}\n")
+        self.events += 1
+
+
+def main():
+    p = argparse.ArgumentParser(description="Record how regularly the screen is refreshed.")
+    p.add_argument("--dir", default=DATA, help="where to keep the recordings")
+    p.add_argument("--probe", default=PROBE, help="the probe program")
+    args = p.parse_args()
+
+    boot_id = read("/proc/sys/kernel/random/boot_id")
+    folder = os.path.join(args.dir, "boots", boot_id)
+    rec = Recorder(folder)
+    meta_path = os.path.join(folder, "meta.json")
+    meta = boot_meta(boot_id)
+    try:
+        with open(meta_path) as f:
+            meta["booted"] = json.load(f).get("booted", meta["booted"])
+    except (OSError, ValueError):
+        pass
+    with open(meta_path, "w") as f:
+        json.dump(meta, f)
+
+    try:
+        probe = subprocess.Popen([args.probe], stdout=subprocess.PIPE, bufsize=0)
+    except OSError as e:
+        sys.exit(f"refresh_stats collector: can't run the probe {args.probe}: {e.strerror}. "
+                 "Build it with scripts/refresh-probe/build in the dotfiles.")
+    probe_fd = probe.stdout.fileno()
+    os.set_blocking(probe_fd, False)
+    mice = open_mice()
+    mouse_event = struct.Struct("llHHi")
+    moves = deque()  # Times the mouse moved, on CLOCK_MONOTONIC.
+
+    stop = []
+    signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
+    signal.signal(signal.SIGINT, lambda *a: stop.append(1))
+
+    def wall_offset():
+        # Unix time less CLOCK_MONOTONIC: constant, but for a sleep (which the clock leaves out)
+        # or the clock being set.
+        return time.time() - time.monotonic()
+
+    def moved(a, b):
+        return any(a <= t <= b for t in moves)
+
+    buf = b""
+    last = None        # The frame before: its time, its time on CLOCK_MONOTONIC, the offset then.
+    pending = deque()  # Gaps waiting for the mouse's motion just after them.
+    bucket = None      # The second being filled, and which one it is on CLOCK_MONOTONIC.
+    bucket_second = None
+    discarded = 0
+    period = 0.0
+    recent = deque(maxlen=200)  # The latest gaps, for the refresh period where none is stated.
+    warm_up = [WARM_UP_FRAMES]
+
+    def close_bucket():
+        nonlocal bucket, bucket_second
+        if bucket is not None:
+            rec.second(bucket)
+        bucket = bucket_second = None
+
+    def into_bucket(second):
+        nonlocal bucket, bucket_second, discarded
+        if bucket_second != second:
+            close_bucket()
+            bucket, bucket_second = Bucket(float(int(second + wall_offset()))), second
+            bucket.v["discarded"], discarded = discarded, 0
+        return bucket
+
+    def settle(g):
+        """Count the gap `g` between two frames, now that the mouse's motion around it is known."""
+        b = into_bucket(int(g["end"]))
+        v = b.v
+        v["frames"] += 1
+        for c, lag in (("lag_mono_ms", g["lag_mono"]), ("lag_raw_ms", g["lag_raw"])):
+            v[c] = lag if v[c] is None else min(v[c], lag)
+        v["clock"] = max(v["clock"], g["clock"])
+        v["mono_raw_s"] = g["mono_raw"]
+        v["period_ms"] = g["period"] * 1000
+        if g["pause"]:
+            v["pauses"] += 1
+            v["pause_s"] += g["gap"]
+            if g["gap"] < SCREEN_OFF_SECONDS and not g["slept"]:
+                rec.gap(g["end"] + g["offset"], g["gap"] * 1000, 0, False, "pause")
+            return
+        n = g["n"]
+        if n < 1:
+            return  # Two frames with one vblank's time: no refresh passed between them.
+        v["span"] += g["gap"]
+        v["refreshes"] += n
+        v["skipped"] += n - 1
+        v["long_gaps"] += n > 1
+        v["worst_ms"] = max(v["worst_ms"], g["gap"] * 1000)
+        err = (g["gap"] - n * g["period"]) * 1000
+        v["err_sum_ms"] += abs(err)
+        v["err_max_ms"] = max(v["err_max_ms"], abs(err))
+        v["off_grid"] += abs(err) > OFF_GRID_MS
+        b.gaps[min(n, GAP_BINS) - 1] += 1
+        b.errs[max(0, min(ERR_BINS - 1, int((err + 1.0) * 10) + 1 if err >= -1.0 else 0))] += 1
+        moving = moved(g["start"] - 0.05, g["start"]) and moved(g["end"], g["end"] + 0.05)
+        if moving:
+            v["m_refreshes"] += n
+            v["m_skipped"] += n - 1
+        if n > 1:
+            rec.gap(g["end"] + g["offset"], g["gap"] * 1000, n - 1, moving, "skip")
+
+    def frame(t, mono, raw, refresh_ns):
+        nonlocal last, period
+        offset = wall_offset()
+        if refresh_ns:
+            period = refresh_ns / 1e9
+        # The clock that the frame's time is on: it reaches the probe within a few refresh
+        # periods of the vblank it is the time of.
+        on_time = lambda lag: -0.002 <= lag <= 4 * (period or 0.02) + 0.005
+        if on_time(mono - t):
+            clock, shift = CLOCK_MONOTONIC, 0.0
+        elif on_time(raw - t):
+            clock, shift = CLOCK_RAW, mono - raw
+        else:
+            clock, shift = CLOCK_UNKNOWN, mono - t
+        # The probe's first frames come unevenly, while the compositor takes its window in.
+        if warm_up[0] > 0:
+            warm_up[0] -= 1
+            last = None
+        if last is not None:
+            gap = t - last[0]
+            if not refresh_ns and 0 < gap < PAUSE_SECONDS:
+                recent.append(gap)
+                period = sorted(recent)[len(recent) // 2]
+            # A sleep between the two frames, whatever is left of it on the frames' clock.
+            slept = offset - last[2] > 2
+            pause = slept or gap > PAUSE_SECONDS
+            pending.append({
+                "start": last[1], "end": t + shift, "gap": gap, "pause": pause, "slept": slept,
+                "n": round(gap / period) if period else 1, "period": period, "offset": offset,
+                "lag_mono": (mono - t) * 1000, "lag_raw": (raw - t) * 1000, "clock": clock,
+                "mono_raw": mono - raw,
+            })
+            if slept:
+                found = sleeps_since(last[1] + last[2] - 30)
+                for start, end, kind in found:
+                    rec.event(start, end, kind)
+                if not found:
+                    rec.event(last[1] + last[2], t + shift + offset, "sleep")
+            elif gap >= SCREEN_OFF_SECONDS:
+                rec.event(last[1] + offset, t + shift + offset, "screen_off")
+        last = (t, t + shift, offset)
+
+    last_summary = time.monotonic()
+    while not stop:
+        try:
+            ready, _, _ = select.select([probe_fd] + mice, [], [], 0.25)
+        except InterruptedError:
+            continue
+        now = time.monotonic()
+        for fd in ready:
+            if fd == probe_fd:
+                try:
+                    data = os.read(probe_fd, 65536)
+                except BlockingIOError:
+                    continue
+                if not data:
+                    stop.append("probe")
+                    break
+                buf += data
+                *lines, buf = buf.split(b"\n")
+                for line in lines:
+                    f = line.split()
+                    if len(f) == 5 and f[0] == b"F":
+                        frame(float(f[1]), float(f[2]), float(f[3]), int(f[4]))
+                    elif len(f) == 2 and f[0] == b"D":
+                        discarded += 1
+            else:
+                try:
+                    data = os.read(fd, mouse_event.size * 256)
+                except OSError:
+                    continue
+                for i in range(0, len(data) - mouse_event.size + 1, mouse_event.size):
+                    sec, usec, kind, code, _ = mouse_event.unpack_from(data, i)
+                    # Relative motion, or a touchpad's finger position.
+                    if (kind == 2 and code in (0, 1)) or (kind == 3 and code in (0, 1, 53, 54)):
+                        t = sec + usec / 1e6
+                        if not moves or t - moves[-1] > 0.002:
+                            moves.append(t)
+        while moves and moves[0] < now - 5:
+            moves.popleft()
+        # A gap is counted once the mouse had its 50 ms after it.
+        while pending and pending[0]["end"] + 0.06 < now:
+            settle(pending.popleft())
+        if bucket_second is not None and now > bucket_second + 1.5:
+            close_bucket()
+        if now - last_summary > 60:
+            last_summary = now
+            rec.summary()
+
+    while pending:
+        settle(pending.popleft())
+    close_bucket()
+    rec.flush_minute()
+    probe.terminate()
+    # Without the probe (the compositor went away), have systemd start this again.
+    sys.exit(1 if "probe" in stop else 0)
+
+
+if __name__ == "__main__":
+    main()

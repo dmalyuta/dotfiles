@@ -137,7 +137,11 @@ fi
 # scripts run at the end. See reboot_for, failed and note in scripts/functions.sh.
 REBOOT_REASONS=$(mktemp) FAILURES=$(mktemp) NOTES=$(mktemp)
 export REBOOT_REASONS FAILURES NOTES
-trap 'kill ${sudo_keepalive:-} 2>/dev/null; rm -f "$REBOOT_REASONS" "$FAILURES" "$NOTES"' EXIT
+# When this run started and ended, for bin/refresh_stats to mark on its charts.
+provision_runs=~/.cache/refresh_stats/provision.csv
+mkdir -p "${provision_runs%/*}" && echo "start,$(date +%s.%N),$$" >>"$provision_runs"
+trap 'kill ${sudo_keepalive:-} 2>/dev/null; rm -f "$REBOOT_REASONS" "$FAILURES" "$NOTES"
+	echo "end,$(date +%s.%N),$$" >>"$provision_runs"' EXIT
 
 fedora=$(rpm -E %fedora)
 
@@ -253,6 +257,9 @@ sudo systemctl enable --now "${services[@]}"
 
 step "Setting up Syncthing"
 set_up_syncthing
+
+step "Setting up the screen refresh recording"
+set_up_refresh_monitor
 
 step 3 "Installing Anaconda"
 install_anaconda

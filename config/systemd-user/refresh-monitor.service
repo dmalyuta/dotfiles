@@ -1,0 +1,18 @@
+# Records how regularly the screen is refreshed, for bin/refresh_stats to show, for as long as
+# the desktop session runs: see the collector for what it records and where. Set up by provision,
+# set_up_refresh_monitor in the dotfiles' scripts/lib/provision/services.sh.
+[Unit]
+Description=Record how regularly the screen is refreshed
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.bin/ui/refresh_stats/collector.py
+# The probe ends when the compositor does or restarts: start over then.
+Restart=always
+RestartSec=10
+# Out of the way of everything else.
+Nice=5
+
+[Install]
+WantedBy=graphical-session.target

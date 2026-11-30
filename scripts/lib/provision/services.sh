@@ -133,6 +133,30 @@ set_up_syncthing() {
 	sudo systemctl enable --now syncthing-gui-proxy.socket
 }
 
+# Record how regularly the screen is refreshed, in the background, for bin/refresh_stats to show:
+# the user unit refresh-monitor.service (config/systemd-user) runs bin/ui/refresh_stats/collector.py
+# with the probe of scripts/refresh-probe, built here. Restarted when either changed.
+set_up_refresh_monitor() {
+	local unit=refresh-monitor.service built
+	if ! built=$("$dotfiles"/scripts/refresh-probe/build 2>&1); then
+		failed "Could not build the screen refresh probe, so bin/refresh_stats has nothing to show."
+		echo "$built"
+		return
+	fi
+	mkdir -p ~/.config/systemd/user
+	if [ "$(readlink ~/.config/systemd/user/$unit)" != "$dotfiles/config/systemd-user/$unit" ]; then
+		ln -sf "$dotfiles/config/systemd-user/$unit" ~/.config/systemd/user/
+		systemctl --user daemon-reload
+	fi
+	systemctl --user enable -q $unit
+	# With the collector it is running, if that is not the repo's any more.
+	if [ -n "$built" ] || ! systemctl --user -q is-active $unit ||
+		[ "$dotfiles"/bin/ui/refresh_stats/collector.py -nt ~/.cache/refresh_stats/started ]; then
+		systemctl --user restart $unit
+		mkdir -p ~/.cache/refresh_stats && touch ~/.cache/refresh_stats/started
+	fi
+}
+
 # Flameshot's Wayland clipboard copy is lost outside Gnome, as the capture window closes too early,
 # and under fractional scaling its capture overlay is resampled and blurry (the saved image is fine).
 # Run it under XWayland instead, from autostart, D-Bus activation and KDE's launches of its desktop

@@ -2,8 +2,9 @@
 """Edit photographed hand-drawn images: clean them up and crop them.
 
 Removes the paper background, uneven lighting and dot grid from a photo of a
-pen drawing, leaving the ink, in its own colours, on a transparent
-background. Stroke edges stay smooth (alpha follows the ink darkness). The
+pen drawing, leaving the ink, in its own colours, on a transparent (or, with
+--background white, a white) background. Stroke edges stay smooth (alpha
+follows the ink darkness). The
 result can then be rotated and cropped, including a perspective crop: any
 four corners in the photo become the corners of the output rectangle.
 
@@ -44,7 +45,8 @@ photo pixels (0,0 is the top-left corner of the top-left pixel).
 Committing (or --batch) moves the original photo into a hidden
 .edit_image_originals/ directory next to it and puts the cleaned image in its
 place, so documents that include it need no change. The cleaned image is
-always PNG (for transparency), so sketch.jpg becomes sketch.png. If an
+always PNG (for transparency), so sketch.jpg becomes sketch.png; on a white
+background it has no alpha channel. If an
 original already exists there, the image is re-cleaned from that original
 and the original is left as is. The settings, erase boxes and crop box used
 are saved next to the original (.edit_image_originals/<name>.json), and the
@@ -68,6 +70,7 @@ How it works:
   6. Colour the ink by unmixing each pixel into paper and ink. Black ink
      stays black. Filled areas get a smoothed version of their shading's
      colour, without its texture or the grid dots.
+  7. With a white background, blend the ink over white.
 
 Requires numpy, scipy and Pillow.
 """
@@ -99,7 +102,8 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp"}
 IMAGE_SUFFIXES = set(IMAGE_TYPES)
 
-# Processing settings, with defaults and the ranges offered in the GUI.
+# Processing settings, with defaults and the ranges offered in the GUI (or,
+# for a setting with `choices`, the values it can take).
 # A setting added later may also need `saved_default`: the value that
 # reproduces the old behaviour, used for saved settings written before the
 # setting existed (see "Saved settings").
@@ -123,6 +127,10 @@ SETTINGS = {
                          "and the lines around it; 0 = off"),
     "saturation": dict(default=1.0, min=0.0, max=3.0, step=0.05, type=float,
                        help="ink colour saturation: 0 = grey, 1 = as photographed"),
+    "background": dict(default="transparent", saved_default="transparent",
+                       choices=("transparent", "white"), type=str,
+                       help="background of the cleaned image: transparent, or white "
+                            "(opaque, with the ink blended over it)"),
 }
 DEFAULTS = {k: s["default"] for k, s in SETTINGS.items()}
 
@@ -409,9 +417,24 @@ def ink_bbox(alpha, pad=0):
 
 
 def ink_settings(settings):
-    """The settings that ink_image and ink_masks take: all but those of
-    flatten."""
+    """The settings that ink_image takes: all but those of flatten."""
     return {k: v for k, v in settings.items() if k != "paper_px"}
+
+
+def mask_settings(settings):
+    """The settings that ink_masks takes: those of ink_image that affect
+    which pixels are ink."""
+    return {k: v for k, v in ink_settings(settings).items()
+            if k not in ("saturation", "background")}
+
+
+def on_background(image, background):
+    """RGBA `image` as it is saved for setting `background`: unchanged when
+    transparent; for white, blended over white (RGB, no alpha)."""
+    if background != "white":
+        return image
+    white = Image.new("RGBA", image.size, (255, 255, 255, 255))
+    return Image.alpha_composite(white, image).convert("RGB")
 
 
 def ink_masks(flat, dark, core, floor, edge_px, min_area, fill_px=0,
@@ -435,9 +458,9 @@ def colored(flat, dark, saturation, fill=None):
 
 
 def ink_image(flat, core, floor, edge_px, min_area, saturation, fill_px=0,
-              erase=(), crop=None, quad=None, lassos=()):
-    """Cleaned RGBA image of flattened photo `flat`: ink colour, alpha from
-    darkness.
+              erase=(), crop=None, quad=None, lassos=(), background="transparent"):
+    """Cleaned image of flattened photo `flat`: ink colour, alpha from
+    darkness; RGBA, or RGB blended over white for `background` "white".
 
     `crop` (x0,y0,x1,y1 in pixels of the original) keeps only that region.
     `quad` (four x,y photo points: the output's top-left, top-right,
@@ -456,7 +479,8 @@ def ink_image(flat, core, floor, edge_px, min_area, saturation, fill_px=0,
         sub = (slice(y0, y1), slice(x0, x1))
         rgba = np.concatenate([colored(flat[sub], dark[sub], saturation, masks(sub)),
                                alpha[sub][..., None]], axis=-1)
-        return warp_quad(rgba, [(x - x0, y - y0) for x, y in quad], quad_size(quad))
+        return on_background(warp_quad(rgba, [(x - x0, y - y0) for x, y in quad],
+                                       quad_size(quad)), background)
     if quad is not None:
         crop = quad_box(quad)
     crop = clamp_crop(crop, alpha.shape)
@@ -467,7 +491,7 @@ def ink_image(flat, core, floor, edge_px, min_area, saturation, fill_px=0,
     out = np.empty(alpha[sub].shape + (4,), np.uint8)
     out[..., :3] = (colored(flat[sub], dark[sub], saturation, masks(sub)) * 255).round()
     out[..., 3] = (alpha[sub] * 255).round()
-    return Image.fromarray(out, "RGBA")
+    return on_background(Image.fromarray(out, "RGBA"), background)
 
 
 # Image files -----------------------------------------------------------------
@@ -559,7 +583,7 @@ def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=()):
     check_can_save(path)
     original = find_original(path)
     recleaning = original is not None
-    # The output must be PNG to keep transparency.
+    # The output is PNG, to keep transparency.
     target = path.with_suffix(".png")
     if not recleaning:
         original = originals_dir(path) / path.name
@@ -590,7 +614,8 @@ def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=()):
 #   {"format": 1, "written_by": "edit_image",
 #    "committed": "2026-10-31T16:20:00+01:00",
 #    "settings": {"paper_px": 400, "core": 0.55, "floor": 0.12, "edge_px": 3,
-#                 "min_area": 120, "fill_px": 0, "saturation": 1.0},
+#                 "min_area": 120, "fill_px": 0, "saturation": 1.0,
+#                 "background": "transparent"},
 #    "erase": [[720, 810, 760, 841]],
 #    "erase_lassos": [[[10, 10], [60, 12], [30, 50]]],
 #    "crop": [90, 50, 1900, 1400],
@@ -599,7 +624,9 @@ def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=()):
 #    "gui": {"min_area_window": [1, 2000], "crop_angle": 0}}
 #
 # Settings added later have a `saved_default` for files without them:
-# paper_px 72 and fill_px 0 reproduce the images made before they existed.
+# paper_px 72, fill_px 0 and background "transparent" reproduce the images
+# made before they existed. Settings are numbers, except those with
+# `choices` (background), which are one of these strings.
 # Boxes are x0,y0,x1,y1 in pixels of the original photo; lassos are polygons
 # of x,y points. A crop quad (added after "crop") lists the photo positions
 # of the output's top-left, top-right, bottom-right and bottom-left corners.
@@ -669,8 +696,13 @@ def check_can_save(path):
 
 
 def clamp_setting(key, value):
-    """`value` as setting `key`'s type, clipped to its range."""
+    """`value` as setting `key`'s type, clipped to its range. Raises
+    ValueError for a value that is not one of the setting's `choices`."""
     spec = SETTINGS[key]
+    if "choices" in spec:
+        if value not in spec["choices"]:
+            raise ValueError(f"{key} must be one of {', '.join(spec['choices'])}")
+        return value
     value = max(spec["type"](value), spec["min"])
     return value if spec.get("open_max") else min(value, spec["max"])
 
@@ -947,8 +979,7 @@ def make_handler(session, server_ref):
                     # Crop quad around the ink, upright in the photo as the
                     # GUI shows it (turned by `angle`).
                     alpha, _ = ink_masks(flat, darkness(flat), erase=erase, lassos=lassos,
-                                         **{k: v for k, v in ink_settings(settings).items()
-                                            if k != "saturation"})
+                                         **mask_settings(settings))
                     if req["angle"] % 360 == 0:
                         box = ink_bbox(alpha, pad=INK_PAD)
                         quad = box and [[box[0], box[1]], [box[2], box[1]],
@@ -1080,7 +1111,7 @@ def main():
                         help="clean and commit directly, without the GUI")
     for key, spec in SETTINGS.items():
         parser.add_argument("--" + key.replace("_", "-"), type=spec["type"],
-                            default=spec["default"],
+                            default=spec["default"], choices=spec.get("choices"),
                             help=spec["help"] + " (default: %(default)s)")
     parser.add_argument("--erase", type=box, action="append", default=[],
                         metavar="X0,Y0,X1,Y1",

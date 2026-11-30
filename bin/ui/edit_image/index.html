@@ -134,17 +134,19 @@
     <section>
       <h2>View</h2>
       <span class="hint">Scroll to zoom both images. Drag the cleaned image (or Shift+drag the original) to pan. Double-click to fit. Ctrl+Z undoes, Ctrl+Shift+Z (or Ctrl+Y) redoes.</span>
-      <div class="row" style="margin-top:8px">
+      <div class="row" style="margin-top:8px">Show transparency on:
         <label><input type="radio" name="bg" value="white" checked> White</label>
         <label><input type="radio" name="bg" value="checker"> Checkerboard</label>
       </div>
     </section>
     <section>
+      <h2>Commit</h2>
+      <div id="choices"></div>
       <div class="row">
         <button id="commit" class="primary">Commit</button>
         <button id="quit">Quit</button>
       </div>
-      <p class="hint">Commit moves the original, with these settings, to .edit_image_originals/ next to it and saves the cleaned image in its place (as PNG), so you can come back and edit it further.</p>
+      <p class="hint">Commit moves the original, with these settings, to .edit_image_originals/ next to it and saves the cleaned image in its place (as PNG, on the background chosen above), so you can come back and edit it further.</p>
       <div id="result"></div>
     </section>
   </aside>
@@ -163,7 +165,7 @@ const canvases = { orig: $("orig"), clean: $("clean") };
 // bottom-right and bottom-left corners. `angle` turns the photo clockwise (in
 // degrees) about its centre on screen; the output is upright as shown.
 
-let spec = {};            // setting name -> {default, min, max, step, help}
+let spec = {};            // setting name -> {default, min, max, step, help} or {default, choices, help}
 let figures = [];         // [{name, cleaned}]
 let current = null;       // current figure name
 // name -> {settings, win, saved, angle, crop: quad or null,
@@ -201,10 +203,36 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
 // ---- Settings panel -------------------------------------------------------
 
+// Settings with `choices` (such as background), shown as radio buttons by
+// the Commit button; the others are numbers, with a slider.
+const isChoice = (key) => Array.isArray(spec[key].choices);
+
+function buildChoices() {
+  const box = $("choices");
+  box.innerHTML = "";
+  for (const [key, s] of Object.entries(spec)) {
+    if (!isChoice(key)) continue;
+    const div = document.createElement("div");
+    div.className = "setting";
+    div.innerHTML = `<div class="setting-head">${key.replace("_", " ")}</div>
+      <div class="row">${s.choices.map((c) =>
+        `<label><input type="radio" name="c-${key}" value="${c}"> ${c[0].toUpperCase() + c.slice(1)}</label>`).join("")}</div>
+      <small>${s.help}</small>`;
+    box.appendChild(div);
+    for (const r of div.querySelectorAll("input")) {
+      r.addEventListener("change", () => {
+        if (r.checked && st().settings[key] !== r.value) { st().settings[key] = r.value; schedulePreview(); }
+      });
+    }
+  }
+}
+
 function buildSettings() {
+  buildChoices();
   const box = $("settings");
   box.innerHTML = "";
   for (const [key, s] of Object.entries(spec)) {
+    if (isChoice(key)) continue;
     const div = document.createElement("div");
     div.className = "setting";
     div.innerHTML = `<div class="setting-head"><label for="s-${key}">${key.replace("_", " ")}</label>
@@ -278,6 +306,10 @@ function wheelSetting(key, e) {
 // `force` also rewrites number boxes that have focus (mid-typing otherwise).
 function showSettings(force) {
   for (const key of Object.keys(spec)) {
+    if (isChoice(key)) {
+      for (const r of document.getElementsByName("c-" + key)) r.checked = r.value === st().settings[key];
+      continue;
+    }
     const v = st().settings[key], [lo, hi] = sliderRange(key);
     const range = $("s-" + key), num = $("n-" + key);
     const stops = key === "min_area" && areaStops();
@@ -1025,7 +1057,8 @@ function request() {
 function stateFrom(saved) {
   const settings = {};
   for (const [k, s] of Object.entries(spec)) {
-    settings[k] = saved && typeof saved.settings[k] === "number" ? saved.settings[k] : s.default;
+    const v = saved && saved.settings[k];
+    settings[k] = (isChoice(k) ? s.choices.includes(v) : typeof v === "number") ? v : s.default;
   }
   const w = saved && saved.gui.min_area_window;
   const win = Array.isArray(w) && w.length === 2 && w.every(Number.isFinite) && w[0] < w[1]

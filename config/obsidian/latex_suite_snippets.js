@@ -51,7 +51,9 @@ export default [
                         inList);
                 // Text after the last quote/list mark decides whether `$$` needs a new line;
                 // in a quote with nothing else (`> dm`) it doesn't, so no empty `>` line is left.
-                lastMarkTo = marks.includes(cursor.name) ? cursor.to : lastMarkTo;
+                lastMarkTo = marks.includes(cursor.name)
+                    ? cursor.to
+                    : lastMarkTo;
             } while (cursor.next() && cursor.node.from < range.to);
             let indent = "";
             let newline = "";
@@ -157,7 +159,11 @@ export default [
     // More operations
     { trigger: "([a-zA-Z])hat", replacement: "\\hat{[[0]]}", options: "rmA" },
     { trigger: "([a-zA-Z])bar", replacement: "\\bar{[[0]]}", options: "rmA" },
-    { trigger: "([a-zA-Z])ovl", replacement: "\\overline{[[0]]}", options: "rmA" },
+    {
+        trigger: "([a-zA-Z])ovl",
+        replacement: "\\overline{[[0]]}",
+        options: "rmA",
+    },
     {
         trigger: "([a-zA-Z])dot",
         replacement: "\\dot{[[0]]}",
@@ -383,10 +389,30 @@ export default [
     //                    end in a space: "removeSnippetWhitespace" trims it in inline math)
     // This avoids an empty \R^{}, which breaks the math preview at the end of inline math.
     { trigger: "RR", replacement: "\\R{}", options: "mA" },
-    { trigger: /\\R\{\}([a-zA-Z0-9])/, replacement: "\\R^{[[0]]$0}", options: "rmA", priority: 1 },
-    { trigger: /\\R\{\}\^/, replacement: "\\R^{$0}", options: "rmA", priority: 1 },
-    { trigger: /\\R\{\}([^a-zA-Z0-9\s^])/, replacement: "\\R [[0]]", options: "rmA", priority: 1 },
-    { trigger: /\\R\{\}\s+(\S)/, replacement: "\\R [[0]]", options: "rmA", priority: 1 },
+    {
+        trigger: /\\R\{\}([a-zA-Z0-9])/,
+        replacement: "\\R^{[[0]]$0}",
+        options: "rmA",
+        priority: 1,
+    },
+    {
+        trigger: /\\R\{\}\^/,
+        replacement: "\\R^{$0}",
+        options: "rmA",
+        priority: 1,
+    },
+    {
+        trigger: /\\R\{\}([^a-zA-Z0-9\s^])/,
+        replacement: "\\R [[0]]",
+        options: "rmA",
+        priority: 1,
+    },
+    {
+        trigger: /\\R\{\}\s+(\S)/,
+        replacement: "\\R [[0]]",
+        options: "rmA",
+        priority: 1,
+    },
     { trigger: "R+ ", replacement: "\\Rp^{$0}", options: "mA" },
     { trigger: "R++", replacement: "\\Rpp^{$0}", options: "mA" },
     { trigger: "ZZ", replacement: "\\Z", options: "mA" },
@@ -493,15 +519,15 @@ export default [
     { trigger: "dxdt", replacement: "\\frac{\\d $0}{\\d t} ", options: "mA" },
 
     {
-        trigger: /([^\\])int/,
+        trigger: /([^:])int/,
         replacement: "[[0]]\\int",
         options: "mA",
         priority: -1,
     },
     {
-        trigger: "\\int",
+        trigger: ":int",
         replacement: "\\int $0 \\, \\d ${1:x} $2",
-        options: "m",
+        options: "mA",
     },
     {
         trigger: "dint",
@@ -564,6 +590,12 @@ export default [
     { trigger: "C", replacement: "\\cancel{ ${VISUAL} }", options: "mv" },
     { trigger: "|", replacement: "\\abs{ ${VISUAL} }", options: "mv" },
     {
+        trigger: "h",
+        replacement: "\\hat{${VISUAL}}",
+        options: "mv",
+        description: "Put a hat over the selection",
+    },
+    {
         trigger: "v",
         replacement: "\\v{${VISUAL}}",
         options: "mv",
@@ -579,6 +611,10 @@ export default [
     // Physics
     { trigger: "kbt", replacement: "k_{B} T", options: "mA" },
     { trigger: "msun", replacement: "M_{\\odot}", options: "mA" },
+
+    // Orbital mechanics
+    { trigger: "Earth", replacement: "\\Earth ", options: "mA" },
+    { trigger: "Sun", replacement: "\\Sun ", options: "mA" },
 
     // Quantum mechanics
     { trigger: "dag", replacement: "^{\\dagger}", options: "mA" },
@@ -1003,6 +1039,13 @@ export default [
         priority: 100,
     },
     {
+        trigger: "ddn/",
+        replacement: "\\dd[${0:2}]{${1:y}}{${2:x}} ",
+        options: "mA",
+        description: "d^nx/dy^n with custom x, y, and n",
+        priority: 100,
+    },
+    {
         trigger: "grad",
         replacement: "\\grad[$0] $1",
         options: "mA",
@@ -1351,6 +1394,9 @@ export default [
         replacement: "\\min_{$0} $1",
         options: "mA",
     },
+
+    // Propulsion.
+    { trigger: /(?<![a-zA-Z\\])isp/, replacement: "\\isp ", options: "mA" },
 ];
 
 // Custom macros from Latex/preamble.tex, so the "disable snippets while typing

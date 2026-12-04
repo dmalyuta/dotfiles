@@ -611,6 +611,7 @@ export default [
     // Physics
     { trigger: "kbt", replacement: "k_{B} T", options: "mA" },
     { trigger: "msun", replacement: "M_{\\odot}", options: "mA" },
+    { trigger: "Trot", replacement: "\\rotke ", options: "mA" },
 
     // Orbital mechanics
     { trigger: "Earth", replacement: "\\Earth ", options: "mA" },
@@ -1139,7 +1140,7 @@ export default [
 
     // Vectors, frames and derivatives (macros in Latex/preamble.tex).
     {
-        trigger: "vb",
+        trigger: "--",
         replacement: "\\v{$0}$1",
         options: "mA",
         description: "Bold vector",
@@ -1161,6 +1162,12 @@ export default [
         replacement: "\\ddt[${0:i}] $1",
         options: "mA",
         description: "Time derivative taken in frame {i}",
+    },
+    {
+        trigger: "velf",
+        replacement: "\\ddtt[${0:i}][] $1",
+        options: "mA",
+        description: "First time derivative taken in frame {i}",
     },
     {
         trigger: "accf",

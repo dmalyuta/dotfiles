@@ -17,11 +17,14 @@ form controls, tiles, tables, legends and tooltip everywhere.
 - A page is one of two kinds. A report (the stats pages) scrolls as a whole: a `.top` line with
   the title, a `.meta` line and `.controls`, then `main` with `.card`s. A tool (`edit_image`)
   fills the window, `<body class="tool">`: the same `.top` line, then `main` with a `.side` panel
-  of cards (settings as `.field`s, `.list`s, `.buttons`) next to a `.work` area that the page
-  lays out. Modes and other either-or choices are a `.seg` of buttons; the one main action is a
-  `button.primary`.
+  next to a `.work` area that the page lays out. The panel's cards are in `.cards`, which
+  scrolls (settings as `.field`s, `.list`s, `.buttons`, colours to pick as `.swatches`); the one
+  main action, a `button.primary`, is in the panel's `.foot` below them, always in view. Modes
+  and other either-or choices are a `.seg` of buttons. The mouse wheel only scrolls and zooms:
+  it does not change sliders or number boxes.
 - A canvas takes its colours from the same variables (read with `getComputedStyle`), also what it
-  draws over an image (`--paper`, `--shade`, `--handle`).
+  draws over an image (`--paper`, `--shade`, `--handle`, and the pens to draw on it with,
+  `--pen-1` to `--pen-8`).
 - No libraries and nothing from the network: the pages work offline. Charts are drawn by the
   page's own `app.js` (SVG for a few marks, canvas for many).
 - The layout follows the existing pages: `bin/NAME` starts `bin/ui/NAME/server.py`, which serves

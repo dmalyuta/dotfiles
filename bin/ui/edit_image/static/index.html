@@ -16,10 +16,11 @@
   </div>
   <div class="controls">
     <label>Image <select id="figure"></select></label>
-    <label>Drag on the original to
-      <span class="seg" id="mode" role="group" aria-label="What dragging on the original does">
-        <button type="button" data-mode="keep" aria-pressed="true" title="Paint over the parts to keep (H)">Highlight</button>
-        <button type="button" data-mode="erase" aria-pressed="false" title="Draw around marks to remove (E)">Erase</button>
+    <label>Drag on the image to
+      <span class="seg" id="mode" role="group" aria-label="What dragging on the images does">
+        <button type="button" data-mode="keep" aria-pressed="true" title="Paint over the parts of the original to keep (H)">Highlight</button>
+        <button type="button" data-mode="erase" aria-pressed="false" title="Draw around marks to remove, on either image (E)">Erase</button>
+        <button type="button" data-mode="pen" aria-pressed="false" title="Draw on either image (P)">Pen</button>
         <button type="button" data-mode="crop" aria-pressed="false" title="Set the crop box and turn the photo (C)">Crop &amp; rotate</button>
       </span>
     </label>
@@ -29,9 +30,10 @@
 
 <main>
   <aside class="side">
+    <div class="cards">
     <section class="card">
       <h2>Highlight</h2>
-      <p class="note">In Highlight mode (press H), paint over the parts of the original to keep. Everything else is left out, and core and min area are set to suit the highlighted ink. Click a stroke to select it; right-click it or press Delete to remove it.</p>
+      <p class="note">In Highlight mode (press H), paint over the parts of the original to keep. Everything else is left out, and floor, core and min area are set so that the highlighted ink shows best. Click a stroke to select it; right-click it or press Delete to remove it.</p>
       <div class="buttons">
         <span class="seg" id="tool" role="group" aria-label="Highlight tool">
           <button type="button" data-tool="brush" aria-pressed="true" title="Paint highlight (B)">Brush</button>
@@ -43,13 +45,13 @@
           <input type="number" id="brush-n" min="4" max="400" step="1" title="Type a size, then Enter. [ and ] also change it"></div>
         <input type="range" id="brush" min="4" max="400" step="1">
       </div>
-      <label class="check"><input type="checkbox" id="auto-opt" checked> Set core and min area from the highlights</label>
+      <label class="check"><input type="checkbox" id="auto-opt" checked> Set floor, core and min area from the highlights</label>
       <p class="note" id="opt-note"></p>
       <ul class="list" id="strokes"></ul>
       <div class="buttons">
         <button type="button" id="keep-delete">Delete selected</button>
         <button type="button" id="keep-clear">Clear all</button>
-        <button type="button" id="optimize" title="Set core and min area from the highlights now">Set settings now</button>
+        <button type="button" id="optimize" title="Set floor, core and min area from the highlights now">Set settings now</button>
       </div>
     </section>
     <section class="card">
@@ -62,9 +64,35 @@
     </section>
     <section class="card">
       <h2>Erase areas</h2>
-      <p class="note">In Erase mode (press E), draw around stray marks on the original to remove them. Hover an area below to find it; right-click it or press × to bring it back.</p>
+      <p class="note">In Erase mode (press E), draw around stray marks to remove them, on the original or on the cleaned image. Hover an area below to find it; right-click it or press × to bring it back.</p>
       <ul class="list" id="shapes"></ul>
       <div class="buttons"><button type="button" id="clear">Clear all</button></div>
+    </section>
+    <section class="card">
+      <h2>Pen</h2>
+      <p class="note">In Pen mode (press P), draw on either image; the strokes are part of the committed image. The eraser takes away from them. With Select, click a stroke or drag a box around some (Ctrl adds), then press Delete; right-click a stroke to remove it.</p>
+      <div class="buttons">
+        <span class="seg" id="pen-tool" role="group" aria-label="Pen tool">
+          <button type="button" data-tool="pen" aria-pressed="true" title="Draw (B)">Pen</button>
+          <button type="button" data-tool="eraser" aria-pressed="false" title="Take pen strokes away (X)">Eraser</button>
+          <button type="button" data-tool="select" aria-pressed="false" title="Select pen strokes, to delete or recolour them (V)">Select</button>
+        </span>
+      </div>
+      <div class="swatches" id="palette" role="group" aria-label="Pen colour"></div>
+      <div class="buttons">
+        <label class="swatch-edit" title="Change the selected colour of the palette. The palette is remembered in this browser.">Change colour <input type="color" id="pen-color"></label>
+        <button type="button" id="palette-reset" title="Back to the default palette">Reset colours</button>
+      </div>
+      <div class="field">
+        <div class="field-head"><label for="pen-size" id="pen-size-label">pen size (px of the image)</label>
+          <input type="number" id="pen-size-n" min="1" max="300" step="1" title="Type a size, then Enter. [ and ] also change it"></div>
+        <input type="range" id="pen-size" min="1" max="300" step="1">
+      </div>
+      <p class="readout" id="pen-info"></p>
+      <div class="buttons">
+        <button type="button" id="pen-delete">Delete selected</button>
+        <button type="button" id="pen-clear">Clear all</button>
+      </div>
     </section>
     <section class="card">
       <h2>Crop &amp; rotate</h2>
@@ -86,7 +114,7 @@
     </section>
     <section class="card">
       <h2>View</h2>
-      <p class="note">Scroll to zoom both images. Drag the cleaned image (or Shift+drag the original) to pan. Double-click to fit. Ctrl+Z undoes, Ctrl+Shift+Z (or Ctrl+Y) redoes.</p>
+      <p class="note">Scroll to zoom both images. Shift+drag or middle-drag to pan (in Highlight and Crop mode, a plain drag on the cleaned image too). Double-click to fit. Ctrl+Z undoes, Ctrl+Shift+Z (or Ctrl+Y) redoes.</p>
       <div class="field">
         <div class="field-head">show transparency on</div>
         <div class="choices">
@@ -96,14 +124,14 @@
       </div>
     </section>
     <section class="card">
-      <h2>Commit</h2>
+      <h2>Output</h2>
       <div id="choices"></div>
-      <div class="buttons">
-        <button type="button" id="commit" class="primary">Commit</button>
-      </div>
-      <p class="note">Commit moves the original, with these settings, to .edit_image_originals/ next to it and saves the cleaned image in its place (as PNG, on the background chosen above), so you can come back and edit it further.</p>
-      <p class="readout" id="result"></p>
+      <p class="note" id="result"></p>
     </section>
+    </div>
+    <div class="foot">
+      <button type="button" id="commit" class="primary" title="Move the original, with these settings, to .edit_image_originals/ next to it and save the cleaned image in its place (as PNG), so you can come back and edit it further">Commit</button>
+    </div>
   </aside>
   <div class="work">
     <section class="card pane"><h2>Original</h2><div class="stage"><canvas id="orig"></canvas></div></section>

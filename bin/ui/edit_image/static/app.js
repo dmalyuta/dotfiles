@@ -13,26 +13,31 @@ let current = null;       // current figure name
 // name -> {settings, win, saved, angle, crop: quad or null,
 //          erase: [{box: [x0, y0, x1, y1]} or {lasso: [[x, y], ...]}],
 //          keep: [{width, points: [[x, y], ...], erase}] (highlight strokes, see Highlights),
+//          pen: [{width, color, points: [[x, y], ...], erase}] (pen strokes, see Pen),
 //          history: {undo, redo, last} (see Undo and redo)}
 const perFigure = {};
 let selectToken = 0;      // latest figure selection, to drop stale ones
 let origImg = null, cleanImg = null;
-let cleanQuad = null;     // effective crop quad cleanImg was made with
+// What cleanImg shows: the effective crop quad it was made with, the size of
+// the whole cleaned image and the part [x0, y0, x1, y1] of it that cleanImg is
+// (the server sends only what is in view, no finer than the screen).
+let cleanQuad = null, cleanSize = null, cleanRegion = null;
 let view = null;          // {s, tx, ty}: screen = s * R(angle) (p - centre) + t (CSS pixels)
 let drag = null;          // active pointer gesture
 let hover = -1;           // erase area highlighted from the list
-let modeNow = "keep";     // what dragging on the original does: "keep", "erase" or "crop"
+let modeNow = "keep";     // what dragging on the images does: "keep", "erase", "pen" or "crop"
 let tool = "brush";       // in Highlight mode: "brush" or "eraser"
 let brushSize = 40;       // brush width on screen (CSS pixels)
 let picked = -1;          // highlight stroke selected (index into st().keep)
 let hoverKeep = -1;       // highlight stroke pointed at in the list
-let pointer = null;       // where the mouse is over the original (CSS pixels)
+let pointer = null;       // where the mouse is over an image (CSS pixels)
+let pointerPane = null;   // ... and which one: "orig" or "clean"
 let stopped = false;      // after Quit
-let pending = null, timer = null;
 
 function st() { return perFigure[current]; }
 
-function setStatus(text) { $("status").textContent = text; }
+// The status line: one line, with the whole of a longer text as its tooltip.
+function setStatus(text, more = "") { $("status").textContent = text; $("status").title = more; }
 
 // A colour of the theme (see theme.css and style.css), for drawing on a canvas.
 const themeColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -94,7 +99,7 @@ function buildSettings() {
       ${key === "min_area" ? `<canvas id="hist" title="Drag to set the slider's range; drag the range to move it, or its edges to resize it. Double-click for the full range."></canvas>
         <div class="hist-axis"><span>1</span><span id="hist-max"></span></div>
         <p class="note" id="hist-info"></p>` : ""}
-      <p class="note">${s.help}${key === "min_area" ? "; the slider and wheel step through the blob sizes present" : ""}</p>`;
+      <p class="note">${s.help}${key === "min_area" ? "; the slider steps through the blob sizes present" : ""}</p>`;
     box.appendChild(div);
     const range = $("s-" + key), num = $("n-" + key);
     range.addEventListener("input", () => {
@@ -107,9 +112,6 @@ function buildSettings() {
       if (e.key === "Enter") typed();
       else if (e.key === "Escape") { showSettings(true); num.blur(); }
     });
-    for (const el of [range, num]) {
-      el.addEventListener("wheel", (e) => wheelSetting(key, e), { passive: false });
-    }
   }
   setupHistogram();
 }
@@ -119,7 +121,7 @@ function sliderRange(key) {
   return key === "min_area" ? areaWindow() : [spec[key].min, spec[key].max];
 }
 
-// Set a setting from the slider, the number box or the wheel.
+// Set a setting from the slider or the number box.
 function setSetting(key, v) {
   if (!st()) return;
   const s = spec[key];
@@ -140,23 +142,12 @@ function setSetting(key, v) {
   }
 }
 
-// Mouse wheel: up increases. A notch moves 1% of the slider's range (at
-// least one step); with Shift, exactly one step. Min area steps to the next
-// blob size present instead.
-function wheelSetting(key, e) {
-  e.preventDefault();
-  if (!st()) return;
-  const dir = -Math.sign(e.deltaY || e.deltaX);
-  if (!dir) return;
-  const stops = key === "min_area" && areaStops();
-  if (stops) {
-    setSetting(key, stops[clamp(stopIndex(stops, st().settings[key]) + dir, 0, stops.length - 1)]);
-    return;
-  }
-  const s = spec[key], [lo, hi] = sliderRange(key);
-  const d = e.shiftKey ? s.step : Math.max(s.step, roundStep((hi - lo) / 100, s.step));
-  setSetting(key, clamp(st().settings[key] + dir * d, lo, hi));
-}
+// The mouse wheel only scrolls the panel: it changes no setting on its way.
+// (A number box that has focus would otherwise step with it.)
+document.addEventListener("wheel", (e) => {
+  const el = document.activeElement;
+  if (el && el.type === "number" && el === e.target) el.blur();
+}, { passive: true, capture: true });
 
 // `force` also rewrites number boxes that have focus (mid-typing otherwise).
 function showSettings(force) {
@@ -364,7 +355,6 @@ function setupHistogram() {
   c.addEventListener("pointerup", end);
   c.addEventListener("pointercancel", end);
   c.addEventListener("dblclick", () => { if (st()) setWindow(1, histMax()); });
-  c.addEventListener("wheel", (e) => wheelSetting("min_area", e), { passive: false });
 }
 
 // ---- Geometry -------------------------------------------------------------
@@ -450,6 +440,79 @@ function toScreenDir([x, y]) {
   return [c * (x - cx) - s * (y - cy), s * (x - cx) + c * (y - cy)];
 }
 
+// ---- The cleaned image on screen ------------------------------------------
+// The cleaned image is upright, centred on its crop quad in the view and at
+// the view's scale, so it lines up with the original. With a perspective crop
+// or a turned photo, a photo point is elsewhere in it: the same perspective
+// map as the server's takes photo points to its pixels, and back.
+
+// Whether crop quad `q` is a whole-pixel box that is upright in the photo:
+// the server takes it as a plain crop.
+const isBoxQuad = (q) => q.every((p) => Number.isInteger(p[0]) && Number.isInteger(p[1])) &&
+  q[0][1] === q[1][1] && q[3][1] === q[2][1] && q[0][0] === q[3][0] && q[1][0] === q[2][0] &&
+  q[1][0] > q[0][0] && q[3][1] > q[0][1];
+
+// Coefficients [a..h] of the perspective map that takes the four points `src`
+// to `dst`: X = (a x + b y + c) / (g x + h y + 1), Y = (d x + e y + f) / (same).
+function perspective(src, dst) {
+  const A = [];
+  src.forEach(([x, y], i) => {
+    const [X, Y] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -X * x, -X * y, X], [0, 0, 0, x, y, 1, -Y * x, -Y * y, Y]);
+  });
+  for (let i = 0; i < 8; i++) {  // Gauss-Jordan elimination, with pivoting
+    let p = i;
+    for (let r = i + 1; r < 8; r++) if (Math.abs(A[r][i]) > Math.abs(A[p][i])) p = r;
+    [A[i], A[p]] = [A[p], A[i]];
+    const d = A[i][i] || 1e-12;
+    for (let r = 0; r < 8; r++) {
+      if (r === i) continue;
+      const f = A[r][i] / d;
+      for (let k = i; k < 9; k++) A[r][k] -= f * A[i][k];
+    }
+  }
+  return A.map((row, i) => row[8] / (row[i] || 1e-12));
+}
+
+function mapPoint([a, b, c, d, e, f, g, h], [x, y]) {
+  const w = g * x + h * y + 1;
+  return [(a * x + b * y + c) / w, (d * x + e * y + f) / w];
+}
+
+// Where the cleaned image for crop quad `quad` (null: the whole photo) is:
+// its `size` in pixels (as given, or as the server will make it), its screen
+// rectangle `rect` [x, y, w, h], and the maps between photo points and its
+// pixels (`to` it and `from` it).
+function outGeom(quad, size) {
+  const W = origImg.width, H = origImg.height;
+  let q = quad || boxQuad([0, 0, W, H]);
+  const box = isBoxQuad(q);
+  if (box) q = boxQuad([clamp(q[0][0], 0, W), clamp(q[0][1], 0, H), clamp(q[2][0], 0, W), clamp(q[2][1], 0, H)]);
+  if (!size) size = box ? [Math.max(q[1][0] - q[0][0], 1), Math.max(q[3][1] - q[0][1], 1)] : quadSize(q);
+  const out = boxQuad([0, 0, size[0], size[1]]), at = q.map(toScreen);
+  const mx = at.reduce((t, p) => t + p[0], 0) / 4, my = at.reduce((t, p) => t + p[1], 0) / 4;
+  return { size, rect: [mx - size[0] * view.s / 2, my - size[1] * view.s / 2, size[0] * view.s, size[1] * view.s],
+           to: perspective(q, out), from: perspective(out, q) };
+}
+
+// ... for the cleaned image that is shown (or, before there is one, to come).
+function cleanGeom() {
+  return cleanImg ? outGeom(cleanQuad, cleanSize) : outGeom(effectiveQuad());
+}
+
+// Photo point to screen in pane `name` ("orig" or "clean"), and back.
+function paneTo(name) {
+  if (name === "orig") return toScreen;
+  const g = cleanGeom();
+  return (p) => { const [x, y] = mapPoint(g.to, p); return [g.rect[0] + x * view.s, g.rect[1] + y * view.s]; };
+}
+
+function paneFrom(name) {
+  if (name === "orig") return fromScreen;
+  const g = cleanGeom();
+  return (sx, sy) => mapPoint(g.from, [(sx - g.rect[0]) / view.s, (sy - g.rect[1]) / view.s]);
+}
+
 // ---- Erase areas and crop panel -------------------------------------------
 
 function showShapes() {
@@ -516,6 +579,8 @@ function setMode(m) {
   modeNow = m;
   for (const b of $("mode").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.mode === m);
   canvases.orig.style.cursor = "";
+  // The cleaned image is drawn on in these modes; otherwise a drag pans it.
+  canvases.clean.classList.toggle("draws", m === "erase" || m === "pen");
   draw();
 }
 
@@ -601,27 +666,18 @@ function polyPath(ctx, screenPts, close = true) {
   if (close) ctx.closePath();
 }
 
-// Screen rectangle [x, y, w, h] of the cleaned image: upright, centred on its
-// crop quad and at the view's scale, so it lines up with the original.
-function cleanRect(q, size) {
-  const corners = (q || boxQuad([0, 0, origImg.width, origImg.height])).map(toScreen);
-  const mx = corners.reduce((s, p) => s + p[0], 0) / 4, my = corners.reduce((s, p) => s + p[1], 0) / 4;
-  const [w, h] = size || (q ? quadSize(q) : [origImg.width, origImg.height]);
-  return [mx - w * view.s / 2, my - h * view.s / 2, w * view.s, h * view.s];
-}
-
 function drawPane(c, isOrig) {
   const { w, h, dpr } = sizeCanvas(c);
   const ctx = c.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   if (!view || !origImg || !st()) return;
-  const col = themeColor;
-  const quad = effectiveQuad();
-  ctx.imageSmoothingEnabled = view.s < 2;
+  const col = themeColor, name = isOrig ? "orig" : "clean";
+  const quad = effectiveQuad(), to = paneTo(name);
   ctx.imageSmoothingQuality = "high";
   if (isOrig) {
     const [cx, cy] = centre();
+    ctx.imageSmoothingEnabled = view.s < 2;
     ctx.save();
     ctx.translate(view.tx, view.ty);
     ctx.rotate(rad(st().angle));
@@ -636,16 +692,24 @@ function drawPane(c, isOrig) {
       ctx.fill("evenodd");
     }
   } else {
-    const r = cleanImg ? cleanRect(cleanQuad, [cleanImg.width, cleanImg.height]) : cleanRect(quad);
+    const r = cleanGeom().rect;
     const bg = document.querySelector('input[name="bg"]:checked').value;
     ctx.fillStyle = bg === "white" ? col("--paper") : checkerPattern(ctx);
     ctx.fillRect(...r);
-    if (cleanImg) ctx.drawImage(cleanImg, ...r);
+    if (cleanImg) {
+      const [x0, y0, x1, y1] = cleanRegion, s = view.s;
+      ctx.imageSmoothingEnabled = s * (x1 - x0) / cleanImg.width < 2;
+      ctx.drawImage(cleanImg, r[0] + x0 * s, r[1] + y0 * s, (x1 - x0) * s, (y1 - y0) * s);
+    }
+    // What is drawn over the cleaned image stays inside it.
+    ctx.save();
+    ctx.beginPath(); ctx.rect(...r); ctx.clip();
   }
+  drawPen(ctx, c, w, h, dpr, to, name);
   // Erase areas (the hovered one filled), and a lasso being drawn.
   ctx.strokeStyle = col("--erase");
   st().erase.forEach((item, i) => {
-    polyPath(ctx, shapePoints(item).map(toScreen));
+    polyPath(ctx, shapePoints(item).map(to));
     if (i === hover) {
       ctx.globalAlpha = 0.3; ctx.fillStyle = col("--erase"); ctx.fill(); ctx.globalAlpha = 1;
       ctx.lineWidth = 2.5; ctx.setLineDash([]);
@@ -657,9 +721,10 @@ function drawPane(c, isOrig) {
   ctx.setLineDash([]);
   if (drag && drag.kind === "lasso") {
     ctx.lineWidth = 1.5;
-    polyPath(ctx, drag.pts.map(toScreen), false);
+    polyPath(ctx, drag.pts.map(to), false);
     ctx.stroke();
   }
+  if (!isOrig) ctx.restore();
   if (isOrig && quad) {
     const sq = quad.map(toScreen);
     ctx.strokeStyle = col("--crop");
@@ -684,11 +749,19 @@ function drawPane(c, isOrig) {
       }
     }
   }
-  // The brush, as large as it paints.
-  if (isOrig && mode() === "keep" && pointer && !(drag && drag.kind === "pan")) {
+  // The box that selects pen strokes, while it is dragged.
+  if (drag && drag.kind === "pick" && drag.pane === name) {
+    ctx.strokeStyle = col("--select"); ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    ctx.strokeRect(drag.m[0], drag.m[1], drag.at[0] - drag.m[0], drag.at[1] - drag.m[1]);
+    ctx.setLineDash([]);
+  }
+  // The brush or pen, as large as it paints.
+  const size = mode() === "keep" && isOrig ? brushSize
+    : mode() === "pen" && penTool !== "select" ? Math.max(toolSize() * view.s, 3) : 0;
+  if (size && pointer && pointerPane === name && !(drag && drag.kind === "pan")) {
     for (const [colour, width] of [["--page", 3], ["--handle", 1.25]]) {
       ctx.strokeStyle = col(colour); ctx.lineWidth = width;
-      ctx.beginPath(); ctx.arc(pointer[0], pointer[1], brushSize / 2, 0, 2 * Math.PI); ctx.stroke();
+      ctx.beginPath(); ctx.arc(pointer[0], pointer[1], size / 2, 0, 2 * Math.PI); ctx.stroke();
     }
   }
 }
@@ -698,6 +771,9 @@ const edgeMids = (sq) => sq.map((p, i) => [(p[0] + sq[(i + 1) % 4][0]) / 2, (p[1
 function draw() {
   drawPane(canvases.orig, true);
   drawPane(canvases.clean, false);
+  // Once the view has settled: more of the cleaned image, if it now shows.
+  clearTimeout(viewTimer);
+  viewTimer = setTimeout(() => { if (viewStale()) schedulePreview(false); }, 80);
 }
 
 // ---- Interaction ----------------------------------------------------------
@@ -748,17 +824,27 @@ for (const [name, c] of Object.entries(canvases)) {
   c.addEventListener("pointerdown", (e) => {
     if (!view || !origImg || e.button === 2) return;
     c.setPointerCapture(e.pointerId);
-    const m = screenPos(c, e);
-    if (name === "clean" || e.shiftKey || e.button === 1) {
+    const m = screenPos(c, e), from = paneFrom(name);
+    // Erasing and the pen work on both images; the rest on the original, and
+    // a drag on the cleaned image pans then.
+    const draws = mode() === "erase" || mode() === "pen" || name === "orig";
+    if (!draws || e.shiftKey || e.button === 1) {
+      if (e.button === 1) e.preventDefault();
       drag = { kind: "pan", x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
       c.classList.add("panning");
+    } else if (mode() === "pen" && penTool === "select") {
+      drag = { kind: "pick", pane: name, m, at: m, add: e.ctrlKey || e.metaKey };
+    } else if (mode() === "pen") {
+      drag = { kind: "pen", pane: name, erase: penTool === "eraser", width: toolSize(),
+               color: palette[penColor], pts: [from(...m)], last: m };
+      draw();
     } else if (mode() === "keep") {
       // The brush keeps its size on screen: zoom in for a finer one.
       drag = { kind: "keep", erase: tool === "eraser", width: brushSize / view.s,
                pts: [fromScreen(...m)], last: m, start: m, moved: false };
       draw();
     } else if (mode() === "erase") {
-      drag = { kind: "lasso", pts: [fromScreen(...m)], last: m };
+      drag = { kind: "lasso", pane: name, pts: [from(...m)], last: m };
     } else {
       // Crop gestures work on the quad's screen corners as they were at the start.
       const q = effectiveQuad();
@@ -774,9 +860,9 @@ for (const [name, c] of Object.entries(canvases)) {
 
   c.addEventListener("pointermove", (e) => {
     const m = screenPos(c, e);
-    if (name === "orig") pointer = m;
+    pointer = m; pointerPane = name;
     if (!drag) {
-      if (name === "orig" && mode() === "keep" && st()) drawPane(c, true);
+      if (st() && (mode() === "pen" || (name === "orig" && mode() === "keep"))) drawPane(c, name === "orig");
       if (name === "orig" && origImg && view && mode() === "crop" && !e.shiftKey) {
         c.style.cursor = cursors[cropTarget(m).kind];
       } else c.style.cursor = "";
@@ -789,9 +875,16 @@ for (const [name, c] of Object.entries(canvases)) {
       view.ty = d.ty + e.clientY - d.y;
     } else if (d.kind === "lasso") {
       if (Math.hypot(m[0] - d.last[0], m[1] - d.last[1]) >= 3) {
-        d.pts.push(fromScreen(...m));
+        d.pts.push(paneFrom(d.pane)(...m));
         d.last = m;
       }
+    } else if (d.kind === "pen") {
+      if (Math.hypot(m[0] - d.last[0], m[1] - d.last[1]) >= 1.5) {
+        d.pts.push(paneFrom(d.pane)(...m));
+        d.last = m;
+      }
+    } else if (d.kind === "pick") {
+      d.at = m;
     } else if (d.kind === "keep") {
       if (Math.hypot(m[0] - d.start[0], m[1] - d.start[1]) > 3) d.moved = true;
       if (Math.hypot(m[0] - d.last[0], m[1] - d.last[1]) >= 2) {
@@ -829,6 +922,8 @@ for (const [name, c] of Object.entries(canvases)) {
       st().crop = toPhoto(d.sq);
       showCrop();
     }
+    // The cleaned image follows the crop box while it is dragged.
+    if ("prev" in d && st().crop !== d.prev) schedulePreview(false);
     draw();
   });
 
@@ -839,6 +934,10 @@ for (const [name, c] of Object.entries(canvases)) {
     drag = null;
     if (d.kind === "keep") {
       endKeep(d);
+    } else if (d.kind === "pen") {
+      endPen(d);
+    } else if (d.kind === "pick") {
+      endPick(d);
     } else if (d.kind === "lasso") {
       const pts = d.pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
       // Keep it if it encloses some area (shoelace formula, photo pixels).
@@ -856,8 +955,13 @@ for (const [name, c] of Object.entries(canvases)) {
   c.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     if (!view || !origImg) return;
-    const p = fromScreen(...screenPos(c, e)), items = st().erase;
-    if (mode() === "keep") {  // a right-click removes the highlight stroke under it
+    const p = paneFrom(name)(...screenPos(c, e)), items = st().erase;
+    if (mode() === "pen") {  // a right-click removes the pen stroke under it
+      const hit = penAt(p);
+      if (hit >= 0) deletePen([hit]);
+      return;
+    }
+    if (mode() === "keep" && name === "orig") {  // ... or the highlight stroke
       const hit = strokeAt(p);
       if (hit >= 0) deleteStroke(hit);
       return;
@@ -868,22 +972,28 @@ for (const [name, c] of Object.entries(canvases)) {
   });
 }
 
-canvases.orig.addEventListener("pointerleave", () => { pointer = null; draw(); });
+for (const c of Object.values(canvases)) c.addEventListener("pointerleave", () => { pointer = null; draw(); });
 
 new ResizeObserver(() => { draw(); drawHist(); }).observe(document.querySelector("main"));
 document.querySelectorAll('input[name="bg"]').forEach((r) => r.addEventListener("change", draw));
 for (const b of $("mode").querySelectorAll("button")) b.onclick = () => setMode(b.dataset.mode);
 for (const b of $("tool").querySelectorAll("button")) b.onclick = () => setTool(b.dataset.tool);
 document.addEventListener("keydown", (e) => {
-  if ((e.target.matches && e.target.matches("input[type=range], input[type=number], select")) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((e.target.matches && e.target.matches("input[type=range], input[type=number], input[type=color], select")) || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
+  const pen = mode() === "pen", up = k === "]";
   if (k === "h") setMode("keep");
   else if (k === "e") setMode("erase");
+  else if (k === "p") setMode("pen");
   else if (k === "c") setMode("crop");
-  else if (k === "b") setTool("brush");
-  else if (k === "x") setTool("eraser");
-  else if (k === "[" || k === "]") setBrush(brushSize * (k === "]" ? 1.15 : 1 / 1.15));
-  else if ((k === "delete" || k === "backspace") && st() && picked >= 0) deleteStroke(picked);
+  // Brush and eraser are of the pen in Pen mode, else of the highlights.
+  else if (k === "b") { if (pen) setPenTool("pen"); else setTool("brush"); }
+  else if (k === "x") { if (pen) setPenTool("eraser"); else setTool("eraser"); }
+  else if (k === "v") setPenTool("select");
+  else if ((k === "[" || k === "]") && pen) setToolSize(up ? Math.max(toolSize() * 1.15, toolSize() + 1) : Math.min(toolSize() / 1.15, toolSize() - 1));
+  else if (k === "[" || k === "]") setBrush(brushSize * (up ? 1.15 : 1 / 1.15));
+  else if ((k === "delete" || k === "backspace") && st() && pen && pickedPen.size) deletePen([...pickedPen]);
+  else if ((k === "delete" || k === "backspace") && st() && !pen && picked >= 0) deleteStroke(picked);
   else return;
   e.preventDefault();
 });
@@ -1027,12 +1137,6 @@ function setBrush(v) {
 }
 $("brush").addEventListener("input", (e) => setBrush(Number(e.target.value)));
 $("brush-n").addEventListener("change", (e) => setBrush(e.target.value === "" ? NaN : Number(e.target.value)));
-for (const el of [$("brush"), $("brush-n")]) {
-  el.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    setBrush(brushSize - Math.sign(e.deltaY || e.deltaX) * (e.shiftKey ? 1 : 5));
-  }, { passive: false });
-}
 $("keep-delete").onclick = () => { if (st() && picked >= 0) deleteStroke(picked); };
 $("keep-clear").onclick = () => { if (!st()) return; st().keep = []; picked = hoverKeep = -1; keepChanged(); };
 $("optimize").onclick = () => { if (st()) scheduleOptimize(true); };
@@ -1080,6 +1184,195 @@ async function optimize() {
   }
 }
 
+// ---- Pen ------------------------------------------------------------------
+// Strokes drawn over the cleaned image, in the order they were made:
+// {width, color, points, erase}, the width and centre line in photo pixels
+// (so they stay on what they were drawn on when the crop changes) and the
+// colour as "#rrggbb". One with `erase` is of the eraser and takes away from
+// the strokes before it. They are drawn here, on both images; the server
+// draws them into the image only when it is committed.
+
+const PEN_KEY = "edit_image.pen";  // what the browser remembers: palette, colour, sizes
+const defaultPalette = () => [1, 2, 3, 4, 5, 6, 7, 8].map((i) => themeColor("--pen-" + i));
+let palette = defaultPalette();
+let penColor = 0;               // index into palette
+let penTool = "pen";            // "pen", "eraser" or "select"
+const penSizes = { pen: 8, eraser: 40 };  // widths in photo pixels
+const pickedPen = new Set();    // pen strokes selected (indexes into st().pen)
+
+(function loadPen() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PEN_KEY)) || {};
+    const isColour = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
+    if (Array.isArray(saved.palette) && saved.palette.length === palette.length && saved.palette.every(isColour)) palette = saved.palette;
+    if (Number.isInteger(saved.color) && saved.color >= 0 && saved.color < palette.length) penColor = saved.color;
+    for (const k of Object.keys(penSizes)) if (Number.isFinite(saved.sizes && saved.sizes[k])) penSizes[k] = clamp(Math.round(saved.sizes[k]), 1, 300);
+  } catch (e) {}  // nothing remembered, or no storage: the defaults
+})();
+
+function savePen() {
+  try { localStorage.setItem(PEN_KEY, JSON.stringify({ palette, color: penColor, sizes: penSizes })); } catch (e) {}
+}
+
+const toolSize = () => penSizes[penTool === "eraser" ? "eraser" : "pen"];
+
+function setToolSize(v) {
+  const which = penTool === "eraser" ? "eraser" : "pen";
+  if (Number.isFinite(v)) penSizes[which] = Math.round(clamp(v, 1, 300));
+  $("pen-size-label").textContent = `${which} size (px of the image)`;
+  $("pen-size").value = penSizes[which];
+  if (document.activeElement !== $("pen-size-n")) $("pen-size-n").value = penSizes[which];
+  savePen();
+  draw();
+}
+
+function setPenTool(t) {
+  penTool = t;
+  for (const b of $("pen-tool").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.tool === t);
+  setToolSize();
+  setMode("pen");
+}
+
+function showPalette() {
+  const box = $("palette");
+  box.innerHTML = "";
+  palette.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "swatch"; b.title = c;
+    b.style.setProperty("--c", c);
+    b.setAttribute("aria-pressed", i === penColor);
+    b.setAttribute("aria-label", "Colour " + (i + 1));
+    b.onclick = () => {
+      penColor = i;
+      savePen(); showPalette();
+      // Selected strokes take the colour.
+      if (st() && pickedPen.size) {
+        for (const k of pickedPen) if (st().pen[k] && !st().pen[k].erase) st().pen[k].color = c;
+        penChanged();
+      }
+    };
+    box.appendChild(b);
+  });
+  $("pen-color").value = palette[penColor];
+}
+
+// The topmost pen stroke at photo point p (within a few screen pixels), or -1.
+function penAt(p) {
+  const strokes = st().pen, slack = 4 / view.s;
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    if (!strokes[i].erase && lineDistance(p, strokes[i].points) <= strokes[i].width / 2 + slack) return i;
+  }
+  return -1;
+}
+
+// The pen strokes over pane `name` (`to` takes photo points to its screen),
+// through a layer of their own that the eraser's strokes cut into.
+const penLayers = { orig: document.createElement("canvas"), clean: document.createElement("canvas") };
+
+function drawPen(ctx, c, w, h, dpr, to, name) {
+  const strokes = drag && drag.kind === "pen"
+    ? [...st().pen, { width: drag.width, color: drag.color, erase: drag.erase, points: drag.pts }] : st().pen;
+  if (!strokes.length) return;
+  const layer = penLayers[name];
+  if (layer.width !== c.width || layer.height !== c.height) { layer.width = c.width; layer.height = c.height; }
+  const g = layer.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.globalCompositeOperation = "source-over";
+  g.clearRect(0, 0, c.width, c.height);
+  g.lineCap = g.lineJoin = "round";
+  const path = (target, k) => {
+    const pts = k.points.map(to);
+    target.beginPath();
+    target.moveTo(...pts[0]);
+    for (const p of pts.slice(1)) target.lineTo(...p);
+    if (pts.length === 1) target.lineTo(pts[0][0] + 0.01, pts[0][1]);  // a dot
+  };
+  for (const k of strokes) {
+    g.globalCompositeOperation = k.erase ? "destination-out" : "source-over";
+    g.strokeStyle = k.erase ? themeColor("--page") : k.color;
+    g.lineWidth = k.width * view.s;
+    path(g, k);
+    g.stroke();
+  }
+  ctx.drawImage(layer, 0, 0, w, h);
+  // Selected strokes: a dashed line along them.
+  ctx.lineCap = ctx.lineJoin = "round";
+  for (const i of pickedPen) {
+    if (!st().pen[i]) continue;
+    path(ctx, st().pen[i]);
+    ctx.setLineDash([]); ctx.strokeStyle = themeColor("--page"); ctx.lineWidth = 3.5; ctx.stroke();
+    ctx.setLineDash([5, 4]); ctx.strokeStyle = themeColor("--handle"); ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.lineCap = "butt"; ctx.lineJoin = "miter";
+}
+
+// A pen or eraser gesture ends: a new stroke (a click is a dot).
+function endPen(d) {
+  const r1 = (v) => Math.round(v * 10) / 10;
+  // The eraser only has something to do after a pen stroke.
+  if (d.erase && !st().pen.some((k) => !k.erase)) { draw(); return; }
+  st().pen.push({ width: d.width, erase: d.erase, ...(d.erase ? {} : { color: d.color }),
+                  points: d.pts.map(([x, y]) => [r1(x), r1(y)]) });
+  pickedPen.clear();
+  penChanged();
+}
+
+// A selection gesture ends: a click picks the stroke under it, a drag those
+// with a point in its box. With Ctrl, they are added to (or, by a click,
+// taken from) the selection.
+function endPick(d) {
+  if (!d.add) pickedPen.clear();
+  if (Math.hypot(d.at[0] - d.m[0], d.at[1] - d.m[1]) < 4) {
+    const hit = penAt(paneFrom(d.pane)(...d.m));
+    if (hit >= 0 && d.add && pickedPen.has(hit)) pickedPen.delete(hit);
+    else if (hit >= 0) pickedPen.add(hit);
+  } else {
+    const to = paneTo(d.pane);
+    const x0 = Math.min(d.m[0], d.at[0]), x1 = Math.max(d.m[0], d.at[0]);
+    const y0 = Math.min(d.m[1], d.at[1]), y1 = Math.max(d.m[1], d.at[1]);
+    st().pen.forEach((k, i) => {
+      if (!k.erase && k.points.some((p) => { const [x, y] = to(p); return x >= x0 && x <= x1 && y >= y0 && y <= y1; })) pickedPen.add(i);
+    });
+  }
+  showPen(); draw();
+}
+
+function deletePen(which) {
+  const gone = new Set(which), strokes = st().pen.filter((_, i) => !gone.has(i));
+  while (strokes.length && strokes[0].erase) strokes.shift();  // nothing left for these to erase
+  st().pen = strokes.some((k) => !k.erase) ? strokes : [];
+  pickedPen.clear();
+  penChanged();
+}
+
+// The pen strokes are drawn here, so the cleaned image need not be made again.
+// Each change to them is a step of its own to undo.
+function penChanged() { showPen(); draw(); recordHistory(); }
+
+function showPen() {
+  if (!st()) return;
+  for (const i of [...pickedPen]) if (!st().pen[i] || st().pen[i].erase) pickedPen.delete(i);
+  const n = st().pen.filter((k) => !k.erase).length;
+  $("pen-info").textContent = (n ? `${n} stroke${n === 1 ? "" : "s"}` : "No pen strokes") +
+    (pickedPen.size ? ` · ${pickedPen.size} selected` : "");
+  $("pen-delete").disabled = !pickedPen.size;
+  $("pen-clear").disabled = !st().pen.length;
+}
+
+for (const b of $("pen-tool").querySelectorAll("button")) b.onclick = () => setPenTool(b.dataset.tool);
+$("pen-size").addEventListener("input", (e) => setToolSize(Number(e.target.value)));
+$("pen-size-n").addEventListener("change", (e) => setToolSize(e.target.value === "" ? NaN : Number(e.target.value)));
+$("pen-color").addEventListener("input", (e) => {
+  palette[penColor] = e.target.value.toLowerCase();
+  savePen();
+  const b = $("palette").children[penColor];
+  if (b) { b.style.setProperty("--c", palette[penColor]); b.title = palette[penColor]; }
+});
+$("palette-reset").onclick = () => { palette = defaultPalette(); savePen(); showPalette(); };
+$("pen-delete").onclick = () => { if (st() && pickedPen.size) deletePen([...pickedPen]); };
+$("pen-clear").onclick = () => { if (!st()) return; st().pen = []; pickedPen.clear(); penChanged(); };
+
 // Straighten: -45..45 degrees on top of the 90-degree turns.
 function setStraighten(v) {
   if (!st()) return;
@@ -1092,21 +1385,12 @@ $("straighten-n").addEventListener("keydown", (e) => {
   if (e.key === "Enter") setStraighten(Number(e.target.value));
   else if (e.key === "Escape") { e.target.blur(); showCrop(); }
 });
-for (const el of [$("straighten"), $("straighten-n")]) {
-  el.addEventListener("wheel", (e) => {  // a notch is 0.5 degrees; 0.1 with Shift
-    e.preventDefault();
-    const dir = -Math.sign(e.deltaY || e.deltaX);
-    if (!dir || !st()) return;
-    const a = st().angle, straight = a - 90 * Math.round(a / 90);
-    setStraighten(Math.round((straight + dir * (e.shiftKey ? 0.1 : 0.5)) * 10) / 10);
-  }, { passive: false });
-}
 $("rot-left").onclick = () => { if (st()) setAngle(st().angle - 90, true); };
 $("rot-right").onclick = () => { if (st()) setAngle(st().angle + 90, true); };
 
 // ---- Undo and redo --------------------------------------------------------
 // Each figure keeps snapshots of what the user edits: settings, min-area
-// window, erase areas, crop and rotation (not zoom or pan). Changes are
+// window, highlights, erase areas, pen strokes, crop and rotation (not zoom or pan). Changes are
 // recorded once they settle (a slider drag, a burst of wheel notches or a
 // mouse drag is one step); `last` is the state at the latest step.
 
@@ -1115,7 +1399,7 @@ let quietHistory = false;  // changes the app makes on its own, not steps
 
 function snapshot(s = st()) {
   return JSON.parse(JSON.stringify({ settings: s.settings, win: s.win, angle: s.angle,
-                                     crop: s.crop, erase: s.erase, keep: s.keep }));
+                                     crop: s.crop, erase: s.erase, keep: s.keep, pen: s.pen }));
 }
 
 const sameSnap = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -1143,9 +1427,10 @@ function applySnapshot(snap) {
   const s = st(), turned = s.angle !== snap.angle;
   Object.assign(s, JSON.parse(JSON.stringify(snap)));
   hover = picked = hoverKeep = -1;
+  pickedPen.clear();
   quietHistory = true;
   try {
-    showSettings(true); showShapes(); showStrokes(); showCrop();
+    showSettings(true); showShapes(); showStrokes(); showPen(); showCrop();
     if (turned) fit(); else draw();
     drawHist(); schedulePreview(); scheduleHist();
   } finally {
@@ -1182,7 +1467,7 @@ function request() {
     name: current, settings: s.settings,
     erase: s.erase.filter((x) => x.box).map((x) => x.box),
     erase_lassos: s.erase.filter((x) => x.lasso).map((x) => x.lasso),
-    keep_strokes: s.keep,
+    keep_strokes: s.keep, pen_strokes: s.pen,
     crop_quad: effectiveQuad(), angle: s.angle,
     gui: { min_area_window: s.win, crop_angle: s.angle },
   };
@@ -1208,6 +1493,7 @@ function stateFrom(saved) {
     erase: saved ? [...saved.erase.map((b) => ({ box: b.slice() })),
                     ...(saved.erase_lassos || []).map((p) => ({ lasso: p.map((q) => q.slice()) }))] : [],
     keep: saved ? (saved.keep_strokes || []).map((k) => ({ width: k.width, erase: !!k.erase, points: k.points.map((p) => p.slice()) })) : [],
+    pen: saved ? (saved.pen_strokes || []).map((k) => ({ width: k.width, erase: !!k.erase, ...(k.erase ? {} : { color: k.color }), points: k.points.map((p) => p.slice()) })) : [],
   };
 }
 
@@ -1215,47 +1501,80 @@ function showSaved() {
   if (!st()) return;
   const saved = st().saved;
   $("revert").disabled = !saved;
-  $("result").className = "";
-  $("result").textContent = saved
-    ? "Started from the settings this image was committed with" +
-      (saved.committed ? ` (${new Date(saved.committed).toLocaleString()}).` : ".")
-    : "";
+  $("result").textContent = !saved ? "Not committed yet."
+    : "Last committed" + (saved.committed ? ` ${new Date(saved.committed).toLocaleString()}.` : ".");
 }
 
-function schedulePreview() {
-  noteChange();
-  clearTimeout(timer);
-  timer = setTimeout(preview, 60);
+// ---- The cleaned image ------------------------------------------------------
+// The server makes only the part of the cleaned image that shows (and some
+// more around it), no finer than the screen, which is much faster than all
+// of it. So a new one is also needed when zooming in or panning shows more.
+// One request is under way at a time: a change meanwhile is asked for as
+// soon as it is back, with whatever the state is then.
+
+let busy = false, wanted = false, viewTimer = null;
+let askedView = null;  // the view the latest request was for
+
+// What of the cleaned image for crop quad `quad` shows in its pane: the scale
+// (device pixels per image pixel) and the box of it in view, in its pixels.
+function viewOf(quad) {
+  const g = outGeom(quad), r = canvases.clean.getBoundingClientRect(), s = view.s;
+  const x0 = clamp(-g.rect[0] / s, 0, g.size[0]), x1 = clamp((r.width - g.rect[0]) / s, 0, g.size[0]);
+  const y0 = clamp(-g.rect[1] / s, 0, g.size[1]), y1 = clamp((r.height - g.rect[1]) / s, 0, g.size[1]);
+  return { scale: s * (window.devicePixelRatio || 1), box: [x0, y0, x1, y1].map(Math.round) };
+}
+
+// Whether the view shows more of the cleaned image than there is of it:
+// parts that were out of view, or finer detail.
+function viewStale() {
+  if (!st() || !origImg || !view || !cleanImg || busy || wanted) return false;
+  if (JSON.stringify(effectiveQuad()) !== JSON.stringify(cleanQuad)) return false;  // one is on its way
+  const v = viewOf(cleanQuad), [x0, y0, x1, y1] = v.box, [rx0, ry0, rx1, ry1] = cleanRegion;
+  if (x1 <= x0 || y1 <= y0 || JSON.stringify(v) === askedView) return false;
+  const k = (rx1 - rx0) / cleanImg.width, want = Math.max(1, Math.floor(1 / v.scale));
+  return x0 < rx0 || y0 < ry0 || x1 > rx1 || y1 > ry1 || want < Math.round(k);
+}
+
+// `step`: the change is one to undo (not just more of the same image).
+function schedulePreview(step = true) {
+  if (step) noteChange();
+  wanted = true;
+  if (!busy) setTimeout(preview, 0);
 }
 
 async function preview() {
-  if (!st()) return;
-  if (pending) pending.abort();
-  const ctrl = new AbortController();
-  pending = ctrl;
+  if (busy || !wanted || !st() || !origImg || !view) return;
+  busy = true; wanted = false;
   const name = current, body = request();
+  body.view = viewOf(body.crop_quad);
+  askedView = JSON.stringify(body.view);
   setStatus("Updating…");
   try {
     const res = await fetch("/api/preview", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body), signal: ctrl.signal,
+      body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error((await res.json()).error);
+    // (A server started before it sent only a part answers with the whole image.)
+    const numbers = (h) => res.headers.get(h) && res.headers.get(h).split(",").map(Number);
+    const region = numbers("X-Region"), size = numbers("X-Size");
     const img = await createImageBitmap(await res.blob());
-    if (name !== current || ctrl.signal.aborted) return;
-    cleanImg = img;
-    cleanQuad = body.crop_quad;
-    draw();
-    setStatus("Up to date");
+    if (name === current) {
+      cleanImg = img; cleanQuad = body.crop_quad;
+      cleanSize = size || [img.width, img.height]; cleanRegion = region || [0, 0, img.width, img.height];
+      draw();
+      if (!wanted) setStatus("Up to date");
+    }
   } catch (e) {
-    if (e.name !== "AbortError") setStatus("Error: " + e.message);
+    if (name === current) setStatus("Error: " + e.message);
   } finally {
-    if (pending === ctrl) pending = null;
+    busy = false;
+    if (wanted) preview();
   }
 }
 
 function showAll() {
-  showSettings(true); showShapes(); showStrokes(); showCrop(); showSaved();
+  showSettings(true); showShapes(); showStrokes(); showPen(); showCrop(); showSaved();
 }
 
 async function selectFigure(name) {
@@ -1277,7 +1596,8 @@ async function selectFigure(name) {
   cancelOptimize();
   current = name;
   hover = picked = hoverKeep = -1;
-  origImg = cleanImg = cleanQuad = null;
+  pickedPen.clear();
+  origImg = cleanImg = cleanQuad = cleanSize = cleanRegion = null;
   $("opt-note").textContent = "";
   $("figure").value = name;
   showAll();
@@ -1289,7 +1609,7 @@ async function selectFigure(name) {
   origImg = img;
   showCrop();
   fit();
-  preview();
+  schedulePreview(false);
   loadHist();
 }
 
@@ -1307,6 +1627,7 @@ $("revert").onclick = () => {
   cancelOptimize();
   perFigure[current] = { ...stateFrom(st().saved), history: st().history };
   hover = picked = hoverKeep = -1;
+  pickedPen.clear();
   showAll(); fit(); drawHist(); schedulePreview(); scheduleHist();
 };
 
@@ -1329,17 +1650,13 @@ $("crop-ink").onclick = async () => {
 };
 
 $("commit").onclick = async () => {
-  const btn = $("commit"), out = $("result");
+  const btn = $("commit");
   if (!st()) return;
   const name = current;
   btn.disabled = true;
-  out.className = ""; out.textContent = "Committing…";
+  btn.textContent = "Committing…";
   try {
     const data = await (await api("/api/commit", request())).json();
-    out.className = "done";
-    out.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
-      '<circle cx="8" cy="8" r="6.5"/><path d="M5 8.2l2.1 2.1L11 6.2"/></svg><span></span>';
-    out.lastChild.textContent = data.message;
     perFigure[name].saved = data.saved;
     if (data.name !== name) {
       // A photo that was not a PNG is now its cleaned PNG: the same image, renamed.
@@ -1349,12 +1666,13 @@ $("commit").onclick = async () => {
       if (current === name) current = data.name;
     }
     figures = data.figures; showFigures();
-    if (current === data.name) $("revert").disabled = !data.saved;
-    setStatus("Committed");
+    if (current === data.name) showSaved();
+    setStatus(data.message.split(". ")[0] + ".", data.message);
   } catch (e) {
-    out.className = "error"; out.textContent = "Commit failed: " + e.message;
+    setStatus("Commit failed: " + e.message, e.message);
   } finally {
     btn.disabled = false;
+    btn.textContent = "Commit";
   }
 };
 
@@ -1370,6 +1688,7 @@ $("quit").onclick = async () => {
     const data = await (await api("/api/state")).json();
     spec = data.settings; figures = data.figures;
     buildSettings(); showFigures(); showStrokes(); setBrush(brushSize);
+    showPalette(); setToolSize();
     setInterval(pollFigures, 2000);
     if (!figures.length) { setStatus("No images here yet. Any that appear are listed."); return; }
     await selectFigure(figures.some((f) => f.name === data.start) ? data.start : figures[0].name);

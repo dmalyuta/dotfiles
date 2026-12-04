@@ -100,8 +100,8 @@ build() {
 	done
 	# Then the spec's %conf and %build.
 	progress_start
-	if ! { "${rpmbuild[@]}" -bf --short-circuit "$spec" &&
-		"${rpmbuild[@]}" -bc --short-circuit "$spec"; } >>"$log" 2>&1; then
+	if ! { low_priority "${rpmbuild[@]}" -bf --short-circuit "$spec" &&
+		low_priority "${rpmbuild[@]}" -bc --short-circuit "$spec"; } >>"$log" 2>&1; then
 		progress_stop
 		failure="$srpm_name doesn't build with ${patches//,/, }."
 		return 1

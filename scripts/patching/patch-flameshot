@@ -61,8 +61,9 @@ build() {
 		return 1
 	fi
 	progress_start
-	if ! { cmake -S "$src" -B "$src/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr &&
-		cmake --build "$src/build" -j"$(nproc)"; } >>"$log" 2>&1; then
+	if ! { low_priority cmake -S "$src" -B "$src/build" -DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=/usr &&
+		low_priority cmake --build "$src/build" -j"$build_jobs"; } >>"$log" 2>&1; then
 		progress_stop
 		failure="flameshot $version doesn't build with $(basename "$patch_file")."
 		return 1

@@ -128,6 +128,9 @@ If the Fedora upgrade was chosen, downloads it with
 The reboot at the end installs it. Without it, the packages are still upgraded within the current
 release in step 4.
 .PP
+The patches' builds leave the computer usable: they run two jobs short of the CPU count, and only
+when the CPU and the disk have nothing else to do.
+.PP
 At the end, it lists in red what failed, if anything, then notes on what to know or do next. When a patch no longer applies to an updated
 package, or doesn't build, the entry names a report for fixing it.
 .PP
@@ -141,6 +144,27 @@ In a terminal, and without
 it shows its progress in place below the terminal's earlier output: a spinner and a bar of how far
 through its steps it is, the current step, and a box with the tail of its output. Questions and
 password prompts appear in the box, and are answered there as usual.
+The script gets the keyboard only while it waits for an answer: at other times what is typed
+is not passed on to it, but for Ctrl+C, which stops it.
+.PP
+The box scrolls back through the earlier output, up to 20000 lines of it: with the mouse wheel,
+PageUp and PageDown or Shift+Up and Shift+Down at any time, and with the arrow keys and vim's keys
+unless the script is waiting for an answer, which gets those keys:
+.BR j / k
+by a line,
+.BR d / u
+or Ctrl+D/Ctrl+U by half a page,
+.BR D / U
+or Ctrl+F/Ctrl+B by a page,
+.B gg
+to the start and
+.B G
+to the end. While the box is scrolled back, its title says by how many lines, all keys but Ctrl+C
+scroll, and
+.BR q ,
+ESC or
+.B G
+go back to the end. As the display takes the mouse, select text with Shift held.
 .PP
 The display is
 .IR scripts/tui.py ,

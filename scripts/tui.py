@@ -6,7 +6,14 @@ Usage: tui.py --script FILE [--dotfiles DIR] [--log FILE] -- COMMAND...
 Drawn in place below what the terminal already shows: a spinner and the current step, a bar of how
 far through the steps the script is, and a box with the tail of the command's output. The command
 runs in a pseudo-terminal the size of that box, so prompts, progress bars and colors work as usual,
-and keys go straight to it. pyte keeps the box's screen.
+and keys go to it while it waits for input. pyte keeps the box's screen.
+
+The lines that leave the box are kept, and the box scrolls back through them: by the mouse wheel,
+PageUp and PageDown and Shift+Up and Shift+Down at any time, and by the arrow keys and vim's keys
+(j/k, d/u and Ctrl+D/Ctrl+U for half a page, D/U and Ctrl+F/Ctrl+B for a page, gg and G) unless
+the command is waiting for input (see `prompting`). Only then does it get the keys: otherwise
+those that don't scroll do nothing, but for Ctrl+C, which always stops it. While the box is
+scrolled back it has all the keys but Ctrl+C, and q, ESC or G go back to the end.
 
 The steps come from `step [WEIGHT] "Description"` lines (see scripts/functions.sh), read in order
 from FILE and from the scripts it runs as `bash "$dotfiles"/scripts/NAME`, which are read from DIR.
@@ -22,6 +29,7 @@ Author: Danylo Malyuta, 2026.
 """
 
 import argparse
+import collections
 import fcntl
 import os
 import pty
@@ -44,9 +52,12 @@ except ImportError:
 
 STEP = re.compile(r'(?:^|&&|\|\||;|\bthen)\s*step\s+(?:(\d+)\s+)?"([^"$`]+)"')
 CALL = re.compile(r'\bbash\s+"\$dotfiles"/scripts/([\w./-]+)')
+SGR = re.compile(r"(\x1b\[[0-9;]*m)")
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 EIGHTHS = " ▏▎▍▌▋▊▉"
 FPS = 30
+SCROLL_FPS = 60  # While the box glides to where it was scrolled to.
+HISTORY = 20000  # Lines kept to scroll back through.
 
 # Colors of the frame: the bar's fill (bright blue, like `say`), its track, the box border.
 BAR = "\x1b[94m"
@@ -194,6 +205,24 @@ def render_row(row, columns, codes):
     return "".join(out)
 
 
+def fit(text, columns, width):
+    """A line rendered `columns` wide, as `width` wide: for the lines kept from before a resize."""
+    if columns <= width:
+        return text + " " * (width - columns)
+    out, used = [], 0
+    for part in SGR.split(text):
+        if part.startswith("\x1b"):
+            out.append(part)
+            continue
+        for char in part:
+            wide = max(wcswidth(char), 0)
+            if used + wide > width:
+                break
+            out.append(char)
+            used += wide
+    return "".join(out) + RESET + " " * (width - used)
+
+
 def bar(fraction, width):
     """A bar `width` cells wide, filled to `fraction` in eighths of a cell."""
     eighths = round(fraction * width * 8)
@@ -255,16 +284,137 @@ class Rows:
         self.cache.clear()
 
 
-def box_lines(rows, layout, title, lines=None):
+def box_lines(body, layout, title):
     width = layout.cols - 2
     # Three dashes, so that the title starts under the step's description and the bar.
     label = f"─── {title} " if len(title) + 6 < width else ""
     top = f"{BORDER}╭{label}{'─' * (width - len(label))}╮{RESET}"
     bottom = f"{BORDER}╰{'─' * width}╯{RESET}"
     side = f"{BORDER}│{RESET}"
-    rows_range = range(layout.inner_lines) if lines is None else range(lines)
-    body = [f"{side} {rows.get(y)} {side}" for y in rows_range]
-    return [top, *body, bottom]
+    return [top, *(f"{side} {line} {side}" for line in body), bottom]
+
+
+# --------------------------------------------------------------------------------------------------
+# Scrolling back.
+# --------------------------------------------------------------------------------------------------
+
+
+class Scroll:
+    """How many lines above its end the box shows: `shown`, gliding to `target`."""
+
+    def __init__(self):
+        self.history = collections.deque(maxlen=HISTORY)  # (rendered line, its width)
+        self.target = self.shown = 0
+
+    def keep(self, line, columns):
+        """A line has left the box's screen. A scrolled view stays on the lines it shows."""
+        self.history.append((line, columns))
+        if self.target:
+            self.target += 1
+            self.shown += 1
+        self.clamp()
+
+    def clamp(self):
+        self.target = max(0, min(self.target, len(self.history)))
+        self.shown = max(0, min(self.shown, len(self.history)))
+
+    def move(self, lines):
+        self.target += lines
+        self.clamp()
+
+    def animate(self, dt):
+        """A step of the glide, at least a line long. Returns whether the view moved."""
+        gap = self.target - self.shown
+        if not gap:
+            return False
+        step = max(1, min(abs(gap), round(abs(gap) * min(1.0, dt * 20))))
+        self.shown += step if gap > 0 else -step
+        return True
+
+    def view(self, rows, layout):
+        """The lines in the box."""
+        first = len(self.history) - self.shown
+        out = []
+        for i in range(first, first + layout.inner_lines):
+            if i < len(self.history):
+                out.append(fit(*self.history[i], layout.inner_cols))
+            else:
+                out.append(rows.get(i - len(self.history)))
+        return out
+
+
+# The keys, as the terminal sends them: one key, escape sequence or mouse report at a time.
+KEY = re.compile(rb"\x1b\[<[0-9;]*[Mm]|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1bO.|.", re.S)
+# What each scrolls by: a direction (up is 1) and "line", "wheel", "half", "page" or "all".
+KEYS = {
+    b"k": (1, "line"), b"\x1b[A": (1, "line"), b"\x1bOA": (1, "line"),
+    b"j": (-1, "line"), b"\x1b[B": (-1, "line"), b"\x1bOB": (-1, "line"),
+    b"u": (1, "half"), b"\x15": (1, "half"),
+    b"d": (-1, "half"), b"\x04": (-1, "half"),
+    b"U": (1, "page"), b"\x02": (1, "page"),
+    b"D": (-1, "page"), b"\x06": (-1, "page"),
+    b"G": (-1, "all"),
+}
+# Keys the command has no use for, which scroll even while it waits for input: Shift+Up and
+# Shift+Down, PageUp and PageDown, Home and End.
+ALWAYS = {
+    b"\x1b[1;2A": (1, "line"), b"\x1b[1;2B": (-1, "line"),
+    b"\x1b[5~": (1, "page"), b"\x1b[6~": (-1, "page"),
+    b"\x1b[H": (1, "all"), b"\x1b[1~": (1, "all"), b"\x1bOH": (1, "all"),
+    b"\x1b[F": (-1, "all"), b"\x1b[4~": (-1, "all"), b"\x1bOF": (-1, "all"),
+}
+MOUSE_ON = "\x1b[?1000h\x1b[?1006h"
+MOUSE_OFF = "\x1b[?1006l\x1b[?1000l"
+# The number of the read system call, for `prompting`.
+READ_SYSCALL = {"x86_64": "0", "aarch64": "63"}
+
+
+def prompting(master, child):
+    """Whether the command is waiting for the user to type something, as far as can be told: then
+    the keys are its own, rather than for scrolling.
+
+    It is when the terminal doesn't echo (a password), or a process in its foreground is in a
+    read of it (bash's `read`). In doubt it is, except under sudo, which takes the terminal over
+    to run its command in one of its own, where what that reads can't be seen: a question asked
+    there, other than sudo's own for the password, gets no answer."""
+    try:
+        lflag = termios.tcgetattr(master)[3]
+    except termios.error:
+        return True
+    cooked = bool(lflag & termios.ICANON)
+    if cooked and not lflag & termios.ECHO:
+        return True
+    read = READ_SYSCALL.get(os.uname().machine)
+    if read is None:
+        return True
+
+    def stat(pid):
+        """Its command name, process group, terminal and that terminal's foreground group."""
+        with open(f"/proc/{pid}/stat") as f:
+            text = f.read()
+        fields = text[text.rindex(")") + 2 :].split()
+        return text[text.index("(") + 1 : text.rindex(")")], fields[2], fields[4], fields[5]
+
+    try:
+        terminal = stat(child)[2]
+    except (OSError, ValueError, IndexError):
+        return True
+    sudo = False
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            name, group, tty, foreground = stat(pid)
+            if tty != terminal or group != foreground:
+                continue
+            sudo = sudo or name == "sudo"
+            with open(f"/proc/{pid}/syscall") as f:
+                call = f.read().split()
+            if call[0] == read and os.readlink(f"/proc/{pid}/fd/{int(call[1], 16)}").startswith(
+                ("/dev/pts/", "/dev/tty")
+            ):
+                return True
+        except (OSError, ValueError, IndexError):
+            continue
+    return not cooked and not sudo
 
 
 # --------------------------------------------------------------------------------------------------
@@ -309,6 +459,14 @@ def main():
     def log_row(row, columns):
         log.write("".join(row[x].data for x in range(columns)).rstrip() + "\n")
 
+    codes = color_codes()
+    scroll = Scroll()
+
+    def leave(row, columns):
+        """A line leaves the top of the box's screen: into the log, and kept to scroll back to."""
+        log_row(row, columns)
+        scroll.keep(render_row(row, columns, codes), columns)
+
     layout = Layout(*terminal_size())
     pid, master = pty.fork()
     if pid == 0:
@@ -334,13 +492,13 @@ def main():
         def index(self):
             top, bottom = self.margins or (0, self.lines - 1)
             if self.cursor.y == bottom and top == 0:
-                log_row(self.buffer[0], self.columns)
+                leave(self.buffer[0], self.columns)
             super().index()
 
         # A shorter screen drops lines from the top.
         def resize(self, lines=None, columns=None):
             for y in range(max(0, self.lines - (lines or self.lines))):
-                log_row(self.buffer[y], self.columns)
+                leave(self.buffer[y], self.columns)
             super().resize(lines, columns)
             # pyte leaves the cursor on its old line, which may now be below the screen: the next
             # line would then overwrite the last instead of scrolling.
@@ -353,7 +511,7 @@ def main():
 
     screen = Screen(layout.inner_cols, layout.inner_lines)
     stream = pyte.ByteStream(screen)
-    rows = Rows(screen, color_codes())
+    rows = Rows(screen, codes)
     set_size(master, layout.inner_lines, layout.inner_cols)
 
     resized = False
@@ -418,7 +576,10 @@ def main():
         line1, line2 = header(progress, layout, frame, state)
         lines = [line1, line2]
         if with_box:
-            lines += box_lines(rows, layout, args.title)
+            title = args.title
+            if scroll.shown:
+                title += f" ─── ↑ {scroll.shown} lines, q: back to the end"
+            lines += box_lines(scroll.view(rows, layout), layout, title)
         text = "\x1b[?2026h\x1b[?25l" + NOWRAP + to_top()
         # Each line cleared before it is drawn: after, with autowrap off, it would clear the last
         # column, the box's right border.
@@ -426,7 +587,7 @@ def main():
         if with_box:
             text += "\x1b[J"
         at = len(lines) - 1
-        if state == "running" and not screen.cursor.hidden:
+        if state == "running" and not screen.cursor.hidden and not scroll.shown:
             y = layout.box_top + 1 + screen.cursor.y
             x = 2 + min(screen.cursor.x, layout.inner_cols - 1) + 1
             if y != at:
@@ -435,10 +596,63 @@ def main():
             at = y
         write(text + WRAP + "\x1b[?2026l")
 
+    pending_g = False
+
+    def keys(data):
+        """Scroll by the keys that are for scrolling, and return the rest, for the command."""
+        nonlocal pending_g
+        sizes = {"line": 1, "wheel": 3, "half": max(1, layout.inner_lines // 2),
+                 "page": max(1, layout.inner_lines - 1), "all": HISTORY}
+        rest = []
+        asked = None  # Whether the command waits for input: looked up once, when a key needs it.
+        for key in KEY.findall(data):
+            if key.startswith(b"\x1b[<"):  # The mouse: only its wheel does something.
+                button = key[3:].split(b";")[0]
+                if key.endswith(b"M") and button in (b"64", b"65"):
+                    scroll.move(sizes["wheel"] if button == b"64" else -sizes["wheel"])
+                continue
+            if key in ALWAYS:
+                way, size = ALWAYS[key]
+                scroll.move(way * sizes[size])
+                continue
+            if key == b"\x03":
+                rest.append(key)
+                continue
+            if scroll.target:  # Scrolled back: every key is for scrolling.
+                if key == b"g":
+                    if pending_g:
+                        scroll.move(HISTORY)
+                    pending_g = not pending_g
+                    continue
+                pending_g = False
+                if key in KEYS:
+                    way, size = KEYS[key]
+                    scroll.move(way * sizes[size])
+                elif key in (b"q", b"\x1b"):
+                    scroll.move(-HISTORY)
+                continue
+            # At the end, the command gets the keys only while it is asking for input. Otherwise
+            # they scroll, or do nothing, rather than show up in its output.
+            if asked is None:
+                asked = prompting(master, pid)
+            if asked:
+                pending_g = False
+                rest.append(key)
+            elif key == b"g":
+                if pending_g:
+                    scroll.move(HISTORY)
+                pending_g = not pending_g
+            else:
+                pending_g = False
+                if key in KEYS:
+                    way, size = KEYS[key]
+                    scroll.move(way * sizes[size])
+        return b"".join(rest)
+
     exit_code = 1
     try:
         tty.setraw(stdin)
-        write("\r")
+        write("\r" + MOUSE_ON)
         frame, last_draw, last_tick = 0, 0.0, time.monotonic()
         wait_status = None
         box_changed = True
@@ -454,14 +668,15 @@ def main():
                 at = 0
                 box_changed = True
             try:
-                ready, _, _ = select.select(inputs, [], [], 1 / FPS)
+                ready, _, _ = select.select(
+                    inputs, [], [], 1 / (SCROLL_FPS if scroll.target != scroll.shown else FPS))
             except InterruptedError:
                 continue
             if stdin in ready:
                 data = os.read(stdin, 4096)
                 if data:
                     try:
-                        os.write(master, data)
+                        os.write(master, keys(data))
                     except OSError:  # The command just exited.
                         pass
                 else:  # The terminal is gone.
@@ -490,7 +705,9 @@ def main():
             now = time.monotonic()
             progress.animate(now - last_tick)
             last_tick = now
-            if now - last_draw >= 1 / FPS:
+            moving = scroll.target != scroll.shown
+            if now - last_draw >= 1 / (SCROLL_FPS if moving else FPS):
+                box_changed = scroll.animate(now - last_draw) or box_changed
                 frame = int(now * 12)
                 draw(frame, "running", box_changed)
                 box_changed = False
@@ -512,7 +729,7 @@ def main():
         progress.shown = progress.target
     finally:
         termios.tcsetattr(stdin, termios.TCSAFLUSH, saved)
-        write("\x1b[?25h" + WRAP)
+        write("\x1b[?25h" + WRAP + MOUSE_OFF)
         for y in range(screen.used_lines()):
             log_row(screen.buffer[y], screen.columns)
         log.close()
@@ -526,7 +743,7 @@ def main():
     if state == "failed":
         used = screen.used_lines()
         line1, line2 = header(progress, layout, 0, state)
-        lines = [line1, line2] + box_lines(rows, layout, args.title, used)
+        lines = [line1, line2] + box_lines([rows.get(y) for y in range(used)], layout, args.title)
         lines[0] = NOWRAP + lines[0]
         lines[-1] += WRAP
     if state == "done" and not failures:

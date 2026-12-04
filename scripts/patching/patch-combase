@@ -90,7 +90,7 @@ build() {
 	# Only the DLL, so without the libraries the rest of Wine uses.
 	mkdir -p "$tmp/build"
 	progress_start
-	if ! (cd "$tmp/build" && "$src"/configure --enable-archs="$arch_list" --disable-tests \
+	if ! (cd "$tmp/build" && low_priority "$src"/configure --enable-archs="$arch_list" --disable-tests \
 		--without-x --without-freetype) >>"$log" 2>&1; then
 		progress_stop
 		failure="Couldn't configure Wine $ver's build."
@@ -99,7 +99,7 @@ build() {
 	# Wine's build doesn't say how far it is: go by the commands it has run, out of them all.
 	progress_stop
 	progress_start "$(make -C "$tmp/build" -n "${targets[@]}" 2>/dev/null | wc -l)"
-	if ! make -C "$tmp/build" -j"$(nproc)" "${targets[@]}" >>"$log" 2>&1; then
+	if ! low_priority make -C "$tmp/build" -j"$build_jobs" "${targets[@]}" >>"$log" 2>&1; then
 		progress_stop
 		failure="Wine $ver's combase.dll doesn't build with $(basename "$patch_file")."
 		return 1

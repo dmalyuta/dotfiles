@@ -1,0 +1,11 @@
+[Unit]
+Description=Disarm the watchdog armed over a resume from hibernation that didn't happen
+DefaultDependencies=no
+# systemd-hibernate-resume.service only returns when it didn't resume.
+After=hibernate-trace-save.service systemd-hibernate-resume.service
+ConditionPathExists=/etc/initrd-release
+ConditionPathExists=/run/sleep-debug.watchdog
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/hibernate-trace-save disarm

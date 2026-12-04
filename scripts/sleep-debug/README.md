@@ -14,7 +14,7 @@ Finds the cause the first time a sleep or a hibernation goes wrong on the laptop
 | --- | --- |
 | `sleep-hooks/sleep-debug` | The log itself: a systemd sleep hook, also run at boot by `sleep-debug.service`. |
 | `systemd/sleep-debug-wake.service` | Disarms the hibernation watchdog after each wake, in case the hook didn't run. |
-| `dracut/hibernate-trace/` | Initramfs module: saves a pm_trace before the resume discards it, powers off after a watchdog fired, and notes each resume it starts. |
+| `dracut/hibernate-trace/` | Initramfs module: saves a pm_trace before the resume discards it, powers off after a watchdog fired, notes each resume it starts, and arms a watchdog over it. |
 | `bin/sleep-debug-alert` | Shows each problem found in a window in the desktop session, once. |
 | `bin/hibernate-loop` | Hibernates and wakes in a loop, to reproduce a hang. |
 | `bin/pm-trace-decode` | Decodes a pm_trace long after the hang. |
@@ -45,8 +45,8 @@ Finds the cause the first time a sleep or a hibernation goes wrong on the laptop
   isn't the hibernated one). After a good resume it goes to the journal. After a boot that ended in
   a hibernation, it tells a resume that hung (the laptop had powered off, and hung loading the image
   or waking the devices) from one that never powered off. A hung resume leaves no log by itself,
-  but the image's softdog is still armed: left alone for 6 min, it crashes the resumed kernel if
-  its timers run, and the next boot saves that log.
+  but two watchdogs cover it (below): left alone for 8 min, one of them crashes the hung kernel
+  if its timers run, and the next boot saves that log.
 - **Every problem found** is also an alert: a file in `/var/log/sleep-debug/alerts`, which
   `sleep-debug-alert` shows in a window, so that a hang at night isn't missed when the session
   resumes in the morning.
@@ -69,7 +69,22 @@ During each hibernation, armed just before and disarmed first thing after the re
   before powering off. It isn't set to power off by itself: that clears what the driver reads, so
   it would go unnoticed.
 
-Both keep running if the hibernation falls back to a plain power-off (`kernel_power_off`), which by
+A resume has two kernels to hang in, each with a softdog:
+
+- **The kernel that loads the image** (the boot loader's, in the initramfs), which reads it,
+  quiesces the devices and hands over. The initramfs arms a softdog of **2 min** just before
+  (a resume gets through this part in seconds), and has the kernel print each step and each
+  device's callback, which a hang's crash log then ends with. The crash reboots into a fresh
+  boot (systemd forgets the image before loading it), where the hook saves the log as
+  `<time>-crash.txt`. If the resume returns instead (no valid image), the initramfs disarms it
+  (`hibernate-trace-disarm.service`), and so does the hook's boot step.
+- **The resumed kernel**, once it has taken over: the softdog armed before the hibernation is part
+  of the image and has most of its 5 min left.
+
+Neither sees a hang with the timers stopped (interrupts off, or in the firmware): the chipset's
+watchdog doesn't cover a resume, as the power-off in between stops it.
+
+Both hibernation watchdogs keep running if the hibernation falls back to a plain power-off (`kernel_power_off`), which by
 default stops every watchdog before shutting down the drivers, where it can hang: the kernel
 command line option `watchdog.stop_on_reboot=0` keeps them. With the kernel keeping them through a
 reboot, systemd's own reboot watchdog is turned off (`RebootWatchdogSec=off`), so that it isn't

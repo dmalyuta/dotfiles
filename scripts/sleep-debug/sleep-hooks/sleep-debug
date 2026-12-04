@@ -173,10 +173,12 @@ check_marker() {
 		[ "$kernels" = "compare the two kernels" ] ||
 			kernels="$kernels hibernate-image's pin (GRUB's next_entry) should have prevented"
 		alert "The last boot ended in a hibernation whose resume hung: $(cat "$marker"). It had" \
-			"powered off, and was being resumed ($resume) when it stopped: nothing of that is" \
-			"logged, so $kernels, and see journalctl -b -1 for the hibernation. If a" \
-			"resume hangs again, leave it 6 min before forcing it off: the watchdog armed in the" \
-			"image crashes the hung kernel if its timers still run, and the next boot saves its log."
+			"powered off, and was being resumed ($resume) when it stopped. Unless a crash log" \
+			"was saved with it (another alert), nothing of that is logged, so $kernels, and see" \
+			"journalctl -b -1 for the hibernation. If a resume hangs again, leave it 8 min" \
+			"before forcing it off: a watchdog crashes the kernel that loads the image after" \
+			"2 min, and the one armed in the image the resumed kernel 5 min after it took over," \
+			"if their timers still run, and the next boot saves the log."
 	else
 		alert "The last boot ended during a sleep it never came back from (it hung, or the battery" \
 			"died): $(cat "$marker"). See journalctl -b -1."
@@ -573,6 +575,9 @@ disarm) disarm_watchdog ;;
 collect) collect_crash "collected by hand" ;;
 # A fresh boot: a trace left means an image was there but not resumed.
 boot)
+	# The initramfs's watchdog over a resume (hibernate-trace-save), should it still be armed.
+	[ -f "$state.watchdog" ] && echo 0 >/sys/power/pm_print_times
+	disarm_watchdog
 	check_marker
 	collect_trace "booted without resuming a hibernation"
 	collect_crash "booted without resuming a hibernation"

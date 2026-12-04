@@ -28,6 +28,28 @@ system_build_env() {
 }
 system_build_env
 
+# Builds stay out of the way of whatever else the computer is doing. They run two jobs short of
+# the CPU count ($build_jobs, which rpmbuild takes from RPM_BUILD_NCPUS), and at the lowest
+# priority, see low_priority.
+build_jobs=$(nproc)
+build_jobs=$((build_jobs > 2 ? build_jobs - 2 : 1))
+export RPM_BUILD_NCPUS=$build_jobs
+
+# Run a command (not a function) at the lowest priority for the CPU and the disk. In a systemd
+# scope of its own where there is one: a desktop's apps each have a control group with an equal
+# share of the CPU, within which a nice value changes nothing between two apps, so it is the
+# build's group that gets to run only when the CPU is otherwise idle.
+low_priority() {
+	local run=(nice -n 19 ionice -c 3)
+	local scope=(systemd-run --user --scope --quiet --collect -p CPUWeight=idle -p IOWeight=1)
+	if [ -z "${low_priority_scope:-}" ]; then
+		low_priority_scope=no
+		"${scope[@]}" true >/dev/null 2>&1 && low_priority_scope=yes
+	fi
+	[ "$low_priority_scope" = no ] || run=("${scope[@]}" "${run[@]}")
+	"${run[@]}" "$@"
+}
+
 # What every patch script prints, so they read alike: under one title that says what is patched,
 # what is built with which patches, how long compiling took (progress_done), and what got installed.
 # Args: what is built, with its version.

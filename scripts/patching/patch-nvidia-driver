@@ -133,7 +133,8 @@ if [ "${1:-}" = --kernel ]; then
 	printf -v list '%s, ' "${patch_names[@]}"
 	echo "Building nvidia-kmod-$version for kernel $kernel with ${list%, }."
 	# Without akmods' own lines: the log, /var/cache/akmods/nvidia, has them.
-	sudo akmods --force --rebuild --akmod nvidia --kernels "$kernel" >/dev/null 2>&1
+	# akmods builds as its own user, with its own count of jobs, but in this priority.
+	low_priority sudo akmods --force --rebuild --akmod nvidia --kernels "$kernel" >/dev/null 2>&1
 	if ! module_patched "$kernel"; then
 		failed "Patching the NVIDIA driver failed for kernel $kernel: $impact." \
 			"See /var/cache/akmods/nvidia."

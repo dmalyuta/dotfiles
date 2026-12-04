@@ -26,6 +26,18 @@
 //   D MONOTONIC                             a frame was never shown
 //   I MONOTONIC                             with `efficient`: the machine is idle and the frames
 //                                           stop here, until the next F
+//   A MONOTONIC USE                         how the machine is in use from here on: 2 with input
+//                                           in the last IDLE_MS (mouse, keyboard, touch), 1
+//                                           without, while an app keeps the screen awake (a
+//                                           video playing), 0 with neither: nobody looks. Once
+//                                           at the start, then at each change. Never where the
+//                                           compositor doesn't tell (the idle-notify protocol;
+//                                           before its version 2, an app keeping the screen
+//                                           awake reads as input: 2).
+//   P MONOTONIC ON                          the screens were turned off (ON is 0: none of them is
+//                                           on) or on again (1), as the compositor has it (KWin's
+//                                           DPMS protocol). Once at the start, then at each
+//                                           change. Never where the compositor doesn't tell.
 //
 // Times are in seconds. Built on the machine by scripts/refresh-probe/build.
 //
@@ -41,6 +53,7 @@
 #include <wayland-client.h>
 
 #include "ext-idle-notify-v1.h"
+#include "kde-dpms.h"
 #include "presentation-time.h"
 #include "wlr-layer-shell-unstable-v1.h"
 
@@ -53,9 +66,14 @@ static struct wl_buffer *buffers[2];
 static int cur;
 static struct wl_seat *seat;
 static struct ext_idle_notifier_v1 *idle_notifier;
+static uint32_t idle_version;
 
-#define IDLE_MS 1000 // With `efficient`: this long without input, and the frames stop.
+#define IDLE_MS 1000 // This long without input, the machine isn't in use: with `efficient`, the frames stop.
+static int efficient;
 static int active = 1;   // Whether frames are wanted now: always, but with `efficient` while idle.
+static int quiet;        // No input for IDLE_MS.
+static int unkept;       // Nor an app that keeps the screen awake: the machine is idle.
+static int use = -1;     // The use last printed, see A at the top.
 static int waiting;      // Whether a picture was given whose next one hasn't been asked for yet.
 static int outstanding;  // The pictures given that weren't heard of yet: shown or not.
 
@@ -64,6 +82,49 @@ static double clock_now(clockid_t id)
     struct timespec ts;
     clock_gettime(id, &ts);
     return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+// Whether the screens are on, see P at the top: each screen and what the compositor says of it.
+#define MAX_OUTPUTS 16
+static struct org_kde_kwin_dpms_manager *dpms_manager;
+static struct {
+    uint32_t name;  // The screen's name in the registry, 0 for none.
+    struct wl_output *output;
+    struct org_kde_kwin_dpms *dpms;
+    int mode;       // Its DPMS mode, -1 while not heard of.
+} outputs[MAX_OUTPUTS];
+static int screens_on = -1; // As last printed.
+
+static void dpms_supported(void *d, struct org_kde_kwin_dpms *dpms, uint32_t supported) {}
+static void dpms_mode(void *d, struct org_kde_kwin_dpms *dpms, uint32_t mode)
+{
+    for (int i = 0; i < MAX_OUTPUTS; i++)
+        if (outputs[i].dpms == dpms)
+            outputs[i].mode = mode;
+}
+// The screens are on while one of them is: off once all those heard of are.
+static void dpms_done(void *d, struct org_kde_kwin_dpms *dpms)
+{
+    int known = 0, on = 0;
+    for (int i = 0; i < MAX_OUTPUTS; i++) {
+        if (!outputs[i].name || outputs[i].mode < 0)
+            continue;
+        known = 1;
+        on |= outputs[i].mode == ORG_KDE_KWIN_DPMS_MODE_ON;
+    }
+    if (known && on != screens_on)
+        printf("P %.6f %d\n", clock_now(CLOCK_MONOTONIC), screens_on = on);
+}
+static const struct org_kde_kwin_dpms_listener dpms_listener = {dpms_supported, dpms_mode, dpms_done};
+
+// Ask after each screen that isn't asked after yet, once the compositor offers that.
+static void watch_outputs(void)
+{
+    for (int i = 0; dpms_manager && i < MAX_OUTPUTS; i++)
+        if (outputs[i].name && !outputs[i].dpms) {
+            outputs[i].dpms = org_kde_kwin_dpms_manager_get(dpms_manager, outputs[i].output);
+            org_kde_kwin_dpms_add_listener(outputs[i].dpms, &dpms_listener, NULL);
+        }
 }
 
 static void registry_global(void *data, struct wl_registry *reg, uint32_t name, const char *iface, uint32_t version)
@@ -79,9 +140,32 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name, 
     else if (!strcmp(iface, wl_seat_interface.name) && !seat)
         seat = wl_registry_bind(reg, name, &wl_seat_interface, 1);
     else if (!strcmp(iface, ext_idle_notifier_v1_interface.name))
-        idle_notifier = wl_registry_bind(reg, name, &ext_idle_notifier_v1_interface, 1);
+        idle_notifier = wl_registry_bind(reg, name, &ext_idle_notifier_v1_interface, idle_version = version < 2 ? 1 : 2);
+    else if (!strcmp(iface, org_kde_kwin_dpms_manager_interface.name)) {
+        dpms_manager = wl_registry_bind(reg, name, &org_kde_kwin_dpms_manager_interface, 1);
+        watch_outputs();
+    } else if (!strcmp(iface, wl_output_interface.name)) {
+        for (int i = 0; i < MAX_OUTPUTS; i++)
+            if (!outputs[i].name) {
+                outputs[i].name = name;
+                outputs[i].output = wl_registry_bind(reg, name, &wl_output_interface, 1);
+                outputs[i].mode = -1;
+                break;
+            }
+        watch_outputs();
+    }
 }
-static void registry_remove(void *d, struct wl_registry *r, uint32_t n) {}
+// A screen was taken away: it no longer counts.
+static void registry_remove(void *d, struct wl_registry *r, uint32_t name)
+{
+    for (int i = 0; i < MAX_OUTPUTS; i++)
+        if (outputs[i].name == name) {
+            if (outputs[i].dpms)
+                org_kde_kwin_dpms_release(outputs[i].dpms);
+            wl_output_destroy(outputs[i].output);
+            memset(&outputs[i], 0, sizeof outputs[i]);
+        }
+}
 static const struct wl_registry_listener registry_listener = {registry_global, registry_remove};
 
 // The last picture given before going idle was heard of: the frames stop here.
@@ -133,18 +217,50 @@ static void draw(void)
     wl_surface_commit(surface);
 }
 
-// The machine went idle: no more pictures after the one that is out. And is in use again.
+static void tell_use(void)
+{
+    int now = !quiet ? 2 : !unkept ? 1 : 0;
+    if (now != use)
+        printf("A %.6f %d\n", clock_now(CLOCK_MONOTONIC), use = now);
+}
+
+// The machine went idle: with `efficient`, no more pictures after the one that is out. And is in
+// use again. Where the compositor doesn't tell of input by itself, this is all there is of it.
 static void idle_idled(void *d, struct ext_idle_notification_v1 *n)
 {
-    active = 0;
+    unkept = 1;
+    if (idle_version < 2)
+        quiet = 1;
+    if (efficient)
+        active = 0;
+    tell_use();
 }
 static void idle_resumed(void *d, struct ext_idle_notification_v1 *n)
 {
-    active = 1;
-    if (configured && !waiting)
-        draw();
+    unkept = 0;
+    if (idle_version < 2)
+        quiet = 0;
+    tell_use();
+    if (efficient) {
+        active = 1;
+        if (configured && !waiting)
+            draw();
+    }
 }
 static const struct ext_idle_notification_v1_listener idle_listener = {idle_idled, idle_resumed};
+
+// No input for a while, whatever keeps the screen awake. And input again.
+static void input_idled(void *d, struct ext_idle_notification_v1 *n)
+{
+    quiet = 1;
+    tell_use();
+}
+static void input_resumed(void *d, struct ext_idle_notification_v1 *n)
+{
+    quiet = 0;
+    tell_use();
+}
+static const struct ext_idle_notification_v1_listener input_listener = {input_idled, input_resumed};
 
 static void ls_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t serial, uint32_t w, uint32_t h)
 {
@@ -159,7 +275,7 @@ static const struct zwlr_layer_surface_v1_listener ls_listener = {ls_configure, 
 
 int main(int argc, char **argv)
 {
-    int efficient = argc > 1 && !strcmp(argv[1], "efficient");
+    efficient = argc > 1 && !strcmp(argv[1], "efficient");
     setvbuf(stdout, NULL, _IOLBF, 0);
     struct wl_display *dpy = wl_display_connect(NULL);
     if (!dpy)
@@ -169,11 +285,15 @@ int main(int argc, char **argv)
     wl_display_roundtrip(dpy);
     if (!compositor || !shm || !layer_shell || !presentation)
         return fprintf(stderr, "refresh-probe: the compositor lacks layer-shell or presentation-time\n"), 1;
-    if (efficient && (!seat || !idle_notifier))
-        fprintf(stderr, "refresh-probe: the compositor doesn't tell when the machine is idle: running all the time\n");
-    else if (efficient)
+    if (seat && idle_notifier) {
         ext_idle_notification_v1_add_listener(
             ext_idle_notifier_v1_get_idle_notification(idle_notifier, IDLE_MS, seat), &idle_listener, NULL);
+        if (idle_version >= 2)
+            ext_idle_notification_v1_add_listener(
+                ext_idle_notifier_v1_get_input_idle_notification(idle_notifier, IDLE_MS, seat), &input_listener, NULL);
+        tell_use();
+    } else if (efficient)
+        fprintf(stderr, "refresh-probe: the compositor doesn't tell when the machine is idle: running all the time\n");
 
     // Two pictures of one pixel: fully transparent, and nearly so. A real change at each frame, so
     // the compositor shows each one, and still nothing to see.

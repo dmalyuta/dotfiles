@@ -6,7 +6,8 @@
 #
 # The Wayland protocols it speaks come as descriptions that wayland-scanner turns into C: three
 # from the wayland-protocols package (idle-notify is for the probe's efficient mode), and
-# layer-shell (for an overlay window), kept in this folder.
+# layer-shell (for an overlay window) and KDE's DPMS (whether the screens are on), kept in this
+# folder.
 #
 # Usage: build
 #
@@ -25,7 +26,7 @@ protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
 sources=()
 for xml in "$protocols/stable/presentation-time/presentation-time.xml" \
 	"$protocols/stable/xdg-shell/xdg-shell.xml" "$protocols/staging/ext-idle-notify/ext-idle-notify-v1.xml" \
-	"$here/wlr-layer-shell-unstable-v1.xml"; do
+	"$here/wlr-layer-shell-unstable-v1.xml" "$here/kde-dpms.xml"; do
 	name=$(basename "$xml" .xml)
 	wayland-scanner client-header "$xml" "$build/$name.h"
 	wayland-scanner private-code "$xml" "$build/$name.c"

@@ -15,6 +15,8 @@ const EVENTS = {
   hibernate: { name: 'Hibernation', color: '--ev-hibernate', one: 'hibernation', many: 'hibernations' },
   provision: { name: 'Provision run', color: '--ev-provision', one: 'provision run', many: 'provision runs' },
   screen_off: { name: 'Screen off', color: '--ev-screen_off', one: 'screen-off', many: 'screen-offs' },
+  locked: { name: 'Locked, screen on', color: '--ev-locked', one: 'lock with the screen on', many: 'locks with the screen on' },
+  locked_off: { name: 'Locked, screen off', color: '--ev-locked_off', one: 'lock with the screen off', many: 'locks with the screen off' },
   logged_out: { name: 'Logged out', color: '--ev-logged_out', one: 'logout', many: 'logouts' },
 };
 // The modes of the recording, see collector.py.
@@ -28,12 +30,12 @@ const CLOCKS = ['CLOCK_MONOTONIC', 'CLOCK_MONOTONIC_RAW', 'an unknown clock'];
 const state = {
   boots: [],        // From /api/boots
   boot: null,       // The boot shown: its id
-  preset: 'sec',    // The span shown while not zoomed: 'sec' the last hour, 'min' the whole boot.
+  preset: HOUR,     // The span shown while not zoomed: the last so many seconds, 0 the whole boot.
   data: { sec: [], min: [] }, // The rows by the second (the last 10 hours with frames) and by
                     // the minute (the whole boot), each an array of numbers, in time order
   // The rows drawn: by the second where the span shown is two hours at most and lies in those
   // kept so, by the minute elsewhere.
-  get res() { return resFor(state.zoom); },
+  get res() { return resFor(span()); },
   get rows() { return state.data[state.res]; },
   info: null,       // The last /api/update answer, less its rows
   cols: {},         // Column name -> index in a row
@@ -42,6 +44,7 @@ const state = {
   every: 5,         // Seconds between updates, 0 for never
   timer: null,
   hover: null,      // The time under the pointer
+  hoverY: null,     // and how far down the charts the pointer is, in pixels
   drag: null,       // [x0, x1] of a zoom being dragged (with Shift)
   pan: null,        // A drag that pans: where it began, { x, t0, t1 }
   tool: 'pan',      // What a drag over the charts does: 'pan', or 'select' a span to zoom in on
@@ -165,10 +168,9 @@ async function api(path) {
 
 const step = () => (state.res === 'sec' ? 1 : 60);
 
-// Which rows show the span `zoom` (none: the preset's): those by the second, if it lies within
-// them and isn't longer than they are drawn well for.
+// Which rows show the span `zoom`: those by the second, if it lies within them and isn't longer
+// than they are drawn well for.
 function resFor(zoom) {
-  if (!zoom) return state.preset;
   const sec = state.data.sec;
   if (!sec.length || zoom[1] - zoom[0] > 2 * HOUR || zoom[1] <= sec[0][0]) return 'min';
   // Also where it starts before them, as long as no minute recorded is left out by it.
@@ -176,26 +178,27 @@ function resFor(zoom) {
   return zoom[0] >= sec[0][0] - 60 || lowerIn(min, zoom[0] - 60) === lowerIn(min, sec[0][0] - 60) ? 'sec' : 'min';
 }
 
-// The span of a preset: the last hour ('sec') or the whole boot ('min').
+// All that there is to see, which zooming out and panning stop at: the whole boot, from when it
+// booted (or its first row) to now (or its last row).
+function fullSpan() {
+  const info = state.info, { sec, min } = state.data;
+  const last = Math.max(sec.length ? sec[sec.length - 1][0] + 1 : -Infinity, min.length ? min[min.length - 1][0] + 60 : -Infinity);
+  const end = info.current ? info.now : isFinite(last) ? last : info.last;
+  const first = Math.min(sec.length ? sec[0][0] : Infinity, min.length ? min[0][0] : Infinity, info.meta.booted || info.first);
+  return [isFinite(first) ? first : info.first, end];
+}
+
+// The span of a preset: the last `preset` seconds of the boot, or all of it for 0. Less while the
+// boot is younger than that, but no less than two minutes.
 function presetSpan(preset) {
-  const info = state.info, rows = state.data[preset];
-  const last = rows.length ? rows[rows.length - 1][0] + (preset === 'sec' ? 1 : 60) : info.last;
-  const end = info.current ? info.now : last;
-  const first = rows.length ? rows[0][0] : info.first;
-  // The last hour, or less of it while the recording is younger than that.
-  if (preset === 'sec') return [Math.max(end - HOUR, Math.min(first - 5, end - 120)), end];
-  return [Math.min(first, info.meta.booted || first), end];
+  const [first, end] = fullSpan();
+  if (!preset) return [first, end];
+  return [Math.max(end - preset, Math.min(first, end - 120)), end];
 }
 
 // The span of time shown: [t0, t1].
 function span() {
   return state.zoom || presetSpan(state.preset);
-}
-
-// All that there is to see, which zooming out and panning stop at: the whole boot.
-function fullSpan() {
-  const boot = presetSpan('min'), hour = presetSpan('sec');
-  return [Math.min(boot[0], hour[0]), Math.max(boot[1], hour[1])];
 }
 
 // Show `width` seconds from time t0, kept within the boot. No less than ten rows, and all of
@@ -205,7 +208,7 @@ function zoomTo(t0, width) {
   width = Math.max(width, 10);
   if (width >= f1 - f0 - 1e-6) {
     state.zoom = null;
-    state.preset = 'min';
+    state.preset = 0;
   } else {
     t0 = Math.max(f0, Math.min(f1 - width, t0));
     if (resFor([t0, t0 + width]) === 'min' && width < 600) {
@@ -261,6 +264,24 @@ function smoothness(r) {
 // A second's own rating, where it was recorded.
 const rated = r => (isNaN(r[state.cols.smooth]) ? NaN : r[state.cols.smooth]);
 
+// How smooth a row felt to somebody at the machine, 1 to 0, as the recording rates each second
+// (see rate_feel in collector.py: the row of a minute has the one of its seconds that felt
+// worst). For the rows recorded before that was, roughly: from the refreshes skipped while the
+// mouse moved, the only use of the machine known of them, as one hitch no longer than the row's
+// longest gap, and as judder.
+const ramp = (x, a, b) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+const feltRated = r => !isNaN(r[state.cols.feel]);
+function feel(r) {
+  const c = state.cols;
+  if (feltRated(r)) return r[c.feel];
+  if (!(r[c.refreshes] > 0) || !(r[c.period_ms] > 0)) return NaN;
+  const skipped = r[c.m_skipped] || 0;
+  if (!skipped) return 1;
+  const held = Math.min(skipped * r[c.period_ms], Math.max(0, (r[c.worst_ms] || 0) - r[c.period_ms]));
+  const whole = Math.max(1, Math.round(r[c.span])) * Math.round(1000 / r[c.period_ms]);
+  return (1 - ramp(held, 10, 100)) * (1 - ramp(skipped / Math.max(r[c.refreshes], whole), 0.03, 0.2));
+}
+
 // The sums (or largest, least, last) of the rows in the span shown.
 function totals(t0, t1) {
   const c = state.cols, T = {};
@@ -270,6 +291,7 @@ function totals(t0, t1) {
   T.gaps = [0, 0, 0, 0, 0];
   T.errs = new Array(22).fill(0);
   T.smooths = new Array(10).fill(0); // Seconds by their smoothness, in tenths.
+  T.feels = new Array(10).fill(0);   // And by how smooth they felt.
   const g1 = c.g1, e0 = c.e0;
   for (let i = lower(t0); i < state.rows.length && state.rows[i][0] < t1; i++) {
     const r = state.rows[i];
@@ -284,6 +306,13 @@ function totals(t0, t1) {
     for (let j = 0; j < 22; j++) T.errs[j] += r[e0 + j] || 0;
     if (!isNaN(r[c.s0])) for (let j = 0; j < 10; j++) T.smooths[j] += r[c.s0 + j] || 0;
     else if (state.res === 'sec' && !isNaN(smoothness(r))) T.smooths[Math.min(9, Math.floor(smoothness(r) * 10))]++;
+    if (!isNaN(r[c.f0])) for (let j = 0; j < 10; j++) T.feels[j] += r[c.f0 + j] || 0;
+    else if (!isNaN(feel(r))) {
+      // A row from before seconds were rated so: one of its seconds felt as it does, roughly,
+      // and the others of a minute's row were smooth.
+      T.feels[Math.min(9, Math.floor(feel(r) * 10))]++;
+      if (state.res !== 'sec') T.feels[9] += Math.max(0, Math.round(r[c.span]) - 1);
+    }
     T.rows++;
     T.last = r[0];
   }
@@ -398,37 +427,47 @@ function renderVerdict(T) {
 
 // ---- The charts over time ----
 
-// Each chart: its title, unit, series (a value per row, or NaN) and how it picks the top of its axis.
+// Each chart: its title, unit, series (a value per row, or NaN) and the least that its axis spans (floor),
+// unless that is fixed. A series may go by another name in the tooltip (tip), which stands on its own
+// there, and by another value (tipGet): the skipped refreshes are drawn as all of them with those
+// while the mouse moved over them, and told as the two parts.
 function charts() {
   const c = state.cols;
   const per = state.res === 'sec' ? 'second' : 'minute';
   const two = v => v.toFixed(2);
+  // About, for a row from before seconds were rated so.
+  const felt = (v, r) => (r && !feltRated(r) ? '≈ ' : '') + v.toFixed(2);
   return [
     {
-      title: 'Smoothness: how steadily one frame follows another', unit: '', floor: 1, fixed: 1,
+      title: 'Smoothness', unit: '', floor: 1, fixed: 1,
       label: v => (v === 1 ? 'smooth' : v === 0 ? 'choppy' : v),
+      // Two ratings: how steadily one frame followed another, whoever looked (the pacing), and
+      // how smooth that felt in the use that the machine was put to. The latter on top.
       series: state.res === 'sec'
-        ? [{ name: 'Smoothness', color: '--series', low: true, get: r => (isNaN(rated(r)) ? smoothness(r) : rated(r)), fmt: two }]
+        ? [
+          { name: 'Frame pacing', color: '--series-2', get: r => (isNaN(rated(r)) ? smoothness(r) : rated(r)), fmt: two },
+          { name: 'Perceived smoothness', color: '--series', get: feel, fmt: felt },
+        ]
         : [
-          { name: 'Least smooth second', color: '--series-2', low: true, get: rated, fmt: two },
-          { name: 'Over the minute', color: '--series', low: true, get: smoothness, fmt: two },
+          { name: 'Frame pacing over the minute', color: '--muted', get: smoothness, fmt: two },
+          { name: 'Frame pacing, least second', color: '--series-2', get: rated, fmt: two },
+          { name: 'Perceived smoothness, least second', color: '--series', get: feel, fmt: felt },
         ],
     },
     {
-      title: 'Frames shown per second', unit: 'fps', floor: 10,
+      title: 'Frames shown per second', unit: 'fps', floor: 5,
       ref: T => (T.period_ms ? [[1000 / T.period_ms, 'refresh rate']] : []),
-      top: (max, T) => (T.period_ms ? Math.max(max, 1000 / T.period_ms) * 1.12 : max * 1.12),
       series: [{ name: 'Frames per second', color: '--series', low: true, get: r => (r[c.span] > 0.2 ? r[c.frames] / r[c.span] : NaN), fmt: v => v.toFixed(2) + ' fps' }],
     },
     {
-      title: `Skipped refreshes per ${per}`, unit: '', floor: 4, bars: true,
+      title: `Skipped refreshes per ${per}`, unit: '', floor: 2, bars: true,
       series: [
-        { name: 'Skipped', color: '--critical', get: r => r[c.skipped], fmt: v => num(v) },
-        { name: 'of them, while the mouse moved', color: '--series-2', get: r => r[c.m_skipped], fmt: v => num(v) },
+        { name: 'Skipped frames without mouse', tipGet: r => r[c.skipped] - r[c.m_skipped], color: '--critical', get: r => r[c.skipped], fmt: v => num(v) },
+        { name: 'Skipped frames with mouse', color: '--series-2', get: r => r[c.m_skipped], fmt: v => num(v) },
       ],
     },
     {
-      title: `Longest gap between frames, each ${per}`, unit: 'ms', floor: 30,
+      title: `Longest gap between frames, each ${per}`, unit: 'ms', floor: 10,
       ref: T => (T.period_ms ? [[T.period_ms, '1 period'], [2 * T.period_ms, '2 periods']] : []),
       series: [{ name: 'Longest gap', color: '--series', get: r => r[c.worst_ms] || NaN, fmt: v => ms(v) }],
     },
@@ -436,16 +475,28 @@ function charts() {
       title: 'Timing error: distance from the refresh grid', unit: 'ms', floor: 0.05,
       ref: () => [[0.5, 'off the grid']],
       series: [
-        { name: 'Largest', color: '--series-2', get: r => (r[c.frames] ? r[c.err_max_ms] : NaN), fmt: v => ms(v) },
-        { name: 'Average', color: '--series', get: r => (r[c.frames] ? r[c.err_sum_ms] / r[c.frames] : NaN), fmt: v => ms(v) },
+        { name: 'Largest', tip: 'Largest timing error', color: '--series-2', get: r => (r[c.frames] ? r[c.err_max_ms] : NaN), fmt: v => ms(v) },
+        { name: 'Average', tip: 'Average timing error', color: '--series', get: r => (r[c.frames] ? r[c.err_sum_ms] / r[c.frames] : NaN), fmt: v => ms(v) },
       ],
     },
     {
-      title: 'Delay of the frame times: how long after its refresh a frame time arrives', unit: 'ms', floor: 20,
-      series: [{ name: 'Least delay', color: '--series', get: r => r[c.lag_mono_ms], fmt: v => ms(v), bad: r => r[c.clock] > 0 }],
+      title: 'Delay of the frame times: how long after its refresh a frame time arrives', unit: 'ms', floor: 2,
+      series: [{ name: 'Frame delay', color: '--series', get: r => r[c.lag_mono_ms], fmt: v => ms(v), bad: r => r[c.clock] > 0 }],
     },
   ];
 }
+
+// How a chart's axis leaves outliers out, see drawTimeline: it fits the values that this share of
+// the rows shown stay under, and over at the other end (of each series), where the largest or
+// the least of them is over OUTLIER_TIMES that range away. With fewer rows than USUAL_ROWS there
+// is no telling the two apart, and all are fitted.
+const USUAL_SHARE = 0.99;
+const USUAL_ROWS = 20;
+const OUTLIER_TIMES = 1.5;
+// The room left over and under the values, as a share of the axis. And an axis that would begin
+// under this share of its top begins at 0.
+const AXIS_ROOM = 0.1;
+const ZERO_NEAR = 0.25;
 
 const L = { left: 56, right: 14, lane: 26, modeGap: 4, modeLane: 26, laneGap: 8, title: 20, plot: 96, gap: 18, axis: 24 };
 const view = { w: 0, h: 0, x0: 0, x1: 0, t0: 0, t1: 0, panels: [], dpr: 1 };
@@ -505,17 +556,47 @@ function drawTimeline() {
   let y = L.lane + L.modeGap + L.modeLane + L.laneGap;
   for (const def of defs) {
     const top = y + L.title, bottom = top + L.plot;
-    // The axis's top: the largest value shown, rounded up.
-    let max = 0;
+    // The axis: from the least to the largest value shown, with a little room, so that the
+    // values fill the chart. But for a few values far from the rest (one long gap in half an
+    // hour of none), which would flatten all else: the axis then fits what USUAL_SHARE of the
+    // rows stay within, and those run off the top or the bottom, marked there.
+    let least = Infinity, peak = -Infinity, usualLo = Infinity, usualHi = -Infinity;
     for (const s of def.series) {
-      for (let i = from; i < to; i++) { const v = s.get(rows[i]); if (v > max) max = v; }
+      const vals = [];
+      for (let i = from; i < to; i++) { const v = s.get(rows[i]); if (Number.isFinite(v)) vals.push(v); }
+      if (!vals.length) continue;
+      const sorted = Float64Array.from(vals).sort(), n = sorted.length, few = n < USUAL_ROWS;
+      least = Math.min(least, sorted[0]);
+      peak = Math.max(peak, sorted[n - 1]);
+      usualLo = Math.min(usualLo, sorted[few ? 0 : Math.ceil((1 - USUAL_SHARE) * (n - 1))]);
+      usualHi = Math.max(usualHi, sorted[few ? n - 1 : Math.floor(USUAL_SHARE * (n - 1))]);
     }
-    for (const [v] of def.ref ? def.ref(T) : []) if (v > max && def.unit !== 'ms') max = v;
-    max = def.fixed || Math.max(def.top ? def.top(max, T) : max * 1.1, def.floor);
-    const vstep = niceStep(max, 3);
-    max = Math.ceil(max / vstep - 1e-9) * vstep;
-    const sy = v => bottom - (Math.min(v, max) / max) * L.plot;
-    view.panels.push({ def, top, bottom, sy, max });
+    if (peak < least) least = peak = usualLo = usualHi = 0; // Nothing to show.
+    let lo = 0, max = def.fixed;
+    if (!def.fixed) {
+      // Not for values that fit on an axis up to OUTLIER_TIMES as tall: those are shown whole.
+      const usual = Math.max(usualHi - usualLo, def.floor);
+      max = peak - usualLo <= OUTLIER_TIMES * usual ? peak : usualHi;
+      lo = usualHi - least <= OUTLIER_TIMES * usual ? least : usualLo;
+      for (const [v] of def.ref ? def.ref(T) : []) if (def.unit !== 'ms') { max = Math.max(max, v); lo = Math.min(lo, v); }
+      lo = def.bars ? 0 : Math.max(0, lo);
+      // No shorter than the chart's floor: values that hardly differ aren't spread over it.
+      if (max - lo < def.floor) { lo = Math.max(0, lo - (def.floor - (max - lo)) / 2); max = lo + def.floor; }
+      const room = (max - lo) * AXIS_ROOM;
+      max += room;
+      // From 0 where that is near: for bars always.
+      lo = def.bars || lo - room < ZERO_NEAR * max ? 0 : lo - room;
+    }
+    // Lines at round values within the axis, which doesn't end on one itself.
+    let vstep = niceStep(max - lo, 3);
+    if (def.bars) vstep = Math.max(1, Math.ceil(vstep));
+    const vticks = [];
+    for (let v = Math.ceil(lo / vstep - 1e-9) * vstep; v <= max + vstep * 1e-9; v += vstep) vticks.push(+v.toFixed(6));
+    const sy = v => bottom - ((Math.max(lo, Math.min(v, max)) - lo) / (max - lo)) * L.plot;
+    // Not held at the ends, for the lines: one that goes over the top leaves the chart there.
+    const syOver = v => bottom - ((v - lo) / (max - lo)) * L.plot;
+    const marks = []; // Where a value is off the axis, in which colour, and at which end: [x, colour, below].
+    view.panels.push({ def, top, bottom, sy, max, lo });
 
     g.fillStyle = col.text2;
     g.textAlign = 'left';
@@ -539,12 +620,16 @@ function drawTimeline() {
     g.fillStyle = col.muted;
     g.textAlign = 'right';
     g.lineWidth = 1;
-    for (let v = 0; v <= max + 1e-9; v += vstep) {
+    for (const v of vticks) {
       const yy = Math.round(sy(v)) + 0.5;
-      g.strokeStyle = v === 0 ? col.axis : col.grid;
+      g.strokeStyle = col.grid;
       g.beginPath(); g.moveTo(x0, yy); g.lineTo(x1, yy); g.stroke();
-      g.fillText(def.label ? def.label(+v.toFixed(6)) : +v.toFixed(6) + (v === max && def.unit ? ' ' + def.unit : ''), x0 - 8, yy);
+      // The unit with the topmost.
+      g.fillText(def.label ? def.label(v) : v + (v === vticks[vticks.length - 1] && def.unit ? ' ' + def.unit : ''), x0 - 8, yy);
     }
+    // The chart's bottom edge, whatever value it is at.
+    g.strokeStyle = col.axis;
+    g.beginPath(); g.moveTo(x0, bottom + 0.5); g.lineTo(x1, bottom + 0.5); g.stroke();
     g.strokeStyle = col.grid;
     for (const t of ticks) {
       const xx = Math.round(sx(t)) + 0.5;
@@ -553,7 +638,7 @@ function drawTimeline() {
     // Reference lines, dashed, named at the right end.
     g.setLineDash([4, 4]);
     for (const [v, name] of def.ref ? def.ref(T) : []) {
-      if (v > max) continue;
+      if (v > max || v < lo) continue;
       const yy = Math.round(sy(v)) + 0.5;
       g.strokeStyle = col.muted;
       g.beginPath(); g.moveTo(x0, yy); g.lineTo(x1, yy); g.stroke();
@@ -572,7 +657,10 @@ function drawTimeline() {
         // One bar per row, or per pixel where rows are closer: the largest there.
         g.fillStyle = color;
         let px = -1, best = 0;
-        const flush = () => { if (best > 0) g.fillRect(px, sy(best), Math.max(1, Math.ceil(rowW)), bottom - sy(best)); };
+        const flush = () => {
+          if (best > 0) g.fillRect(px, sy(best), Math.max(1, Math.ceil(rowW)), bottom - sy(best));
+          if (best > max) marks.push([px + Math.max(1, Math.ceil(rowW)) / 2, color, false]);
+        };
         for (let i = from; i < to; i++) {
           const v = s.get(rows[i]);
           const xx = Math.floor(sx(rows[i][0]));
@@ -583,24 +671,37 @@ function drawTimeline() {
         continue;
       }
       // A line through the rows, broken where nothing was recorded. Where rows are closer than
-      // pixels, each pixel gets its extreme: the least for a rate, the largest for the rest.
+      // pixels, each pixel's width of time gets a stroke from the least to the largest of its
+      // rows, so that none is lost: a dip of one second shows among high ones. Which rows go
+      // together is set by their time, not by where the chart begins: the line stays as it is
+      // while the chart moves along with new rows, where it would flicker otherwise.
       g.strokeStyle = color;
       g.lineWidth = 1.5;
       g.lineJoin = 'round';
       g.beginPath();
-      let px = null, ext = NaN, lastT = -Infinity, pen = false;
+      const perPx = (t1 - t0) / pw, grouped = perPx > stepS;
+      let key = null, px = 0, first = NaN, least = NaN, most = NaN, final = NaN, lastT = -Infinity, pen = false;
       const emit = () => {
-        if (px === null || isNaN(ext)) return;
-        if (pen) g.lineTo(px, sy(ext)); else { g.moveTo(px, sy(ext)); g.lineTo(px + 0.01, sy(ext)); }
+        if (key === null) return;
+        if (pen) g.lineTo(px, syOver(first)); else g.moveTo(px, syOver(first));
+        if (least !== most) { g.lineTo(px, syOver(least)); g.lineTo(px, syOver(most)); g.lineTo(px, syOver(final)); }
+        else if (!pen) g.lineTo(px + 0.01, syOver(first));
         pen = true;
+        if (most > max) marks.push([px, color, false]);
+        if (least < lo) marks.push([px, color, true]);
       };
       for (let i = from; i < to; i++) {
         const t = rows[i][0], v = s.get(rows[i]);
         if (isNaN(v)) continue;
-        const xx = Math.round(sx(t + stepS / 2));
-        if (t - lastT > 2.5 * stepS) { emit(); px = null; ext = NaN; pen = false; }
-        if (xx !== px) { emit(); px = xx; ext = v; }
-        else ext = s.low ? Math.min(ext, v) : Math.max(ext, v);
+        const k = grouped ? Math.floor((t + stepS / 2) / perPx) : i;
+        if (t - lastT > 2.5 * stepS) { emit(); key = null; pen = false; }
+        if (k !== key) {
+          emit();
+          key = k;
+          px = Math.round(sx(grouped ? (k + 0.5) * perPx : t + stepS / 2));
+          first = least = most = v;
+        } else { least = Math.min(least, v); most = Math.max(most, v); }
+        final = v;
         lastT = t;
       }
       emit();
@@ -611,6 +712,17 @@ function drawTimeline() {
       }
     }
     g.restore();
+    // A small arrow on the top or bottom edge wherever a value is off it: not one on another, though.
+    const marked = {};
+    for (const [x, color, below] of marks) {
+      if (x - marked[color + below] < 9) continue;
+      marked[color + below] = x;
+      g.fillStyle = color;
+      g.beginPath();
+      if (below) { g.moveTo(x - 4, bottom + 3); g.lineTo(x + 4, bottom + 3); g.lineTo(x, bottom + 8); }
+      else { g.moveTo(x - 4, top - 2); g.lineTo(x + 4, top - 2); g.lineTo(x, top - 7); }
+      g.fill();
+    }
     y = bottom + L.gap;
   }
   const plotsBottom = y - L.gap;
@@ -759,6 +871,22 @@ function nearest(t) {
   return best && Math.abs(best[0] + step() / 2 - t) <= 2 * step() ? best : null;
 }
 
+// The series nearest to the pointer, y down the charts, among those of the chart that it is over:
+// the one that the tooltip names in bold. None above the charts, over the lanes.
+function nearestSeries(row, y) {
+  const panels = view.panels;
+  if (y == null || !panels.length || y < panels[0].top - L.title) return null;
+  const p = panels.find(q => y < q.bottom + L.gap / 2) || panels[panels.length - 1];
+  let best = null, least = Infinity;
+  for (const s of p.def.series) {
+    const v = s.get(row);
+    if (isNaN(v)) continue;
+    const d = Math.abs(p.sy(v) - y);
+    if (d < least) { least = d; best = s; }
+  }
+  return best;
+}
+
 function showTip(ev) {
   const tip = $('#tip');
   const t = state.hover;
@@ -766,18 +894,23 @@ function showTip(ev) {
   const row = nearest(t);
   const here = (view.events || []).filter(e => t >= e.a && t <= Math.max(e.b, e.a + (2 * (view.t1 - view.t0)) / (view.x1 - view.x0)));
   let html = `<div class="t">${row ? stamp(row[0]) : stamp(t)}</div>`;
+  // Over a lane, what it shows there is named in bold, as the nearest series is over a chart.
+  const hy = state.hoverY, modeY = L.lane + L.modeGap;
+  const overEvents = hy != null && hy < L.lane + L.modeGap / 2;
+  const overMode = hy != null && !overEvents && hy < modeY + L.modeLane + L.laneGap / 2;
   for (const e of here) {
     const ev2 = EVENTS[e.kind] || { name: e.kind, color: '--ev-screen_off' };
-    html += `<div class="r"><span><span class="key-band" style="--c: var(${ev2.color})"></span>${ev2.name}</span><span>${e.on ? 'for ' + dur(e.b - e.a) + ' so far' : dur(e.b - e.a)}</span></div>`;
+    html += `<div class="r${overEvents ? ' near' : ''}"><span><span class="key-band" style="--c: var(${ev2.color})"></span>${ev2.name}</span><span>${e.on ? 'for ' + dur(e.b - e.a) + ' so far' : dur(e.b - e.a)}</span></div>`;
   }
   const mode = modeSpans().find(m => t >= m[0] && t < m[1]);
-  if (mode) html += `<div class="r"><span><span class="key-band" style="--c: var(${MODES[mode[2]].color})"></span>Recording mode</span><span>${MODES[mode[2]].name}</span></div>`;
+  if (mode) html += `<div class="r${overMode ? ' near' : ''}"><span><span class="key-band" style="--c: var(${MODES[mode[2]].color})"></span>Recording mode</span><span>${MODES[mode[2]].name}</span></div>`;
   if (row) {
+    const near = nearestSeries(row, state.hoverY);
     for (const p of view.panels) {
       for (const s of p.def.series) {
-        const v = s.get(row);
+        const v = (s.tipGet || s.get)(row);
         if (isNaN(v)) continue;
-        html += `<div class="r"><span><span class="key-dot" style="--c: var(${s.color})"></span>${s.name}</span><span>${s.fmt(v)}</span></div>`;
+        html += `<div class="r${s === near ? ' near' : ''}"><span><span class="key-dot" style="--c: var(${s.color})"></span>${s.tip || s.name}</span><span>${s.fmt(v, row)}</span></div>`;
       }
     }
     const c = state.cols;
@@ -813,6 +946,7 @@ function wirePointer() {
     }
     if (state.drag) state.drag[1] = x;
     state.hover = tAt(x);
+    state.hoverY = ev.clientY - over.getBoundingClientRect().top;
     drawOver();
     showTip(ev);
   });
@@ -919,8 +1053,8 @@ function drawBars(canvas, bars, xTitle, counted = 'frames', none = 'Nothing reco
 
 function drawHists(T) {
   // Ten bins, labelled at their left edges. Under 0.5 is the choppy half.
-  drawBars($('#hist-smooth'), T.smooths.map((n, i) => ({ n, label: (i / 10).toString(), edge: true, color: i < 5 ? '--critical' : '--series' })),
-    'Smoothness of each second: 0 choppy, 1 smooth', 'seconds',
+  drawBars($('#hist-smooth'), T.feels.map((n, i) => ({ n, label: (i / 10).toString(), edge: true, color: i < 5 ? '--critical' : '--series' })),
+    'How smooth each second felt: 0 choppy, 1 smooth', 'seconds',
     T.rows ? 'No second of this span is rated: it was recorded before they were' : undefined);
   drawBars($('#hist-gaps'), T.gaps.map((n, i) => ({ n, label: i === 4 ? '5+' : String(i + 1), color: i === 0 ? '--series' : '--critical' })),
     'Refresh periods between one frame and the next');
@@ -984,10 +1118,9 @@ function renderMeta() {
   // Always there, zoomed in or not, so that zooming doesn't add a line.
   const [s0, s1] = span();
   setText($('#zoom-note'), `${state.zoom ? 'Zoomed in on' : 'Showing'} ${dur(s1 - s0)}, from ${clock(s0, true)} to ${clock(s1, true)}.`);
-  for (const b of $('#range').children) {
-    b.setAttribute('aria-pressed', !state.zoom && b.dataset.res === state.preset);
-    if (b.dataset.res === 'sec') b.disabled = !state.data.sec.length && state.data.min.length > 0;
-  }
+  // A zoomed-in span is none of the list's; picking one of them again leaves it.
+  const range = $('#range'), want = state.zoom ? 'zoom' : String(state.preset);
+  if (range.value !== want) range.value = want;
   $('#unzoom').disabled = !state.zoom;
   const live = info.current && state.every > 0;
   setHTML($('#live'), info.current
@@ -1031,11 +1164,24 @@ function fail(e) {
   box.hidden = !e;
 }
 
-// Fetch the rows after the ones here (all of them when `fresh`) and draw.
-async function update(fresh) {
+// Fetch the rows after the ones here (all of them when `fresh`) and draw. One update at a time:
+// two at once (the timer's and the one when the tab is shown again) would both ask for the rows
+// after the same one and add them twice, out of time order.
+let updating = Promise.resolve();
+function update(fresh) {
+  const run = updating.catch(() => {}).then(() => load(fresh));
+  updating = run;
+  return run;
+}
+
+async function load(fresh) {
   const boot = state.boot;
   if (!boot) return;
-  const gapsSince = fresh || !state.gaps.length ? 0 : state.gaps[state.gaps.length - 1][0];
+  // A zoomed-in span that reaches the latest row moves along with the rows that come, keeping its
+  // length: the data's end before this update, and whether the span is at it (within a pixel).
+  const endBefore = !fresh && state.info ? fullSpan()[1] : null;
+  const follow = state.zoom && endBefore != null && state.zoom[1] >= endBefore - Math.max(1, (state.zoom[1] - state.zoom[0]) / Math.max(1, view.x1 - view.x0));
+  const gapsSince =fresh || !state.gaps.length ? 0 : state.gaps[state.gaps.length - 1][0];
   // Both kinds of rows, the listed gaps with the first.
   const [info, byMinute] = await Promise.all(['sec', 'min'].map(res => {
     const rows = state.data[res];
@@ -1046,17 +1192,22 @@ async function update(fresh) {
   for (const [res, answer] of [['sec', info], ['min', byMinute]]) {
     const parsed = parse(answer.rows);
     if (parsed.header.length) state.cols = Object.fromEntries(parsed.header.map((n, i) => [n, i]));
-    state.data[res] = fresh ? parsed.rows : state.data[res].concat(parsed.rows);
+    // Only rows after the last one here, as asked for: the rows stay in time order.
+    const have = state.data[res], after = have.length ? have[have.length - 1][0] : -Infinity;
+    state.data[res] = fresh ? parsed.rows : have.concat(parsed.rows.filter(r => r[0] > after));
   }
   const gaps = info.gaps.split('\n').slice(1).filter(Boolean).map(l => { const f = l.split(','); return [+f[0], +f[1], +f[2], +f[3], f[4]]; });
-  state.gaps = fresh ? gaps : state.gaps.concat(gaps);
+  const gapsAfter = state.gaps.length ? state.gaps[state.gaps.length - 1][0] : -Infinity;
+  state.gaps = fresh ? gaps : state.gaps.concat(gaps.filter(g => g[0] > gapsAfter));
   // By the second, only so many rows are kept: the file has some more until it is next cut.
   if (state.data.sec.length > KEEP_SECONDS) state.data.sec = state.data.sec.slice(-KEEP_SECONDS);
-  // A boot of over a month ago has none by the second: it is shown whole.
-  if (!state.data.sec.length && state.data.min.length && state.preset === 'sec') state.preset = 'min';
   delete info.rows;
   delete info.gaps;
   state.info = info;
+  if (follow && state.zoom) {
+    const moved = fullSpan()[1] - state.zoom[1];
+    if (moved > 0) state.zoom = [state.zoom[0] + moved, state.zoom[1] + moved];
+  }
   const mine = state.boots.find(b => b.id === boot);
   if (mine) Object.assign(mine, { totals: info.totals, last: info.last, meta: info.meta, event_count: info.event_count });
   fail(null);
@@ -1069,7 +1220,7 @@ async function loadBoots() {
   if (!state.boot || !state.boots.some(b => b.id === state.boot)) {
     const first = state.boots.find(b => b.current) || state.boots[0];
     state.boot = first ? first.id : null;
-    state.preset = first && !first.current ? 'min' : 'sec';
+    state.preset = first && !first.current ? 0 : HOUR;
   }
   if (!state.boots.length) {
     setText($('#meta'), 'Nothing recorded yet.');
@@ -1090,9 +1241,9 @@ function schedule() {
   }, state.every * 1000);
 }
 
-async function pick(boot, res) {
+async function pick(boot, preset) {
   state.boot = boot;
-  state.preset = res;
+  state.preset = preset;
   state.zoom = null;
   held.clear();
   state.data = { sec: [], min: [] };
@@ -1126,18 +1277,20 @@ async function main() {
   });
   $('#boot').addEventListener('change', ev => {
     const b = state.boots.find(x => x.id === ev.target.value);
-    pick(ev.target.value, b && b.current ? 'sec' : 'min');
+    pick(ev.target.value, b && b.current ? HOUR : 0);
   });
-  $('#range').addEventListener('click', ev => {
-    const res = ev.target.dataset.res;
-    // The rows of both are here already.
-    if (res && state.info) { state.preset = res; state.zoom = null; render(); }
+  $('#range').addEventListener('change', ev => {
+    // The rows of all of them are here already.
+    if (ev.target.value === 'zoom') return;
+    state.preset = +ev.target.value;
+    state.zoom = null;
+    if (state.info) render();
   });
   const open = ev => {
     const tr = ev.target.closest('tr.pick');
     if (!tr || (ev.type === 'keydown' && ev.key !== 'Enter')) return;
     const b = state.boots.find(x => x.id === tr.dataset.boot);
-    pick(tr.dataset.boot, b && b.current ? 'sec' : 'min');
+    pick(tr.dataset.boot, b && b.current ? HOUR : 0);
     window.scrollTo({ top: 0 });
   };
   $('#boots').addEventListener('click', open);
@@ -1163,7 +1316,7 @@ async function main() {
   try {
     // ?boot=ID opens on that boot.
     const asked = new URLSearchParams(location.search).get('boot');
-    if (asked) Object.assign(state, { boot: asked, preset: 'min' });
+    if (asked) Object.assign(state, { boot: asked, preset: 0 });
     await loadBoots();
     if (state.boot) await update(true);
   } catch (e) { fail(e); }

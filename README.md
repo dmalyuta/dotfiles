@@ -73,7 +73,6 @@ installed software, and again after an update undoes one.
 | Patch | Applied to | Behavior before patch | Behavior after patch |
 | --- | --- | --- | --- |
 | `kidletime-wayland-simulate-activity.patch` | KIdleTime | After waking up by itself, the system stays awake. | It goes back to sleep. |
-| `powerdevil-undim-after-screen-loss.patch` | PowerDevil | After an idle sleep, the screen can stay dimmed. | It comes back at the brightness it had before dimming. |
 | `plasma-taskmanager-launcher-duplicate.patch` | Plasma task manager | A window coming onto this desktop can show beside its pinned icon. | It merges into the pinned icon. |
 | `flameshot-fullscreen-overlay.patch` | Flameshot | The capture overlay leaves the taskbar uncovered. | It covers the whole screen. |
 | `nvidia-pci-config-from-kthread.patch` | NVIDIA kernel module | On Linux 7.3, the GPU never sleeps. | It sleeps when idle. |

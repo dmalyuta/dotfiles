@@ -7,8 +7,8 @@ check() { return 255; }
 depends() { echo systemd; }
 
 installkernel() {
-	# The chipset's watchdog, which it asks whether it fired.
-	instmods sp5100_tco
+	# The chipset's watchdog, which it asks whether it fired, and the one it arms over the resume.
+	instmods sp5100_tco softdog
 }
 
 install() {
@@ -16,5 +16,8 @@ install() {
 	inst_script "$moddir/hibernate-trace-save" /usr/bin/hibernate-trace-save
 	inst_simple "$moddir/hibernate-trace-save.service" \
 		"$systemdsystemunitdir/hibernate-trace-save.service"
+	inst_simple "$moddir/hibernate-trace-disarm.service" \
+		"$systemdsystemunitdir/hibernate-trace-disarm.service"
 	$SYSTEMCTL -q --root "$initdir" add-wants sysinit.target hibernate-trace-save.service
+	$SYSTEMCTL -q --root "$initdir" add-wants sysinit.target hibernate-trace-disarm.service
 }

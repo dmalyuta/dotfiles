@@ -24,17 +24,25 @@ EOF
 # restore an iGPU that the initramfs set up (the screen stays black), and an NVIDIA driver loaded
 # there refuses the freeze before the resume, so the image is dropped. RPM Fusion's
 # 99-nvidia-dracut.conf already keeps NVIDIA's out.
+#
+# Also without the AMD sensor hub's driver (amd_sfh). Loaded in the initramfs, it is still setting
+# up its sensors (about 5 s) when the resume freezes the devices 2 s later. Its freeze waits for
+# that setup, which since kernel 7.3 ends by registering a device for the tablet mode switch
+# (amd_sfh.tabletmode, "parent should not be sleeping"): one the freeze never handles, so the
+# kernel waits for it forever and every resume hung with a dark screen (2026-12-03, crash log
+# from the initramfs's watchdog in scripts/sleep-debug). Nothing in the initramfs needs the
+# sensors; udev loads the driver once the system is up, as at any boot.
 set_up_initramfs_for_hibernation() {
 	local rebuild=
 	write_root_file /etc/dracut.conf.d/90-hibernate.conf <<'EOF' && rebuild=1
 # Hibernation, see scripts/configure_hardware: resume, and without amdgpu, which can't resume
-# from the initramfs.
+# from the initramfs, and amd_sfh, whose setup hangs the freeze before a resume (kernel 7.3).
 add_dracutmodules+=" resume "
-omit_drivers+=" amdgpu "
+omit_drivers+=" amdgpu amd_sfh amd_sfh_tabletmode "
 EOF
-	# Also rebuild if a past rebuild was skipped or failed, so no initramfs still has a GPU driver.
+	# Also rebuild if a past rebuild was skipped or failed, so no initramfs still has one of them.
 	sudo find /boot -maxdepth 1 -name 'initramfs-*.img' ! -name '*rescue*' -exec lsinitrd {} \; \
-		2>/dev/null | grep -q -E '/(nvidia|amdgpu)\.ko' && rebuild=1
+		2>/dev/null | grep -q -E '/(nvidia|amdgpu|amd_sfh)\.ko' && rebuild=1
 	if [ -n "$rebuild" ]; then
 		sudo dracut -f --regenerate-all
 		reboot_for "Initramfs rebuilt for hibernation"

@@ -64,9 +64,10 @@ on)
 # Debug log of hibernation, see scripts/sleep-debug in the dotfiles.
 add_dracutmodules+=" hibernate-trace "
 EOF
-	for f in module-setup.sh hibernate-trace-save hibernate-trace-save.service; do
+	for f in module-setup.sh hibernate-trace-save hibernate-trace-save.service \
+		hibernate-trace-disarm.service; do
 		mode=0755
-		[ "$f" = hibernate-trace-save.service ] && mode=0644
+		[ "${f%.service}" != "$f" ] && mode=0644
 		install_script_file "sleep-debug/dracut/hibernate-trace/$f" "$module/$f" "$mode" &&
 			rebuild=1
 	done

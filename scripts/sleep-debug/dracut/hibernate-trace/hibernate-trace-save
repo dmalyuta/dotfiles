@@ -17,6 +17,15 @@
 #   before loading it), so sleep-debug tells from it that the laptop did power off and hung coming
 #   back, and whether a kernel other than the image's loaded it (after a kernel update, the boot
 #   loader's default one).
+# - Also then: arm a watchdog over this kernel, which loads the image and hands over to it. The
+#   image's own watchdogs only run once it has taken over, so a resume that hangs before that
+#   (loading the image, or quiescing the devices for the handover) would otherwise stay hung
+#   without a trace. softdog crashes this kernel after 2 min (a resume gets through here in
+#   seconds), which saves its log to EFI variables and reboots into a fresh boot, where
+#   sleep-debug collects it. For that log, the kernel also prints each step of the resume and
+#   each device's callback. A resume that returns instead (no valid image) is followed by
+#   "hibernate-trace-save disarm" (hibernate-trace-disarm.service), and sleep-debug's boot step
+#   disarms it too.
 
 efi=/sys/firmware/efi/efivars
 var=$efi/HibernateTrace-8bc5b097-6e23-408e-9a7d-2bad8e8739d1
@@ -24,6 +33,56 @@ crash_off=$efi/HibernateCrashOff-8bc5b097-6e23-408e-9a7d-2bad8e8739d1
 tco_fired=$efi/HibernateTcoFired-8bc5b097-6e23-408e-9a7d-2bad8e8739d1
 resuming=$efi/HibernateResume-8bc5b097-6e23-408e-9a7d-2bad8e8739d1
 tmp=/run/hibernate-trace
+# The armed watchdog and the kernel settings to put back, in the form and place of the sleep-debug
+# hook's own, whose disarm step reads it too (/run is kept into the booted system).
+armed=/run/sleep-debug.watchdog
+sysctl=/proc/sys/kernel
+# As the hook's during a hibernation: reboot 5 s after a crash, crash on a stuck CPU, and print
+# the stacks of the tasks stuck waiting.
+crash_sysctls="panic=5 softlockup_panic=1 hardlockup_panic=1 panic_sys_info=blocked_tasks"
+
+# Only with efi-pstore: without it the crash's log would be lost.
+arm_watchdog() {
+	local w soft= kv k saved=
+	[ "$(cat /sys/module/pstore/parameters/backend 2>/dev/null)" = efi_pstore ] || return 0
+	modprobe -q softdog soft_margin=120 soft_panic=1 || return 0
+	for w in /sys/class/watchdog/*; do
+		[ "$(cat "$w/identity" 2>/dev/null)" = "Software Watchdog" ] && soft=/dev/${w##*/}
+	done
+	[ -c "$soft" ] || return 0
+	for kv in $crash_sysctls; do
+		k=${kv%%=*}
+		[ -w "$sysctl/$k" ] || continue
+		saved="$saved $k=$(cat "$sysctl/$k")"
+		echo "${kv#*=}" >"$sysctl/$k"
+	done
+	echo "soft=$soft tco=$saved" >"$armed"
+	echo 1 >/sys/power/pm_debug_messages
+	echo 1 >/sys/power/pm_print_times
+	# Opening it starts it, and closing it without writing V leaves it running.
+	printf x >"$soft"
+}
+
+# Writing V before closing stops it.
+disarm_watchdog() {
+	local kv
+	[ -f "$armed" ] || return 0
+	for kv in $(cat "$armed"); do
+		case $kv in
+		soft= | tco=) ;;
+		soft=* | tco=*) printf V >"${kv#*=}" ;;
+		*=*) echo "${kv#*=}" >"$sysctl/${kv%%=*}" ;;
+		esac
+	done
+	echo 0 >/sys/power/pm_print_times
+	rm -f "$armed"
+	modprobe -q -r softdog
+}
+
+if [ "${1:-}" = disarm ]; then
+	disarm_watchdog
+	exit 0
+fi
 
 # An EFI variable is its attributes (non-volatile, boot and runtime access) then its data, and
 # efivarfs takes it in a single write: dd's one block, without the truncate efivarfs refuses. Kept
@@ -79,4 +138,5 @@ chattr -i "$resuming" 2>/dev/null
 rm -f "$resuming"
 echo "$(cat /sys/class/rtc/rtc0/date /sys/class/rtc/rtc0/time 2>/dev/null | tr '\n' ' ')UTC," \
 	"boot kernel $(cat /proc/sys/kernel/osrelease)" | write_var "$resuming"
+arm_watchdog
 exit 0

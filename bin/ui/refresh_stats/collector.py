@@ -11,7 +11,8 @@ keeps, for the running boot, in ~/.cache/refresh_stats/boots/BOOT_ID:
                 dropped): 10 hours of the screen being on, however long ago they began
   min.csv       one row per minute, for the whole boot
   gaps.csv      each gap between frames that skipped a refresh (at most GAPS_PER_MINUTE a minute)
-  events.csv    sleeps, hibernations, and stretches with the screen off or nobody logged in
+  events.csv    sleeps, hibernations, and stretches with the screen off, the session locked
+                (with the screen on, or off) or nobody logged in
   modes.csv     the mode this recorded in, see below: a row at each change, with its time
   meta.json     the machine, kernel and graphics driver of the boot
   summary.json  totals over the boot, for the list of boots
@@ -25,9 +26,30 @@ login of the desktop session that this was started in, as logind has it. The col
 How a frame is judged. The time between two frames, in refresh periods, should be 1. Two or more
 is a gap that skipped refreshes: the screen showed the same picture again. A gap of over
 PAUSE_SECONDS is not that but a pause: the screen was off or the machine slept, and no frames
-were wanted. Each frame time should also sit on the refresh grid (its distance from the frame
+were wanted. Nor is a gap in which the session was locked a skip, however short: the compositor
+shows the lock screen then and not the probe's window, so a lock that is undone within a second
+(the mouse moved as the screen locked itself) would count as a second of skipped refreshes. The
+locks are heard of from the screen saver's D-Bus signal, see watch_locks. So is a gap with the
+screens off in it, which the probe tells of where the compositor does (KWin: the P lines of
+scripts/refresh-probe). The two make three kinds of events, each listed from SCREEN_OFF_SECONDS
+on: `locked` (locked, the screen on), `locked_off` (locked, the screen off) and `screen_off` (the
+screen off, not locked). Where the compositor doesn't tell of its screens, a lock is `locked`
+whatever the screen does, and frames that stop for SCREEN_OFF_SECONDS outside of one are taken
+for the screen being off. Where it does, such a stop with the screen on and no lock is neither:
+it is listed with the gaps, as a pause. Each frame time should also sit on the refresh grid (its distance from the frame
 before a whole number of periods), and be on CLOCK_MONOTONIC: it is the driver's vblank
 timestamp, which NVIDIA's driver has given on another clock.
+
+Two ratings of each second, 1 to 0. Its smoothness (the `smooth` column) is the pacing of its
+frames, whoever looks: see Bucket.rate_smoothness. How smooth it felt (`feel`) is what somebody
+at the machine would have made of it: see Bucket.rate_feel. A skipped refresh shows the picture
+that was there again, so on a screen where nothing moves it can't be seen at all; one refresh
+skipped is hardly seen even in motion, a tenth of a second is. So each gap that skipped
+refreshes counts by how the machine was in use then, which is one of USES, and by how long it
+held the picture. The use is the mouse's motion and its wheel, read from the input devices here,
+and what the probe tells of (its A lines): other input, or an app that keeps the screen awake
+without any, as a video playing does. Without those lines, all that isn't the mouse counts as
+other input.
 
 The mode says when this records: `always`, `efficient` or `off`. It is what `refresh_stats MODE`
 last set on this machine, kept in MODE_FILE, and followed here within a second of a change.
@@ -68,7 +90,7 @@ MODE_FILE = os.path.join(HOME, ".local", "state", "refresh_stats", "mode")
 MODES = ("always", "efficient", "off")
 
 PAUSE_SECONDS = 1.0     # A longer gap between frames is a pause, not skipped refreshes.
-SCREEN_OFF_SECONDS = 5  # A pause this long, without a sleep, is listed as an event.
+SCREEN_OFF_SECONDS = 5  # The screen off or the session locked for this long is listed as an event.
 OFF_GRID_MS = 0.5       # A frame further from the refresh grid counts as off it.
 WARM_UP_FRAMES = 40     # The probe's first frames aren't judged.
 HOLD_SECONDS = 2.0      # Nor is what came this long before the recording was stopped.
@@ -83,6 +105,22 @@ SMOOTH_BINS = 10        # Smoothness histogram: seconds by their smoothness, in 
 CHOPPY_RATIO = 1.5
 # This many single skipped refreshes in a second don't lower its smoothness: nobody sees them.
 FORGIVEN_SKIPS = 2
+# How a second felt, see the top. The uses of the machine in which a skipped refresh can be seen,
+# each with: how long a picture is held over its time, in ms, for that to begin to be noticed, and
+# to be noticed for sure (a hitch); and how much each refresh skipped counts towards judder, many
+# small skips in the second. Following the pointer with the eyes is where the least shows. A
+# video has its own, slower frames, so a refresh or two skipped shows less in it: a long hold as
+# much as anywhere. With the machine idle nothing does, and it is no use of these.
+USES = {
+    "mouse": (10, 100, 1.0),   # The mouse moves, or its wheel turned in the last SCROLL_SECONDS.
+    "input": (25, 150, 0.6),   # Other input in the last second: typing, clicks.
+    "watch": (30, 150, 0.5),   # No input, and an app keeps the screen awake: a video.
+}
+# Judder: the share of a second's refreshes that are skipped, counted as above, from which it
+# begins to be noticed, and is for sure.
+JUDDER_SHARES = (0.03, 0.2)
+SCROLL_SECONDS = 0.3
+FEEL_BINS = 10          # The histogram of how seconds felt, in tenths.
 
 # Which clock the frame times are on, the `clock` column: the worst seen in the row.
 CLOCK_MONOTONIC, CLOCK_RAW, CLOCK_UNKNOWN = 0, 1, 2
@@ -112,12 +150,20 @@ COLUMNS = (
     + [f"e{i}" for i in range(ERR_BINS)]
     # Added later, so after the others: files from before lack them, see Recorder.
     + ["smooth"]     # the smoothness of the row's second, or of the least smooth of its seconds
-    + [f"s{i}" for i in range(SMOOTH_BINS)])
+    + [f"s{i}" for i in range(SMOOTH_BINS)]
+    + ["feel"]       # how smooth the row's second felt, or the one of its seconds that felt worst
+    + [f"f{i}" for i in range(FEEL_BINS)])
 SUMS = ["span", "frames", "refreshes", "skipped", "long_gaps", "discarded", "pauses", "pause_s",
         "err_sum_ms", "off_grid", "m_refreshes", "m_skipped"]
 MAXES = ["worst_ms", "err_max_ms", "clock"]
-MINS = ["lag_mono_ms", "lag_raw_ms", "smooth"]
+MINS = ["lag_mono_ms", "lag_raw_ms", "smooth", "feel"]
 LAST = ["mono_raw_s", "period_ms"]
+
+
+def ramp(x, a, b):
+    """From 0 at a to 1 at b, smoothly: slow at both ends."""
+    x = max(0.0, min(1.0, (x - a) / (b - a)))
+    return x * x * (3 - 2 * x)
 
 
 class Bucket:
@@ -126,11 +172,16 @@ class Bucket:
     def __init__(self, t=0.0):
         self.v = {c: 0 for c in COLUMNS}
         self.v["t"] = t
-        self.v["lag_mono_ms"] = self.v["lag_raw_ms"] = self.v["smooth"] = None
+        self.v["lag_mono_ms"] = self.v["lag_raw_ms"] = self.v["smooth"] = self.v["feel"] = None
         self.gaps = [0] * GAP_BINS
         self.errs = [0] * ERR_BINS
         self.smooths = [0] * SMOOTH_BINS
+        self.feels = [0] * FEEL_BINS
         self.gap_sq = 0.0  # The sum of the squares of a second's gaps, for its smoothness.
+        # For how a second felt: the chance that none of its hitches was noticed, and its
+        # refreshes skipped as they count towards judder.
+        self.unnoticed = 1.0
+        self.judder = 0.0
 
     def add(self, other):
         for c in SUMS:
@@ -146,6 +197,27 @@ class Bucket:
         self.gaps = [a + b for a, b in zip(self.gaps, other.gaps)]
         self.errs = [a + b for a, b in zip(self.errs, other.errs)]
         self.smooths = [a + b for a, b in zip(self.smooths, other.smooths)]
+        self.feels = [a + b for a, b in zip(self.feels, other.feels)]
+
+    def skip(self, use, held_ms, skipped):
+        """Count a gap that skipped refreshes towards how this second felt: `use` is the use of
+        the machine then, one of USES, and held_ms how long the picture stayed over its time."""
+        begins, hitch, weight = USES[use]
+        self.unnoticed *= 1 - ramp(held_ms, begins, hitch)
+        self.judder += skipped * weight
+
+    def rate_feel(self):
+        """Rate how smooth this second felt, once it is over, 1 to 0: the chance that nobody at
+        the machine noticed anything in it. That is so if none of its hitches was noticed, each
+        by its length (see USES), nor its judder: the share of the refreshes of a whole second
+        that it skipped in use, however short each skip."""
+        refreshes, period = self.v["refreshes"], self.v["period_ms"]
+        if refreshes <= 0 or period <= 0:
+            return
+        share = self.judder / max(refreshes, round(1000 / period))
+        feel = self.unnoticed * (1 - ramp(share, *JUDDER_SHARES))
+        self.v["feel"] = feel
+        self.feels[min(FEEL_BINS - 1, int(feel * FEEL_BINS))] += 1
 
     def rate_smoothness(self):
         """Rate this second, once it is over: how smooth the screen was in it, 1 to 0.
@@ -180,13 +252,13 @@ class Bucket:
                 out.append(f"{x:.3f}".rstrip("0").rstrip("."))
             else:
                 out.append(str(x))
-        smooth = self.v["smooth"]
+        rating = lambda x: "" if x is None else f"{x:.3f}".rstrip("0").rstrip(".")
         return ",".join(out + [str(n) for n in self.gaps + self.errs]
-                        + ["" if smooth is None else f"{smooth:.3f}".rstrip("0").rstrip(".")]
-                        + [str(n) for n in self.smooths]) + "\n"
+                        + [rating(self.v["smooth"])] + [str(n) for n in self.smooths]
+                        + [rating(self.v["feel"])] + [str(n) for n in self.feels]) + "\n"
 
     def totals(self):
-        return dict(self.v, gaps=self.gaps, errs=self.errs, smooths=self.smooths)
+        return dict(self.v, gaps=self.gaps, errs=self.errs, smooths=self.smooths, feels=self.feels)
 
     @classmethod
     def from_totals(cls, d):
@@ -198,6 +270,8 @@ class Bucket:
         b.errs = (list(d.get("errs", [])) + [0] * ERR_BINS)[:ERR_BINS]
         b.v["smooth"] = d.get("smooth")
         b.smooths = (list(d.get("smooths", [])) + [0] * SMOOTH_BINS)[:SMOOTH_BINS]
+        b.v["feel"] = d.get("feel")
+        b.feels = (list(d.get("feels", [])) + [0] * FEEL_BINS)[:FEEL_BINS]
         return b
 
 
@@ -303,6 +377,44 @@ def session_started():
         return None
     m = re.match(r"t (\d+)", run(*login1, m[1], "org.freedesktop.login1.Session", "Timestamp"))
     return int(m[1]) / 1e6 if m and int(m[1]) else None
+
+
+# The signal that the session's screen saver (KDE's and GNOME's screen lockers are that) gives
+# as the session is locked and unlocked, on the session bus.
+LOCK_INTERFACE = "org.freedesktop.ScreenSaver"
+LOCK_SIGNAL = "ActiveChanged"
+
+
+def watch_locks():
+    """Start listening for the session being locked and unlocked: a `busctl monitor` that writes
+    each signal of it as a line of JSON, read by lock_change. None if it can't be run: the gaps
+    of short locks then count as skipped refreshes."""
+    try:
+        return subprocess.Popen(
+            ["busctl", "--user", "monitor", "--json=short", "--match",
+             f"type='signal',interface='{LOCK_INTERFACE}',member='{LOCK_SIGNAL}'"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+    except OSError:
+        return None
+
+
+def lock_change(line):
+    """Whether a line from watch_locks says that the session was locked (True) or unlocked
+    (False). None if it is neither."""
+    try:
+        msg = json.loads(line)
+        if msg.get("interface") != LOCK_INTERFACE or msg.get("member") != LOCK_SIGNAL:
+            return None
+        locked = msg["payload"]["data"][0]
+    except (ValueError, AttributeError, KeyError, IndexError, TypeError):
+        return None
+    return locked if isinstance(locked, bool) else None
+
+
+def locked_now():
+    """Whether the session is locked: asked once at the start, the signals tell from then on."""
+    out = run("busctl", "--user", "call", LOCK_INTERFACE, "/ScreenSaver", LOCK_INTERFACE, "GetActive")
+    return out.split() == ["b", "true"]
 
 
 class Recorder:
@@ -524,6 +636,20 @@ def main():
     mice = open_mice()
     mouse_event = struct.Struct("llHHi")
     moves = deque()  # Times the mouse moved, on CLOCK_MONOTONIC.
+    scrolls = deque()  # And those its wheel turned.
+    # How the machine is in use, as the probe tells (its A lines): each change, on
+    # CLOCK_MONOTONIC, to 2 (input), 1 (none, but an app keeps the screen awake) or 0 (idle).
+    uses = deque()
+    # What keeps the desktop off the screen, so that no frames come: [the session is locked, the
+    # screens are off]. And whether the probe tells of the screens at all.
+    away = [False, False]
+    power_known = False
+    hidden = deque()  # When either held, on CLOCK_MONOTONIC: [from, to], to None while it does.
+    segment = None    # The event that this makes now, and since when as Unix time: (kind, since).
+    away_kinds = {(True, False): "locked", (True, True): "locked_off", (False, True): "screen_off"}
+    lock_watch = watch_locks()
+    lock_fd = lock_watch.stdout.fileno() if lock_watch else None
+    lock_buf = b""
 
     stop = []
     signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
@@ -555,6 +681,60 @@ def main():
     def moved(a, b):
         return any(a <= t <= b for t in moves)
 
+    def use_in(a, b):
+        """The use of the machine from a to b on CLOCK_MONOTONIC, one of USES: the most that it
+        was put to in that time. None if it was idle."""
+        if moved(a - 0.1, b + 0.05) or any(a - SCROLL_SECONDS <= t <= b for t in scrolls):
+            return "mouse"
+        if not uses:
+            return "input"  # The probe doesn't tell: it may have been.
+        state = None
+        for t, use in uses:
+            if t <= a:
+                state = use
+            elif t <= b:
+                state = use if state is None else max(state, use)
+        return ("input", "watch", None)[2 - state] if state is not None else "input"
+
+    def hidden_in(a, b):
+        """The stretch with the session locked or the screens off that was on at some time from a
+        to b on CLOCK_MONOTONIC, if any: [from, to]."""
+        for stretch in hidden:
+            if stretch[0] <= b and (stretch[1] is None or stretch[1] >= a):
+                return stretch
+        return None
+
+    def end_segment(wall):
+        """List the event that `away` made until Unix time `wall`, if it was long enough."""
+        nonlocal segment
+        if segment is not None and wall - segment[1] >= SCREEN_OFF_SECONDS:
+            rec.event(segment[1], wall, segment[0])
+        segment = None
+
+    def set_away(at, locked=None, off=None):
+        """The session was locked or unlocked, or the screens went off or on, at `at` on
+        CLOCK_MONOTONIC: one kind of event ends there and the next begins."""
+        nonlocal segment
+        before = tuple(away)
+        if locked is not None:
+            away[0] = locked
+        if off is not None:
+            away[1] = off
+        after = tuple(away)
+        if after == before:
+            return
+        wall = at + wall_offset()
+        end_segment(wall)
+        if any(after):
+            segment = (away_kinds[after], wall)
+        if any(after) and not any(before):
+            hidden.append([at, None])
+        elif any(before) and not any(after):
+            hidden[-1][1] = at
+
+    if lock_watch and locked_now():
+        set_away(time.monotonic(), locked=True)
+
     buf = b""
     last = None        # The frame before: its time, its time on CLOCK_MONOTONIC, the offset then.
     # Gaps waiting to be counted, for HOLD_SECONDS: those still here at the end are dropped.
@@ -570,6 +750,7 @@ def main():
         nonlocal bucket, bucket_second
         if bucket is not None:
             bucket.rate_smoothness()
+            bucket.rate_feel()
             rec.second(bucket)
         bucket = bucket_second = None
 
@@ -594,10 +775,16 @@ def main():
         v["clock"] = max(v["clock"], g["clock"])
         v["mono_raw_s"] = g["mono_raw"]
         v["period_ms"] = g["period"] * 1000
+        # A gap with the session locked in it is a pause, however short: see the top.
+        explained = hidden_in(g["start"], g["end"]) is not None
+        if g["n"] > 1 and explained:
+            g["pause"] = True
         if g["pause"]:
             v["pauses"] += 1
             v["pause_s"] += g["gap"]
-            if g["gap"] < SCREEN_OFF_SECONDS and not g["slept"]:
+            # A long one is an event, and listed as that. But for one that nothing explains, with
+            # the screens known to be on.
+            if (g["gap"] < SCREEN_OFF_SECONDS or (power_known and not explained)) and not g["slept"]:
                 rec.gap(g["end"] + g["offset"], g["gap"] * 1000, 0, False, "pause")
             return
         n = g["n"]
@@ -620,13 +807,18 @@ def main():
             v["m_refreshes"] += n
             v["m_skipped"] += n - 1
         if n > 1:
+            use = use_in(g["start"], g["end"])
+            if use is not None:
+                b.skip(use, (n - 1) * g["period"] * 1000, n - 1)
             rec.gap(g["end"] + g["offset"], g["gap"] * 1000, n - 1, moving, "skip")
 
     def frame(t, mono, raw, refresh_ns):
         nonlocal last, period, waiting
         offset = wall_offset()
         if waiting is not None:
-            if time.time() - waiting >= SCREEN_OFF_SECONDS and not rec.slept(waiting, time.time()):
+            waited = time.time() - waiting
+            if (waited >= SCREEN_OFF_SECONDS and not rec.slept(waiting, time.time()) and not power_known
+                    and not hidden_in(time.monotonic() - waited, time.monotonic())):
                 rec.event(waiting, time.time(), "screen_off")
             waiting = None
         if refresh_ns:
@@ -663,13 +855,19 @@ def main():
                 # One that the kernel's log doesn't have: the gap itself.
                 if not rec.slept(last[1] + last[2], t + shift + offset):
                     rec.event(last[1] + last[2], t + shift + offset, "sleep")
-            elif gap >= SCREEN_OFF_SECONDS:
-                rec.event(last[1] + offset, t + shift + offset, "screen_off")
+            elif gap >= SCREEN_OFF_SECONDS and not power_known:
+                # The compositor doesn't tell of its screens: they were off, then. Not while the
+                # session was locked: that is listed as such, see the top. So only what came
+                # before the lock, where the screen went off first.
+                lock = hidden_in(last[1], t + shift)
+                off_until = t + shift if lock is None else lock[0]
+                if off_until - last[1] >= SCREEN_OFF_SECONDS:
+                    rec.event(last[1] + offset, off_until + offset, "screen_off")
         last = (t, t + shift, offset)
 
     def set_mode(new):
         """Record in the mode `new` from now on: with its probe, or none."""
-        nonlocal mode, probe, probe_fd, buf, last, waiting
+        nonlocal mode, probe, probe_fd, buf, last, waiting, power_known
         if probe is not None:
             probe.terminate()
             probe.stdout.close()
@@ -677,6 +875,10 @@ def main():
         probe = probe_fd = None
         # The frames of the next probe don't follow on those of this one.
         buf, last, waiting = b"", None, None
+        # Nor is it known what the screens do, until the next probe tells.
+        power_known = False
+        set_away(time.monotonic(), off=False)
+        uses.clear()
         warm_up[0] = WARM_UP_FRAMES
         rec.mode(time.time(), new, recorded_from if mode is None else None)
         mode = new
@@ -697,7 +899,8 @@ def main():
             set_mode(read_mode())
         try:
             # With `off` there is nothing to read: the mouse's motion is left where it is.
-            ready, _, _ = select.select([probe_fd] + mice if probe else [], [], [], 0.25 if probe else 1)
+            ready, _, _ = select.select(([probe_fd] + mice if probe else []) + ([lock_fd] if lock_fd is not None else []),
+                                        [], [], 0.25 if probe else 1)
         except InterruptedError:
             continue
         now = time.monotonic()
@@ -718,10 +921,30 @@ def main():
                         frame(float(f[1]), float(f[2]), float(f[3]), int(f[4]))
                     elif len(f) == 2 and f[0] == b"D":
                         discards.append(float(f[1]))
+                    elif len(f) == 3 and f[0] == b"A":
+                        uses.append((float(f[1]), int(f[2])))
+                    elif len(f) == 3 and f[0] == b"P":
+                        power_known = True
+                        set_away(float(f[1]), off=f[2] == b"0")
                     elif len(f) == 2 and f[0] == b"I":
                         # The machine is idle (the `efficient` mode): the frames stop here, and
                         # the next one doesn't follow on the last.
                         last = None
+            elif fd == lock_fd:
+                try:
+                    data = os.read(lock_fd, 65536)
+                except OSError:
+                    data = b""
+                if not data:
+                    lock_fd = None  # The listener ended: on without it.
+                    continue
+                lock_buf += data
+                *lines, lock_buf = lock_buf.split(b"\n")
+                for line in lines:
+                    change = lock_change(line)
+                    # The signal comes once per object that the screen saver has: the first counts.
+                    if change is not None:
+                        set_away(now, locked=change)
             else:
                 try:
                     data = os.read(fd, mouse_event.size * 256)
@@ -734,8 +957,20 @@ def main():
                         t = sec + usec / 1e6
                         if not moves or t - moves[-1] > 0.002:
                             moves.append(t)
+                    elif kind == 2 and code in (6, 8, 11, 12):  # The wheel, either way.
+                        scrolls.append(sec + usec / 1e6)
         while moves and moves[0] < now - 5 - HOLD_SECONDS:
             moves.popleft()
+        while scrolls and scrolls[0] < now - 5 - HOLD_SECONDS:
+            scrolls.popleft()
+        # Of the changes of use, the last one before the gaps not counted yet is still needed.
+        while len(uses) > 1 and uses[1][0] < now - 5 - HOLD_SECONDS:
+            uses.popleft()
+        # A lock or the screens being off is forgotten once the gaps around it are counted: when
+        # it ended before the oldest gap not counted yet began.
+        counted = min(pending[0]["start"] if pending else now, now - 5 - HOLD_SECONDS)
+        while hidden and hidden[0][1] is not None and hidden[0][1] < counted:
+            hidden.popleft()
         # A gap is counted once it is clear that the recording went on for HOLD_SECONDS after
         # it (by when the mouse has long had its 50 ms after it).
         while pending and pending[0]["end"] + HOLD_SECONDS < now:
@@ -751,7 +986,11 @@ def main():
 
     # The probe ended after a while without frames: the screen was off until then (as when the
     # machine goes to sleep with its screen already off, see above).
-    if "probe" in stop and last is not None and time.monotonic() - last[1] >= SCREEN_OFF_SECONDS:
+    if any(away):
+        # Locked or off to here: what is left of that is listed by the next start of this, from
+        # then.
+        end_segment(time.time())
+    elif "probe" in stop and not power_known and last is not None and time.monotonic() - last[1] >= SCREEN_OFF_SECONDS:
         # On the clock offset of that last frame, so that a sleep since then isn't counted in.
         rec.event(last[1] + last[2], time.monotonic() + last[2], "screen_off")
     # What came in the last HOLD_SECONDS is left out, see the top: only the gaps before count.
@@ -763,6 +1002,8 @@ def main():
     rec.flush_minute()
     if probe is not None:
         probe.terminate()
+    if lock_watch is not None:
+        lock_watch.terminate()
     # Without the probe (the compositor went away), have systemd start this again.
     sys.exit(1 if "probe" in stop else 0)
 

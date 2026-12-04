@@ -34,12 +34,31 @@
   --paper-check: #d6d9de;
   --shade: rgba(0, 0, 0, 0.45);
   --handle: #ffffff;
+  /* ... and that draws on them: the pens it starts with. */
+  --pen-1: #111111;
+  --pen-2: #d03b3b;
+  --pen-3: #2f6fdb;
+  --pen-4: #2e9a5b;
+  --pen-5: #e08a1e;
+  --pen-6: #8d5bd6;
+  --pen-7: #7a8794;
+  --pen-8: #ffffff;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 * { box-sizing: border-box; }
 /* Thin scrollbars: a rounded thumb on no track. */
 * { scrollbar-width: thin; scrollbar-color: var(--axis) transparent; }
+/* Where the scrollbar's parts can be styled (Chromium, WebKit), do that instead: only there can
+   the arrow buttons at its ends be left out. */
+@supports selector(::-webkit-scrollbar) {
+  * { scrollbar-width: auto; scrollbar-color: auto; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--axis); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+}
 body {
   margin: 0;
   background: var(--page);
@@ -88,6 +107,10 @@ select, input[type="number"], input[type="text"] {
 select { max-width: 320px; }
 input[type="number"] { font-variant-numeric: tabular-nums; }
 input[type="range"], input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
+input[type="color"] {
+  width: 30px; height: 24px; padding: 0; background: none; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 6px;
+}
 /* The controls at the right of the page's top line. */
 .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; color: var(--text-2); font-size: 13px; }
 .controls label, .choices label, .check { display: inline-flex; align-items: center; gap: 6px; }
@@ -106,6 +129,11 @@ input[type="range"], input[type="radio"], input[type="checkbox"] { accent-color:
 .list li.picked { background: var(--surface-2); color: var(--text-1); box-shadow: inset 3px 0 0 var(--accent); }
 .list li.none { color: var(--muted); padding-left: 0; background: none; }
 .list li button { padding: 0 7px; }
+/* Colours to pick from: a button each, its colour in --c; the one chosen is pressed. */
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.swatch { width: 26px; height: 26px; padding: 0; border-radius: 50%; background: var(--c); border-color: var(--muted); }
+.swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swatch-edit { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
 
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
@@ -163,14 +191,18 @@ td.dim { color: var(--muted); }
 .tag { display: inline-flex; align-items: center; gap: 6px; }
 
 /* A tool: a page that fills the window (<body class="tool">), with a side panel of cards
-   (.side) next to the work area (.work), which the page lays out. Both scroll on their own. */
+   (.side) next to the work area (.work), which the page lays out. The cards (.cards) scroll on
+   their own; the panel's one main action stays in view below them (.foot). */
 body.tool { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 body.tool .top, body.tool main { max-width: none; margin: 0; }
 body.tool .top { align-items: center; padding-top: 14px; padding-bottom: 12px; }
 body.tool main { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; padding-bottom: 16px; min-height: 0; }
-.side { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.side { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; min-height: 0; }
+.cards { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .side .card { flex: none; padding: 14px; }
 .side .card > .note:first-of-type { margin-top: 4px; }
+.foot { display: flex; gap: 8px; }
+.foot button { flex: 1; }
 .work { display: grid; gap: 16px; min-width: 0; min-height: 0; }
 
 #tip {

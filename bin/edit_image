@@ -19,6 +19,7 @@ Usage:
     edit_image --batch sketch \
         --erase-lasso 10,10,60,12,30,50 --crop-quad 100,50,1900,80,1880,1400,90,1390
     edit_image --batch sketch --keep-stroke 80,300,400,900,420 --keep-erase 40,600,410
+    edit_image --batch sketch --pen-stroke 6,d03b3b,300,400,900,420
 
 A directory lists its PNG, JPEG and WebP images (not those in subdirectories);
 a file lists the images in its directory, and images that appear there while
@@ -28,18 +29,23 @@ is optional.
 The web GUI shows the original and cleaned images side by side and updates
 the cleaned one as you change the settings. In Highlight mode, paint over
 the parts of the original to keep with a thick brush: everything else is
-left out, and core and min_area are set to suit the highlighted ink: core
-to the darkness that splits it from the paper, min_area to drop the specks
-that also show outside the highlights. An eraser reshapes
+left out, and floor, core and min_area are set so that the highlighted ink
+shows best: floor to the darkness the paper stays under, and core and
+min_area together, so that faint strokes stay whole and the specks (grid
+dots, dust) go (see optimize_settings). An eraser reshapes
 the highlights, and a click on a brush stroke selects it, to delete it. In
-Erase mode, draw around stray
-marks on the original to blank them out. In Crop & rotate mode, draw the crop
-box, then drag its corners (perspective), edges or inside, and straighten or
+Erase mode, draw around stray marks to blank them out, on the original or on
+the cleaned image. In Pen mode, draw on either image, in a colour of the
+palette (which the browser remembers, with the colours you change in it); an
+eraser takes away from the pen strokes, and they can be selected and
+deleted. In Crop & rotate mode, draw the crop
+box, then drag its corners (perspective: the four corners become those of
+the output rectangle), edges or inside, and straighten or
 rotate the image by 90 degrees; the crop box stays put on screen while
 straightening, as in photo apps. "Crop to ink" sets the crop box around all
 remaining ink, with a margin.
-Each setting can be typed in, or changed with the mouse wheel over it (Shift
-for single steps). Below the min-area slider, a histogram shows the sizes of
+Each setting has a slider and can be typed in. Below the min-area slider, a
+histogram shows the sizes of
 the solid ink blobs in the crop box, up to the 95th percentile (larger blobs
 are always kept); drag on it to set the range the slider covers.
 "Commit" writes the result.
@@ -49,7 +55,8 @@ stay the same when an image is processed again from its original. Erase
 lassos are x,y points and a crop quad is the x,y photo positions of the
 output's top-left, top-right, bottom-right and bottom-left corners, also in
 photo pixels (0,0 is the top-left corner of the top-left pixel). A highlight
-stroke is its width and the x,y points of its centre line, in photo pixels.
+stroke is its width and the x,y points of its centre line, in photo pixels;
+a pen stroke is the same, with its colour.
 
 Committing (or --batch) moves the original photo into a hidden
 .edit_image_originals/ directory next to it and puts the cleaned image in its
@@ -78,13 +85,22 @@ How it works:
      highlights if there are any, then crop (a crop quad is resampled into
      its output rectangle).
   6. Colour the ink by unmixing each pixel into paper and ink. Black ink
-     stays black. Filled areas get a smoothed version of their shading's
-     colour, without its texture or the grid dots.
+     stays black, also where the photo gives it a tint (setting black: in
+     warm light, black ink comes out brown; the tint of the main ink is
+     measured and taken out). Filled areas get a smoothed version of their
+     shading's colour, without its texture or the grid dots.
   7. With a white background, blend the ink over white.
+  8. Draw the pen strokes over the result.
+
+The steps work on strips of the photo in parallel, and the GUI's server keeps
+each step's result for the settings it was made with, makes only the part of
+the cleaned image that shows in the browser, and no finer than the screen
+(see Photo). What is committed is always the whole image at full size.
 
 Requires numpy, scipy and Pillow.
 """
 import argparse
+import concurrent.futures
 import datetime
 import glob
 import io
@@ -145,6 +161,10 @@ SETTINGS = {
                          "and the lines around it; 0 = off"),
     "saturation": dict(default=1.0, min=0.0, max=3.0, step=0.05, type=float,
                        help="ink colour saturation: 0 = grey, 1 = as photographed"),
+    "black": dict(default=1.0, saved_default=0.0, min=0.0, max=1.0, step=0.05, type=float,
+                  help="how far the tint of the main (darkest) ink is taken out, so "
+                       "that black ink is black also in warm light; other inks keep "
+                       "their colour; 0 = off"),
     "background": dict(default="white", saved_default="transparent",
                        choices=("white", "transparent"), type=str,
                        help="background of the cleaned image: white (opaque, with the "
@@ -155,25 +175,51 @@ DEFAULTS = {k: s["default"] for k, s in SETTINGS.items()}
 
 # Image processing ------------------------------------------------------------
 
+# Threads for the steps that work on each part of a photo by itself (numpy,
+# scipy and Pillow all let other threads run meanwhile).
+POOL = concurrent.futures.ThreadPoolExecutor(max(1, min(os.cpu_count() or 1, 16)))
+
+
+def by_rows(f, rows, margin=0):
+    """f(slice) for all `rows` image rows, worked out in strips in parallel.
+
+    `f` gets a slice of rows and returns an array with one entry per row of
+    it. A filter that looks `margin` rows up and down gets strips that much
+    larger, so that the result is the same as for the whole image at once.
+    Not for use inside a POOL task.
+    """
+    n = max(1, min(POOL._max_workers, rows // 128))
+    edges = np.linspace(0, rows, n + 1).astype(int)
+
+    def strip(i):
+        a, b = int(edges[i]), int(edges[i + 1])
+        lo, hi = max(a - margin, 0), min(b + margin, rows)
+        return f(slice(lo, hi))[a - lo:b - lo]
+    parts = list(POOL.map(strip, range(n)))
+    return parts[0] if n == 1 else np.concatenate(parts)
+
+
 def flatten(src, paper_px=SETTINGS["paper_px"]["default"]):
     """The photo at `src` as RGB (0-1) relative to the paper: paper is white.
 
     Ink areas up to about `paper_px` pixels wide are seen past when
     estimating the paper; wider ones count as (darker) paper.
     """
-    rgb = np.asarray(Image.open(src).convert("RGB")).astype(np.float32) / 255
-    flat = np.empty_like(rgb)
-    for ch in range(3):
+    rgb = np.asarray(Image.open(src).convert("RGB"))
+    flat = np.empty(rgb.shape, np.float32)
+
+    def one(ch):
         # Estimate the paper colour at low resolution, per channel (this also
         # white-balances): a grey closing removes the dark ink, and blurring
         # smooths what is left.
-        channel = rgb[..., ch]
+        channel = rgb[..., ch].astype(np.float32) / 255
         small = ndi.zoom(channel, 0.125, order=1)
         size = max(int(round(paper_px / 8)), 1)
         paper = ndi.gaussian_filter(ndi.grey_closing(small, size=size), 3)
         paper = ndi.zoom(paper, np.array(channel.shape) / np.array(paper.shape), order=1)
         paper = paper[: channel.shape[0], : channel.shape[1]]
         flat[..., ch] = np.clip(channel / np.maximum(paper, 1e-3), 0, 1)
+    list(POOL.map(one, range(3)))
     return flat
 
 
@@ -184,24 +230,69 @@ def darkness(flat):
     looks in the green and blue channels. For grey photos this is plain
     darkness.
     """
-    return 1 - flat.min(axis=2)
+    return 1 - np.minimum(np.minimum(flat[..., 0], flat[..., 1]), flat[..., 2])
 
 
-def ink_color(flat, dark, saturation=1.0, sigma=1.5):
-    """RGB colour (0-1) of the ink at each pixel.
+def ink_balance(flat, dark, ink):
+    """How much lighter than its darkest channel the main ink in mask `ink`
+    is in each channel (three shares, the darkest channel's 1), or None if
+    there is too little ink to tell.
+
+    Black ink should be as dark in every channel, but in a photo it often is
+    not: in warm light it keeps some red and loses all blue, and comes out
+    brown. The main ink is the darkest quarter of the ink (over all channels:
+    coloured ink is light in one of them), and its darkness per channel,
+    relative to its darkest, is what ink_hue divides out again: the
+    counterpart for the ink of the white balance that flatten does for the
+    paper. It is the darkness of the most tinted of the main ink (the lowest
+    tenth, per channel), so that the soft edges of strokes, which are more
+    tinted than their middle, come out black too: taking out too much cannot
+    tint black ink the other way, as no channel gets darker than the darkest.
+    """
+    depth, most = 1 - flat[ink], dark[ink]
+    if len(most) < 50:
+        return None
+    overall = depth.mean(axis=1)
+    main = overall >= np.percentile(overall, 75)
+    shares = np.percentile(depth[main] / np.maximum(most[main], 1e-6)[:, None], 10, axis=0)
+    # (To 0.01: steady while other settings change a little.)
+    return tuple(round(float(max(v, 0.3)), 2) for v in shares / max(shares.max(), 1e-6))
+
+
+def ink_hue(flat, dark, sigma=1.5, balance=None):
+    """RGB colour (0-1) of the ink at each pixel, as photographed.
 
     Each pixel is paper mixed with ink in proportion `dark`, so per channel
     flat = (1 - dark) + dark * ink. Solving for dark * ink and averaging over
     a small neighbourhood (weighted by darkness) gives faint stroke edges the
-    colour of the stroke. Black or grey ink comes out black.
+    colour of the stroke. Black or grey ink comes out black; with `balance`
+    (see ink_balance), so does ink with the tint of the main ink.
     """
-    covered = np.clip(flat - 1 + dark[..., None], 0, None)  # dark * ink
-    num = np.stack([ndi.gaussian_filter(covered[..., ch] * dark, sigma)
-                    for ch in range(3)], axis=-1)
-    den = ndi.gaussian_filter(dark * dark, sigma)
-    ink = num / np.maximum(den, 1e-6)[..., None]
-    gray = (ink @ np.array([0.299, 0.587, 0.114], np.float32))[..., None]
-    return np.clip(gray + saturation * (ink - gray), 0, 1)
+    def part(rows):
+        f, d = flat[rows], dark[rows]
+        if balance is None:
+            covered = np.clip(f - 1 + d[..., None], 0, None)  # dark * ink
+        else:  # each channel as dark as it would be without the tint
+            covered = np.clip(d[..., None] - (1 - f) / np.array(balance, np.float32), 0, None)
+        den = np.maximum(ndi.gaussian_filter(d * d, sigma), 1e-6)
+        ink = np.empty_like(f)
+        for ch in range(3):
+            ink[..., ch] = ndi.gaussian_filter(covered[..., ch] * d, sigma) / den
+        return ink
+    return by_rows(part, dark.shape[0], margin=int(4 * sigma + 0.5) + 2)
+
+
+def saturated(ink, saturation=1.0):
+    """Ink colour `ink` (see ink_hue) at `saturation`: 0 = grey, 1 = as is."""
+    def part(rows):
+        gray = (ink[rows] @ np.array([0.299, 0.587, 0.114], np.float32))[..., None]
+        return np.clip(gray + saturation * (ink[rows] - gray), 0, 1)
+    return by_rows(part, ink.shape[0])
+
+
+def ink_color(flat, dark, saturation=1.0):
+    """RGB colour (0-1) of the ink at each pixel (see ink_hue, saturated)."""
+    return saturated(ink_hue(flat, dark), saturation)
 
 
 # Shading narrower than this (in pixels) counts as lines or dots, not as an
@@ -343,30 +434,6 @@ def keep_mask(shape, strokes):
     return np.asarray(mask.filter(ImageFilter.BoxBlur(1)), np.float32) / 255
 
 
-def ink_alpha(dark, core, floor, edge_px, min_area, erase=(), lassos=(), filled=None,
-              keep=()):
-    """Ink opacity (0-1) from a darkness map, before cropping. `erase` boxes
-    and `lassos` (polygons of x,y points) are blanked out, and so is
-    everything outside the `keep` strokes (see keep_mask) if there are any.
-    The `filled` mask (see shade_fill), if given, is opaque (with slightly
-    soft edges)."""
-    labels, areas = ink_blobs(dark, core)
-    solid = np.concatenate(([False], areas >= min_area))[labels]
-    near = ndi.binary_dilation(solid, iterations=edge_px) if edge_px else solid
-    alpha = np.clip((dark - floor) / max(core - floor, 1e-6), 0, 1) * near
-    if filled is not None:
-        alpha = np.maximum(alpha, ndi.gaussian_filter(filled.astype(np.float32), 0.7))
-
-    for x0, y0, x1, y1 in erase:
-        alpha[max(y0, 0):max(y1, 0), max(x0, 0):max(x1, 0)] = 0
-    for points in lassos:
-        alpha[polygon_mask(alpha.shape, points)] = 0
-    kept = keep_mask(alpha.shape, keep)
-    if kept is not None:
-        alpha *= kept
-    return alpha
-
-
 def clamp_crop(crop, shape):
     """Crop box clipped to an image of `shape` (rows, cols), or None."""
     if crop is None:
@@ -409,29 +476,41 @@ def quad_size(quad):
     return max(int(round(w)), 1), max(int(round(h)), 1)
 
 
-def warp_quad(rgba, quad, size):
-    """Resample RGBA array `rgba` (floats 0-1) so that photo points `quad`
-    (relative to `rgba`) land on the corners of a `size` (w, h) image."""
-    w, h = size
-    # Perspective map from output x,y to input X,Y:
-    # X = (a x + b y + c) / (g x + h y + 1), Y = (d x + e y + f) / (g x + h y + 1).
+def perspective(src, dst):
+    """Coefficients a to h of the perspective map that takes the four x,y
+    points `src` to the points `dst`:
+    X = (a x + b y + c) / (g x + h y + 1), Y = (d x + e y + f) / (g x + h y + 1).
+    """
     rows, rhs = [], []
-    for (x, y), (X, Y) in zip([(0, 0), (w, 0), (w, h), (0, h)], quad):
+    for (x, y), (X, Y) in zip(src, dst):
         rows.append([x, y, 1, 0, 0, 0, -X * x, -X * y]); rhs.append(X)
         rows.append([0, 0, 0, x, y, 1, -Y * x, -Y * y]); rhs.append(Y)
-    coeffs = np.linalg.solve(np.array(rows, float), np.array(rhs, float))
-    # Resample each channel in floating point, with colour premultiplied by
-    # alpha so that transparent pixels do not bleed into the ink.
-    alpha = rgba[..., 3]
-    warp = lambda a: np.asarray(Image.fromarray(a.astype(np.float32), "F").transform(
-        (w, h), Image.Transform.PERSPECTIVE, tuple(coeffs), Image.Resampling.BICUBIC))
-    wa = np.clip(warp(alpha), 0, 1)
-    out = np.empty((h, w, 4), np.uint8)
-    for ch in range(3):
-        c = warp(rgba[..., ch] * alpha) / np.maximum(wa, 1e-6)
-        out[..., ch] = (np.clip(c, 0, 1) * 255).round()
-    out[..., 3] = (wa * 255).round()
-    return Image.fromarray(out, "RGBA")
+    return np.linalg.solve(np.array(rows, float), np.array(rhs, float))
+
+
+def mapped(coeffs, points):
+    """The x,y `points` taken through perspective map `coeffs`, as an array."""
+    a, b, c, d, e, f, g, h = coeffs
+    p = np.asarray(points, float).reshape(-1, 2)
+    x, y = p[:, 0], p[:, 1]
+    den = g * x + h * y + 1
+    return np.stack([(a * x + b * y + c) / den, (d * x + e * y + f) / den], axis=1)
+
+
+def corners(size):
+    """The corners of an image of `size` (w, h), in the order of a crop quad."""
+    w, h = size
+    return [(0, 0), (w, 0), (w, h), (0, h)]
+
+
+def output_map(crop, quad, size):
+    """The function that takes x,y photo points to pixels of the output
+    image, of `size`, for crop box `crop` or crop quad `quad` (or neither)."""
+    if quad is not None:
+        coeffs = perspective(quad, corners(size))
+        return lambda points: mapped(coeffs, points)
+    origin = crop[:2] if crop else (0, 0)
+    return lambda points: np.asarray(points, float).reshape(-1, 2) - origin
 
 
 def rotated_box(alpha, angle, pad=0):
@@ -463,18 +542,6 @@ def ink_bbox(alpha, pad=0):
             min(int(cols[-1]) + 1 + pad, w), min(int(rows[-1]) + 1 + pad, h))
 
 
-def ink_settings(settings):
-    """The settings that ink_image takes: all but those of flatten."""
-    return {k: v for k, v in settings.items() if k != "paper_px"}
-
-
-def mask_settings(settings):
-    """The settings that ink_masks takes: those of ink_image that affect
-    which pixels are ink."""
-    return {k: v for k, v in ink_settings(settings).items()
-            if k not in ("saturation", "background")}
-
-
 def on_background(image, background):
     """RGBA `image` as it is saved for setting `background`: unchanged when
     transparent; for white, blended over white (RGB, no alpha)."""
@@ -484,40 +551,90 @@ def on_background(image, background):
     return Image.alpha_composite(white, image).convert("RGB")
 
 
-def ink_masks(flat, dark, core, floor, edge_px, min_area, fill_px=0,
-              erase=(), lassos=(), keep=()):
-    """Alpha (see ink_alpha) and the masks of shade_fill (None unless
-    `fill_px`), before cropping."""
-    fill = shade_fill(flat, dark, core, floor, fill_px, min_area) if fill_px else None
-    alpha = ink_alpha(dark, core, floor, edge_px, min_area, erase, lassos,
-                      fill and fill[2], keep)
-    return alpha, fill
+# Pen strokes --------------------------------------------------------------------
+
+def pen_layer(size, strokes, to_output):
+    """The pen strokes as an RGBA image of `size` (w, h), with its colours
+    multiplied by its alpha.
+
+    `strokes` are in the order they were made: each a dict with the pen
+    `width`, its `color` ("#rrggbb") and the `points` of its centre line
+    (x,y in photo pixels, which `to_output` takes to pixels of the image),
+    with round ends and joints. One with `erase` set is of the eraser
+    instead: it takes away from the strokes before it.
+    """
+    layer = Image.new("RGBA", size, (0, 0, 0, 0))
+    for s in strokes:
+        pts, r = to_output(s["points"]), s["width"] / 2
+        x0, y0 = (max(int(v), 0) for v in np.floor(pts.min(axis=0) - r - 1))
+        x1, y1 = (min(int(v), n) for v, n in zip(np.ceil(pts.max(axis=0) + r + 1), size))
+        if x1 <= x0 or y1 <= y0:
+            continue
+        # Drawn larger and scaled down, for smooth edges.
+        ss = 4 if (x1 - x0) * (y1 - y0) <= 4e6 else 2
+        mask = Image.new("L", ((x1 - x0) * ss, (y1 - y0) * ss), 0)
+        draw = ImageDraw.Draw(mask)
+        line, R = [((x - x0) * ss, (y - y0) * ss) for x, y in pts], r * ss
+        if len(line) > 1:
+            draw.line(line, fill=255, width=max(int(round(2 * R)), 1))
+        for x, y in line:
+            draw.ellipse((x - R, y - R, x + R, y + R), fill=255)
+        ink = (0, 0, 0, 0) if s.get("erase") else (*bytes.fromhex(s["color"][1:]), 255)
+        # Pasting blends all four channels: over a layer multiplied by its
+        # alpha, that is the stroke painted over it, or taken away from it.
+        layer.paste(ink, (x0, y0), mask.reduce(ss))
+    return layer
 
 
-def colored(flat, dark, saturation, fill=None):
-    """Ink colour (see ink_color), with the filled areas of `fill` (the
-    masks of shade_fill, if any) in the smoothed colour of their shading."""
-    color = ink_color(flat, dark, saturation)
-    if fill is not None and fill[2].any():
-        shaded, lines, filled = fill
-        color[filled] = fill_color(color, fill_source(shaded, lines))[filled]
-    return color
+def draw_pen(image, strokes, to_output):
+    """Cleaned `image` (RGB, or RGBA) with the pen `strokes` drawn over it
+    (see pen_layer)."""
+    layer = pen_layer(image.size, strokes, to_output)
+    box = layer.getbbox()
+    if not box:
+        return image
+    top = np.asarray(layer.crop(box)).astype(np.float32)
+    under = np.asarray(image.crop(box)).astype(np.float32)
+    through = 1 - top[..., 3:] / 255
+    if image.mode == "RGB":
+        out = top[..., :3] + under * through
+    else:
+        rest = under[..., 3:] * through  # alpha left of what is underneath
+        alpha = top[..., 3:] + rest
+        out = np.concatenate([(top[..., :3] * 255 + under[..., :3] * rest)
+                              / np.maximum(alpha, 1e-6), alpha], axis=-1)
+    image = image.copy()
+    image.paste(Image.fromarray(np.clip(out.round(), 0, 255).astype(np.uint8)), box[:2])
+    return image
 
 
 # Settings from highlights -------------------------------------------------------
 
-# How much more a blob of noise kept counts than a wanted mark dropped.
-NOISE_WEIGHT = 2
-# The largest blob that can be a speck, as a share of the square of the
-# highlighted ink's stroke width.
-SPECK = 0.25
+# How much more a pixel of a speck that shows counts than one of ink lost.
+NOISE_WEIGHT = 10
+# Paper is judged this far (in pixels) from any ink, clear of stroke edges.
+PAPER_GAP = 6
+# floor is this many standard deviations of the paper's darkness above its
+# median: about 1 paper pixel in 200 is darker.
+PAPER_SIGMAS = 2.5
+# Blobs count as near a darkness level if their darkest pixel is within this.
+PEAK_NEAR = 0.04
+# A faint blob up to this many times the usual size of the faint blobs is a
+# speck; a larger one is a faint stroke.
+SPECK_SIZES = 3
+# core is as high as it can be while showing all but this share of the ink
+# that the best choice shows.
+INK_SLACK = 0.02
+# core is at least this much above floor: stroke edges fade over that range,
+# and come out hard and jagged over less.
+SOFT_EDGE = 0.12
 
 
 def region_mask(shape, erase=(), lassos=(), crop=None, quad=None):
     """Boolean mask of the pixels of an image of `shape` (rows, cols) that can
     reach the output: inside the crop box or quad, outside the erase areas."""
     if quad is not None:
-        region = polygon_mask(shape, quad)
+        region = polygon_mask(shape, quad).copy()
     elif crop is not None:
         x0, y0, x1, y1 = clamp_crop(crop, shape)
         region = np.zeros(shape, bool)
@@ -543,102 +660,403 @@ def split_level(values, lo, hi, bins=100):
     return float(edges[1:][np.argmax(between)])
 
 
-def optimize_settings(dark, kept, region):
-    """The OPTIMIZED settings for showing the ink under the highlights and
-    nothing else, as a dict, with a one-line description of what was found.
+def blob_peaks(dark, labels, n):
+    """The darkness of the darkest pixel of each of the `n` blobs of label
+    image `labels` (blob i: entry i - 1)."""
+    peaks = np.zeros(n + 1, np.float32)
+    np.maximum.at(peaks, labels.ravel(), dark.ravel())
+    return peaks[1:]
 
-    `dark` is the darkness map, `kept` the highlighted part (see keep_mask)
-    and `region` the pixels that count (see region_mask). Raises ValueError
-    if there is nothing to go on.
+
+def optimize_settings(dark, kept, region, edge_px=SETTINGS["edge_px"]["default"]):
+    """The settings that show the ink under the highlights best, and nothing
+    else there: a dict, with a one-line description of what was found.
+
+    `dark` is the darkness map, `kept` the highlighted part (see keep_mask),
+    `region` the pixels that count (see region_mask) and `edge_px` the
+    setting, which stays as it is. Raises ValueError if there is nothing to
+    go on.
 
     The highlights cut away everything outside them, so the settings only
-    have to suit what is under them: mostly paper, and the ink.
-      - core is the darkness that best splits the highlighted pixels into
-        paper and ink (Otsu's method). It follows the ink: about 0.4 for a
-        black pen, lower for pencil or light colours.
-      - min_area removes specks. What is outside the highlights is not
-        wanted, so the solid blobs there show what the unwanted blobs under
-        the highlights look like: as many per area are expected there.
-        min_area is the size from which the blobs under the highlights
-        outnumber those, by a factor of NOISE_WEIGHT, so that it keeps more
-        marks than it lets specks through. It stays under SPECK times the
-        square of the ink's stroke width, the size of the smallest dot the
-        pen makes: whatever is outside, a larger blob is a mark.
+    have to suit what is under them: paper, the ink, and specks that are
+    fainter than the ink (grid dots, dust, writing that shows through).
+      - floor is the darkness that the paper stays under: PAPER_SIGMAS
+        standard deviations above the median of the paper pixels that are
+        clear of any ink. Below it, strokes get a grey rim of paper; above
+        it, they lose their soft edges.
+      - What is darker than floor falls into blobs, each as dark as its
+        darkest pixel: pen strokes are dark, specks faint, and few blobs are
+        in between. The blobs fainter than that gap, and no larger than
+        SPECK_SIZES times the usual one of them, are the specks (a large
+        faint blob is a faint stroke); the others are the ink.
+      - core and min_area are chosen together, by what they show: the ink
+        pixels shown (within edge_px of solid ink in a blob of min_area or
+        more) less NOISE_WEIGHT times the solid pixels of specks. A low core
+        keeps faint strokes whole, but leaves more of each speck for min_area
+        to remove, and makes strokes bolder and harder edged. So core is the
+        highest level, from SOFT_EDGE above floor up to the gap, that shows
+        all but INK_SLACK of what the best choice shows, with the min_area
+        that is best for it.
     """
     inside = (kept > 0.5) & region
-    outside = region & ~inside
-    n_in, n_out = int(inside.sum()), int(outside.sum())
-    if not n_in:
+    rows, cols = np.nonzero(inside.any(axis=1))[0], np.nonzero(inside.any(axis=0))[0]
+    if not len(rows):
         raise ValueError("nothing is highlighted inside the crop")
+    sub = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
+    dark, inside = dark[sub], inside[sub]
+    values = dark[inside]
+    split = split_level(values, 0.05, 0.95)
+    if not (values > split).any():
+        raise ValueError("there is no ink under the highlights")
+
+    spec = SETTINGS["floor"]
+    inkish = by_rows(lambda r: ndi.binary_dilation(dark[r] > split, iterations=PAPER_GAP),
+                     dark.shape[0], PAPER_GAP)
+    paper = dark[inside & ~inkish]
+    if paper.size < 100:  # hardly any paper: what is lighter than the ink
+        paper = values[values <= split]
+    middle, high = np.percentile(paper, (50, 84.13))  # the median, and 1 sigma above
+    floor = float(np.ceil((middle + PAPER_SIGMAS * (high - middle)) * 100) / 100)
+    floor = round(min(max(floor, spec["min"]), spec["max"], split), 2)
+
+    # Blobs darker than the paper, how dark each gets, and the gap between
+    # the faint ones and the ink.
+    eight = np.ones((3, 3))
+    blobs, n = ndi.label((dark > floor) & inside, structure=eight)
+    sizes = np.bincount(blobs.ravel())[1:]
+    peaks = blob_peaks(dark, blobs, n)
+    ink = float(np.median(values[values > split]))  # how dark the ink is
     spec = SETTINGS["core"]
-    core = round(split_level(dark[inside], spec["min"], spec["max"]), 2)
+    lowest = max(floor + SOFT_EDGE, spec["min"])
+    levels = np.arange(round(lowest * 100), round(min(ink, spec["max"]) * 100) + 1) / 100
+    if not len(levels):
+        core = round(float(min(max(split, spec["min"]), spec["max"])), 2)
+        return ({"floor": floor, "core": core, "min_area": 1},
+                f"paper is lighter than {floor:g}, ink darker than {core:g}")
+    counted = np.sort(peaks[sizes >= 4])
+    near = (np.searchsorted(counted, levels + PEAK_NEAR, "right")
+            - np.searchsorted(counted, levels - PEAK_NEAR, "left"))
+    gap = levels[near <= 1.5 * near.min() + 1]
+    gap = float(gap[np.argmin(np.abs(gap - split))])
+    faint = peaks < gap
+    usual = np.median(sizes[faint & (sizes >= 4)]) if (faint & (sizes >= 4)).any() else 0
+    speck = np.concatenate(([False], faint & (sizes <= SPECK_SIZES * usual)))
 
-    # Blobs mostly under the highlights (`mine`) and the others, from the
-    # largest down: keeping the blobs up to each one scores the marks kept
-    # less the specks expected among them and those let through.
-    labels, areas = ink_blobs(np.where(region, dark, 0), core)
-    if not len(areas) or not n_out:
-        return {"core": core, "min_area": 1}, f"ink is darker than {core:g}"
-    ink = np.bincount(labels[inside], minlength=len(areas) + 1)[1:]
-    order = np.argsort(-areas, kind="stable")
-    areas, mine = areas[order], (2 * ink >= areas)[order]
-    score = np.cumsum(mine) - NOISE_WEIGHT * n_in / n_out * np.cumsum(~mine)
-    last = np.r_[areas[1:] != areas[:-1], True]  # min_area takes whole sizes
-    score, least = score[last], areas[last]
-    # A stroke's width is twice its area over the length of its outline.
-    solid = np.concatenate(([False], 2 * ink >= np.bincount(labels.ravel())[1:]))[labels]
-    width = 2 * solid.sum() / max(int((solid & ~ndi.binary_erosion(solid)).sum()), 1)
-    score[least > max(SPECK * width * width, 1)] = -np.inf
-    score[-1] = max(score[-1], -1e9)  # all blobs is always possible
-    # The smallest of the best; all blobs is min_area 1.
-    i = len(score) - 1 - int(np.argmax(score[::-1]))
-    min_area = 1 if i == len(score) - 1 else int(least[i])
-    min_area = min(min_area, SETTINGS["min_area"]["max"])
-    dropped = int(mine.sum() - np.cumsum(mine)[last][i])
-    what = f"ink is darker than {core:g}"
+    # The ink there is to show: what the lowest core tried makes solid.
+    tried = np.unique(np.round(np.r_[np.arange(max(lowest, split - 0.1), gap, 0.03), gap], 2))
+    wanted = (dark > tried[0]) & inside & ~speck[blobs]
+    total = max(int(wanted.sum()), 1)
+    reach = 2 * edge_px + 1
+
+    def choice(core):
+        """The best min_area for `core`, and its score."""
+        solid, n = ndi.label((dark > core) & inside, structure=eight)
+        if not n:
+            return -np.inf, 1
+        # The solid blobs numbered by size, the largest last, so that an ink
+        # pixel near several of them counts for the largest: a fragment next
+        # to a stroke shows nothing that the stroke does not.
+        areas = np.bincount(solid.ravel(), minlength=n + 1)[1:]
+        order = np.argsort(areas, kind="stable")
+        number = np.zeros(n + 1, np.int32)
+        number[order + 1] = np.arange(1, n + 1)
+        solid, areas = number[solid], areas[order]
+        # Whether each one is (part of) a speck, and the ink it shows.
+        # (A solid blob is inside one blob: the one at any of its pixels.)
+        within = np.zeros(n + 1, blobs.dtype)
+        within[solid.ravel()] = blobs.ravel()
+        specks = speck[within[1:]]
+        shows = np.bincount(ndi.maximum_filter(solid, size=reach)[wanted], minlength=n + 1)[1:]
+        gain = np.where(specks, -float(NOISE_WEIGHT) * areas, shows)
+        # The score of keeping the blobs from each size up; the smallest of
+        # the best sizes (all blobs is min_area 1).
+        score = np.cumsum(gain[::-1])[::-1]
+        sizes = np.nonzero(np.r_[True, areas[1:] != areas[:-1]])[0]
+        i = int(sizes[np.argmax(score[sizes])])
+        return float(score[i]), int(areas[i]) if i else 1
+
+    found = list(POOL.map(choice, tried))
+    best = max(score for score, _ in found)
+    core, (_, min_area) = [(c, f) for c, f in zip(tried, found)
+                           if f[0] >= best - INK_SLACK * total][-1]
+    core, min_area = round(float(core), 2), min(min_area, SETTINGS["min_area"]["max"])
+    what = f"paper is lighter than {floor:g}, ink darker than {core:g}"
     if min_area > 1:
-        what += (f"; blobs under {min_area} px are mostly specks"
-                 + (f" ({dropped} dropped under the highlights)" if dropped else ""))
-    return {"core": core, "min_area": min_area}, what
+        what += f"; blobs under {min_area} px are specks"
+    return {"floor": floor, "core": core, "min_area": min_area}, what
 
 
-def ink_image(flat, core, floor, edge_px, min_area, saturation, fill_px=0,
-              erase=(), crop=None, quad=None, lassos=(), background="transparent",
-              keep=()):
-    """Cleaned image of flattened photo `flat`: ink colour, alpha from
-    darkness; RGBA, or RGB blended over white for `background` "white".
+# Cleaning a photo -------------------------------------------------------------
 
-    Only what is under the `keep` strokes (see keep_mask), if any, is left.
-    `crop` (x0,y0,x1,y1 in pixels of the original) keeps only that region.
-    `quad` (four x,y photo points: the output's top-left, top-right,
-    bottom-right and bottom-left corners) instead resamples the region it
-    encloses into a rectangle; it takes precedence over `crop`.
+# How much more than what the GUI shows of the cleaned image is made, on each
+# side, as a share of what it shows: panning a little needs no new image.
+VIEW_MARGIN = 0.5
+
+
+def view_region(view, size):
+    """The part x0,y0,x1,y1 of an output image of `size` (w, h) to make for
+    the GUI's `view`, and the whole number to reduce it by.
+
+    `view` is a dict with the `scale` of the image on screen (screen pixels
+    per image pixel) and the `box` of it that shows (in output pixels; None:
+    all of it); None is the whole image as it is.
     """
-    dark = darkness(flat)
-    alpha, fill = ink_masks(flat, dark, core, floor, edge_px, min_area, fill_px,
-                            erase, lassos, keep)
-    masks = lambda sub: fill and tuple(m[sub] for m in fill)
-    if quad is not None and quad_box(quad) is None:
-        # Colour and resample only around the quad (margin for both filters).
-        x0, y0, x1, y1 = quad_bbox(quad, alpha.shape)
-        h, w = alpha.shape
-        x0, y0, x1, y1 = max(x0 - 8, 0), max(y0 - 8, 0), min(x1 + 8, w), min(y1 + 8, h)
-        sub = (slice(y0, y1), slice(x0, x1))
-        rgba = np.concatenate([colored(flat[sub], dark[sub], saturation, masks(sub)),
-                               alpha[sub][..., None]], axis=-1)
-        return on_background(warp_quad(rgba, [(x - x0, y - y0) for x, y in quad],
-                                       quad_size(quad)), background)
-    if quad is not None:
-        crop = quad_box(quad)
-    crop = clamp_crop(crop, alpha.shape)
-    sub = (slice(None), slice(None))
-    if crop:
-        x0, y0, x1, y1 = crop
-        sub = (slice(y0, y1), slice(x0, x1))
-    out = np.empty(alpha[sub].shape + (4,), np.uint8)
-    out[..., :3] = (colored(flat[sub], dark[sub], saturation, masks(sub)) * 255).round()
-    out[..., 3] = (alpha[sub] * 255).round()
-    return on_background(Image.fromarray(out, "RGBA"), background)
+    w, h = size
+    if not view:
+        return (0, 0, w, h), 1
+    k = int(min(max(1 / max(view["scale"], 1e-6), 1), 64))
+    x0, y0, x1, y1 = view["box"] or (0, 0, w, h)
+    mx, my = (x1 - x0) * VIEW_MARGIN, (y1 - y0) * VIEW_MARGIN
+    x0, y0 = (max(int((v - m) // k) * k, 0) for v, m in ((x0, mx), (y0, my)))
+    x1, y1 = (min(int(-(-(v + m) // k)) * k, n) for v, m, n in ((x1, mx, w), (y1, my, h)))
+    if x1 <= x0 or y1 <= y0:  # nothing of it shows
+        return (0, 0, min(k, w), min(k, h)), k
+    return (x0, y0, x1, y1), k
+
+
+class Photo:
+    """A flattened photo and the steps of cleaning it.
+
+    Each step is kept with what it was last made for, so that a change to
+    one setting redoes only what depends on it: the GUI asks for the image
+    again on every move of a slider.
+    """
+
+    def __init__(self, flat):
+        self.flat = flat
+        self.dark = darkness(flat)
+        self.shape = self.dark.shape
+        self.steps = {}  # step name -> (what it was made for, result)
+        self.making = {}  # step name -> lock held while it is made
+        self.lock = threading.Lock()
+
+    def step(self, name, key, make):
+        """The result of step `name` for `key`: the one kept, or made anew
+        (once, also when several requests want it at the same time)."""
+        with self.lock:
+            making = self.making.setdefault(name, threading.Lock())
+        with making:
+            with self.lock:
+                hit = self.steps.get(name)
+            if hit is not None and hit[0] == key:
+                return hit[1]
+            value = make()
+            with self.lock:
+                self.steps[name] = (key, value)
+            return value
+
+    def forget(self):
+        """Drop the kept steps (they take a few times the photo's memory)."""
+        with self.lock:
+            self.steps.clear()
+
+    def blobs(self, core):
+        """The solid ink blobs for `core` (see ink_blobs)."""
+        return self.step("blobs", core, lambda: ink_blobs(self.dark, core))
+
+    def near(self, core, min_area, edge_px):
+        """Mask of the pixels within `edge_px` of solid ink in blobs of at
+        least `min_area` pixels."""
+        def make():
+            labels, areas = self.blobs(core)
+            big = np.concatenate(([False], areas >= min_area))
+
+            def part(rows):
+                solid = big[labels[rows]]
+                return ndi.binary_dilation(solid, iterations=edge_px) if edge_px else solid
+            return by_rows(part, self.shape[0], edge_px)
+        return self.step("near", (core, min_area, edge_px), make)
+
+    def fill(self, settings):
+        """The masks of shade_fill and `filled` with slightly soft edges
+        (0-1), or None without fill_px."""
+        key = tuple(settings[k] for k in ("core", "floor", "fill_px", "min_area"))
+        if not settings["fill_px"]:
+            return None
+
+        def make():
+            masks = shade_fill(self.flat, self.dark, *key)
+            return (*masks, ndi.gaussian_filter(masks[2].astype(np.float32), 0.7))
+        return self.step("fill", key, make)
+
+    def gone(self, erase, lassos):
+        """Mask of the erase boxes and lassos, or None without any."""
+        if not erase and not lassos:
+            return None
+
+        def make():
+            gone = np.zeros(self.shape, bool)
+            for x0, y0, x1, y1 in erase:
+                gone[max(y0, 0):max(y1, 0), max(x0, 0):max(x1, 0)] = True
+            for points in lassos:
+                gone |= polygon_mask(self.shape, points)
+            return gone
+        return self.step("gone", json.dumps([erase, lassos]), make)
+
+    def kept(self, keep):
+        """The highlighted part (see keep_mask), or None without highlights."""
+        return self.step("kept", json.dumps(keep), lambda: keep_mask(self.shape, keep))
+
+    def alpha(self, box, settings, erase=(), lassos=(), keep=()):
+        """Ink opacity (0-1) of the photo pixels in `box` (x0,y0,x1,y1).
+
+        It follows the darkness, from `floor` to `core`, within `edge_px` of
+        solid ink. Filled areas (see shade_fill) are opaque, with slightly
+        soft edges. `erase` boxes and `lassos` (polygons of x,y points) are
+        blanked out, and so is everything outside the `keep` strokes (see
+        keep_mask) if there are any.
+        """
+        core, floor = settings["core"], settings["floor"]
+        sub = (slice(box[1], box[3]), slice(box[0], box[2]))
+        dark = self.dark[sub]
+        near = self.near(core, settings["min_area"], settings["edge_px"])[sub]
+        fill, gone, kept = self.fill(settings), self.gone(erase, lassos), self.kept(keep)
+
+        def part(rows):
+            alpha = np.clip((dark[rows] - floor) / max(core - floor, 1e-6), 0, 1) * near[rows]
+            if fill is not None:
+                alpha = np.maximum(alpha, fill[3][sub][rows])
+            if gone is not None:
+                alpha[gone[sub][rows]] = 0
+            if kept is not None:
+                alpha *= kept[sub][rows]
+            return alpha
+        return by_rows(part, dark.shape[0])
+
+    def balance(self, settings, erase=(), lassos=(), keep=(), crop=None, quad=None):
+        """The tint of the main ink to take out (see ink_balance), as far as
+        setting `black` says, or None for none. The main ink is that of the
+        part that reaches the output: in the crop, under the highlights, not
+        erased."""
+        strength = settings["black"]
+        if not strength:
+            return None
+
+        def make():
+            # Every other pixel each way is plenty to go by.
+            ink = region_mask(self.shape, erase, lassos, crop, quad)[::2, ::2]
+            ink &= self.dark[::2, ::2] > settings["core"]
+            kept = self.kept(keep)
+            if kept is not None:
+                ink &= kept[::2, ::2] > 0.5
+            return ink_balance(self.flat[::2, ::2], self.dark[::2, ::2], ink)
+        shares = self.step("balance", json.dumps([settings["core"], erase, lassos, keep,
+                                                  crop, quad]), make)
+        return shares and tuple(1 - strength * (1 - v) for v in shares)
+
+    def color(self, box, settings, balance=None):
+        """Ink colour (RGB, 0-255) of the photo pixels in `box` (see
+        ink_hue), with the tint `balance` taken out (see ink_balance) and
+        filled areas (see shade_fill) in the smoothed colour of their
+        shading."""
+        sub = (slice(box[1], box[3]), slice(box[0], box[2]))
+        fill = self.fill(settings)
+
+        def make():
+            hue = self.step("hue", (box, balance), lambda: ink_hue(
+                self.flat[sub], self.dark[sub], balance=balance))
+            color = saturated(hue, settings["saturation"])
+            if fill is not None and fill[2][sub].any():
+                shaded, lines, filled = (m[sub] for m in fill[:3])
+                color[filled] = fill_color(color, fill_source(shaded, lines))[filled]
+            return by_rows(lambda rows: (color[rows] * 255).round().astype(np.uint8),
+                           color.shape[0])
+        key = (box, balance, settings["saturation"],
+               fill is not None and tuple(settings[k] for k in ("core", "floor", "fill_px",
+                                                                "min_area")))
+        return self.step("color", key, make)
+
+    def warped(self, quad, size, region, k, balance, *masks):
+        """The part `region` of the RGBA image of `size` (w, h) that crop
+        quad `quad` is resampled into, reduced by the whole number `k`
+        (`balance`: what color takes; `masks`: what alpha takes after the
+        box)."""
+        rx0, ry0, rx1, ry1 = region
+        # The part of the photo that is needed, with a margin for the
+        # resampling and the colour's filter.
+        there = mapped(perspective(corners(size), quad),
+                       [(rx0, ry0), (rx1, ry0), (rx1, ry1), (rx0, ry1)])
+        x0, y0, x1, y1 = quad_bbox(there, self.shape)
+        h, w = self.shape
+        box = max(x0 - 8, 0), max(y0 - 8, 0), min(x1 + 8, w), min(y1 + 8, h)
+        alpha, color = self.alpha(box, *masks), self.color(box, masks[0], balance)
+        # Resample each channel in floating point, with colour premultiplied
+        # by alpha so that transparent pixels do not bleed into the ink.
+        ink = by_rows(lambda rows: color[rows] * (alpha[rows] / 255)[..., None], alpha.shape[0])
+        planes = [Image.fromarray(alpha)] + [Image.fromarray(ink[..., ch]) for ch in range(3)]
+        if k > 1:
+            # Reduce the photo first, then resample between the reduced
+            # photo and the reduced output: far fewer pixels to work out.
+            planes = list(POOL.map(lambda plane: plane.reduce(k), planes))
+            rx0, ry0, rx1, ry1 = rx0 // k, ry0 // k, -(-rx1 // k), -(-ry1 // k)
+        a, b, c, d, e, f, g, hh = perspective(
+            [(x / k, y / k) for x, y in corners(size)],
+            [((x - box[0]) / k, (y - box[1]) / k) for x, y in quad])
+
+        def part(rows):
+            # The map for output pixels counted from this strip's corner.
+            ox, oy = rx0, ry0 + rows.start
+            den = 1 + g * ox + hh * oy
+            coeffs = tuple(v / den for v in (a, b, a * ox + b * oy + c,
+                                             d, e, d * ox + e * oy + f, g, hh))
+            warp = lambda plane: np.asarray(plane.transform(
+                (rx1 - rx0, rows.stop - rows.start), Image.Transform.PERSPECTIVE, coeffs,
+                Image.Resampling.BICUBIC))
+            wa = np.clip(warp(planes[0]), 0, 1)
+            out = np.empty(wa.shape + (4,), np.uint8)
+            for ch in range(3):
+                out[..., ch] = (np.clip(warp(planes[ch + 1]) / np.maximum(wa, 1e-6), 0, 1)
+                                * 255).round()
+            out[..., 3] = (wa * 255).round()
+            return out
+        return Image.fromarray(by_rows(part, ry1 - ry0))
+
+    def render(self, settings, erase=(), lassos=(), keep=(), crop=None, quad=None,
+               pen=(), view=None):
+        """The cleaned image: ink colour, alpha from darkness; RGBA, or RGB
+        blended over white for a "white" background.
+
+        Only what is under the `keep` strokes (see keep_mask), if any, is
+        left. `crop` (x0,y0,x1,y1 in pixels of the original) keeps only that
+        region. `quad` (four x,y photo points: the output's top-left,
+        top-right, bottom-right and bottom-left corners) instead resamples
+        the region it encloses into a rectangle; it takes precedence over
+        `crop`. The `pen` strokes (see pen_layer) are drawn over the result.
+
+        For the GUI, `view` (see view_region) asks for only the part that
+        shows, no finer than the screen, and without the pen strokes (which
+        the GUI draws itself). Returns the image, the part x0,y0,x1,y1 of the
+        whole output that it shows, and the whole output's size (w, h).
+        """
+        if quad is not None and quad_box(quad):
+            crop, quad = quad_box(quad), None
+        if quad is None:
+            h, w = self.shape
+            crop = clamp_crop(crop, self.shape) or (0, 0, w, h)
+            size = (crop[2] - crop[0], crop[3] - crop[1])
+        else:
+            size = quad_size(quad)
+        region, k = view_region(view, size)
+        masks = (settings, erase, lassos, keep)
+        balance = self.balance(settings, erase, lassos, keep, crop, quad)
+        if quad is None:
+            box = tuple(v + crop[i % 2] for i, v in enumerate(region))
+            alpha, color = self.alpha(box, *masks), self.color(box, settings, balance)
+
+            def part(rows):
+                out = np.empty(alpha[rows].shape + (4,), np.uint8)
+                out[..., :3] = color[rows]
+                out[..., 3] = (alpha[rows] * 255).round()
+                return out
+            image = Image.fromarray(by_rows(part, alpha.shape[0]))
+            if k > 1:  # before the background: less to blend
+                image = image.reduce(k)
+        else:
+            image = self.warped(quad, size, region, k, balance, *masks)
+        image = on_background(image, settings["background"])
+        if view is None and pen:
+            image = draw_pen(image, pen, output_map(crop, quad, size))
+        return image, region, size
 
 
 # Image files -----------------------------------------------------------------
@@ -732,10 +1150,12 @@ def source_of(path):
     return find_original(path) or path
 
 
-def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=(), keep=()):
+def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=(), keep=(),
+           pen=()):
     """Write cleaned `image` for image `path`, moving the original aside, and
-    save the settings, erase boxes and lassos, highlight strokes, and crop
-    box or quad it was made with (with a quad, `crop` is the box around it).
+    save the settings, erase boxes and lassos, highlight and pen strokes, and
+    crop box or quad it was made with (with a quad, `crop` is the box around
+    it).
 
     Returns a one-line description of what happened.
     """
@@ -755,7 +1175,7 @@ def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=(), k
         original.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(path, original)
     tmp.replace(target)
-    save_state(path, settings, erase, crop, gui, quad, lassos, keep)
+    save_state(path, settings, erase, crop, gui, quad, lassos, keep, pen)
 
     what = "Cleaned again from the original" if recleaning else "Original moved to"
     return f"Saved new {shown(target)}. {what} {shown(original)}."
@@ -770,20 +1190,22 @@ def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=(), k
 #   {"format": 1, "written_by": "edit_image",
 #    "committed": "2026-10-31T16:20:00+01:00",
 #    "settings": {"paper_px": 400, "core": 0.4, "floor": 0.12, "edge_px": 3,
-#                 "min_area": 1, "fill_px": 0, "saturation": 1.0,
+#                 "min_area": 1, "fill_px": 0, "saturation": 1.0, "black": 1.0,
 #                 "background": "white"},
 #    "erase": [[720, 810, 760, 841]],
 #    "erase_lassos": [[[10, 10], [60, 12], [30, 50]]],
 #    "keep_strokes": [{"width": 80, "points": [[300, 400], [900, 420]]},
 #                     {"width": 40, "points": [[600, 410]], "erase": true}],
+#    "pen_strokes": [{"width": 6, "color": "#d03b3b", "points": [[300, 400], [900, 420]]},
+#                    {"width": 20, "points": [[600, 410]], "erase": true}],
 #    "crop": [90, 50, 1900, 1400],
 #    "crop_quad": {"corners": [[100, 50], [1900, 80], [1880, 1400], [90, 1390]],
 #                  "crop": [90, 50, 1900, 1400]},
 #    "gui": {"min_area_window": [1, 2000], "crop_angle": 0}}
 #
 # Settings added later have a `saved_default` for files without them:
-# paper_px 72, fill_px 0 and background "transparent" reproduce the images
-# made before they existed. A setting whose default changed since (core was
+# paper_px 72, fill_px 0, black 0 and background "transparent" reproduce the
+# images made before they existed. A setting whose default changed since (core was
 # 0.55, min_area 120) has its first default as `saved_default`. Settings are
 # numbers, except those with `choices` (background), which are one of these
 # strings.
@@ -793,7 +1215,10 @@ def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=(), k
 # brush width and the points of its centre line in photo pixels; one with
 # "erase" true is of the eraser, and takes away from those before it (see
 # keep_mask). A version that does not know them commits the whole photo and
-# leaves them in the file. A crop quad (added after "crop") lists the photo positions
+# leaves them in the file. Pen strokes (added later still; see pen_layer) are
+# drawn over the cleaned image and are the same, with the pen's colour as
+# "#rrggbb" (an eraser stroke has none); a version that does not know them
+# commits the image without them and leaves them in the file. A crop quad (added after "crop") lists the photo positions
 # of the output's top-left, top-right, bottom-right and bottom-left corners.
 # Versions that know quads write the box around it as "crop", for versions
 # that do not, and repeat that box inside "crop_quad": if the two differ, an
@@ -908,9 +1333,22 @@ def as_stroke(value):
     return {"width": width, "points": pts, "erase": value.get("erase") is True}
 
 
+def as_pen(value):
+    """`value` as a pen stroke (a highlight stroke that also has a `color`,
+    "#rrggbb", unless it is of the eraser; see pen_layer), or None if it is
+    not one."""
+    stroke = as_stroke(value)
+    if not stroke or stroke["erase"]:
+        return stroke
+    color = value.get("color")
+    if not (isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color)):
+        return None
+    return {**stroke, "color": color.lower()}
+
+
 def saved_state(path):
-    """Settings, erase boxes and lassos, highlight strokes, crop box or quad
-    and GUI state saved for image `path`, made valid for this version, or
+    """Settings, erase boxes and lassos, highlight and pen strokes, crop box
+    or quad and GUI state saved for image `path`, made valid for this version, or
     None if nothing is saved."""
     data = load_saved(path)
     if data is None:
@@ -930,13 +1368,15 @@ def saved_state(path):
               if p]
     keep = data.get("keep_strokes")
     keep = [k for k in map(as_stroke, keep if isinstance(keep, list) else []) if k]
+    pen = data.get("pen_strokes")
+    pen = [k for k in map(as_pen, pen if isinstance(pen, list) else []) if k]
     crop = as_box(data.get("crop"))
     quad = data.get("crop_quad")
     quad = (as_points(quad.get("corners"), 4, 4)
             if isinstance(quad, dict) and crop and as_box(quad.get("crop")) == crop else None)
     gui = data.get("gui")
     return {"settings": settings, "erase": erase, "erase_lassos": lassos,
-            "keep_strokes": keep, "crop": crop,
+            "keep_strokes": keep, "pen_strokes": pen, "crop": crop,
             "crop_quad": quad, "gui": gui if isinstance(gui, dict) else {},
             "committed": data.get("committed")}
 
@@ -947,7 +1387,8 @@ def json_number(v):
     return int(v) if v.is_integer() else v
 
 
-def save_state(path, settings, erase, crop, gui=None, quad=None, lassos=(), keep=()):
+def save_state(path, settings, erase, crop, gui=None, quad=None, lassos=(), keep=(),
+               pen=()):
     """Save what image `path` was committed with, keeping fields of an
     existing record that this version does not know. With a crop `quad`,
     `crop` is the box around it."""
@@ -961,10 +1402,12 @@ def save_state(path, settings, erase, crop, gui=None, quad=None, lassos=(), keep
                         **settings}
     data["erase"] = [list(b) for b in erase]
     data["erase_lassos"] = [[[json_number(v) for v in p] for p in pts] for pts in lassos]
-    data["keep_strokes"] = [
-        {"width": json_number(k["width"]),
-         "points": [[json_number(v) for v in p] for p in k["points"]],
-         **({"erase": True} if k.get("erase") else {})} for k in keep]
+    stroke = lambda k: {"width": json_number(k["width"]),
+                        **({} if k.get("erase") or "color" not in k else {"color": k["color"]}),
+                        "points": [[json_number(v) for v in p] for p in k["points"]],
+                        **({"erase": True} if k.get("erase") else {})}
+    data["keep_strokes"] = [stroke(k) for k in keep]
+    data["pen_strokes"] = [stroke(k) for k in pen]
     data["crop"] = list(crop) if crop else None
     if quad is not None:
         data["crop_quad"] = {"corners": [[json_number(v) for v in p] for p in quad],
@@ -990,15 +1433,16 @@ def save_state(path, settings, erase, crop, gui=None, quad=None, lassos=(), keep
 
 class Session:
     """State shared by the GUI's requests: the directories it shows the
-    images of, the images (by name, as the GUI shows them) and cached
-    flattened photos."""
+    images of, the images (by name, as the GUI shows them) and the photos
+    opened last, flattened, with the steps of cleaning them."""
 
     CACHED = 4  # flattened photos kept, the most recently used
 
     def __init__(self, dirs, start=None):
         self.dirs = list(dirs)
-        self.cache = {}  # name -> (source path, mtime, paper_px, flattened photo)
+        self.cache = {}  # name -> (source path, mtime, paper_px, Photo)
         self.lock = threading.Lock()
+        self.opening = threading.Lock()  # held while a photo is flattened
         self.paths = {}  # every image listed so far, also those gone since
         self.figures()
         self.start = shown(start) if start and shown(start) in self.paths else None
@@ -1006,21 +1450,33 @@ class Session:
     def path(self, name):
         return self.paths[name]  # KeyError for images not offered
 
-    def flat(self, name, paper_px):
+    def photo(self, name, paper_px):
         src = source_of(self.path(name))
         key = (src, src.stat().st_mtime, paper_px)
-        with self.lock:
-            hit = self.cache.pop(name, None)
-            if hit and hit[:3] == key:
-                self.cache[name] = hit  # now the most recent
-                return hit[3]
-        flat = flatten(src, paper_px)
-        with self.lock:
-            self.cache.pop(name, None)
-            self.cache[name] = (*key, flat)
-            while len(self.cache) > self.CACHED:
-                del self.cache[next(iter(self.cache))]
-        return flat
+
+        def kept():
+            with self.lock:
+                hit = self.cache.pop(name, None)
+                if hit and hit[:3] == key:
+                    self.cache[name] = hit  # now the most recent
+                    return hit[3]
+                if hit:
+                    self.cache[name] = hit
+        # One request flattens the photo; the others asking for it wait.
+        with self.opening:
+            photo = kept()
+            if photo:
+                return photo
+            photo = Photo(flatten(src, paper_px))
+            with self.lock:
+                self.cache.pop(name, None)
+                self.cache[name] = (*key, photo)
+                while len(self.cache) > self.CACHED:
+                    del self.cache[next(iter(self.cache))]
+                # Only the photo being edited keeps the steps of cleaning it.
+                for other in list(self.cache.values())[:-1]:
+                    other[3].forget()
+        return photo
 
     def figures(self):
         """The images in the directories now, in order."""
@@ -1035,8 +1491,10 @@ class Session:
 
 def parse_request(body):
     """A GUI request as a dict: image name, settings, erase boxes and
-    lassos, highlight strokes, crop box or quad (an upright whole-pixel quad becomes a box),
-    the angle the photo is shown turned by, and GUI state."""
+    lassos, highlight and pen strokes, crop box or quad (an upright
+    whole-pixel quad becomes a box), the angle the photo is shown turned by,
+    the part of the cleaned image that shows (see view_region), and GUI
+    state."""
     data = json.loads(body)
     settings = {key: clamp_setting(key, data.get("settings", {}).get(key, spec["default"]))
                 for key, spec in SETTINGS.items()}
@@ -1050,6 +1508,18 @@ def parse_request(body):
     keep = [as_stroke(k) for k in data.get("keep_strokes", [])]
     if not all(keep):
         raise ValueError("highlight strokes need a width and x,y points")
+    pen = [as_pen(k) for k in data.get("pen_strokes", [])]
+    if not all(pen):
+        raise ValueError("pen strokes need a width, a colour and x,y points")
+    view = data.get("view")
+    if view is not None:
+        scale, shows = float(view["scale"]), view.get("box")
+        if shows is not None:
+            shows = [float(v) for v in shows]
+        if not (np.isfinite(scale) and scale > 0 and (shows is None or (
+                len(shows) == 4 and all(np.isfinite(v) for v in shows)))):
+            raise ValueError("the view needs a scale and a box of 4 numbers")
+        view = {"scale": scale, "box": shows}
     crop = data.get("crop")
     if crop is not None and not (crop := as_box(crop)):
         raise ValueError("the crop box needs 4 numbers")
@@ -1060,7 +1530,8 @@ def parse_request(body):
         crop, quad = (quad_box(quad), None) if quad_box(quad) else (None, quad)
     angle = float(data.get("angle") or 0)
     return dict(name=str(data["name"]), settings=settings, erase=erase, lassos=lassos,
-                keep=keep, crop=crop, quad=quad, angle=angle if np.isfinite(angle) else 0.0,
+                keep=keep, pen=pen, view=view, crop=crop, quad=quad,
+                angle=angle if np.isfinite(angle) else 0.0,
                 gui=gui if isinstance(gui, dict) else None)
 
 
@@ -1085,10 +1556,12 @@ def make_handler(session, server_ref):
         def log_message(self, *args):  # keep the terminal quiet
             pass
 
-        def send(self, status, body, content_type):
+        def send(self, status, body, content_type, headers=None):
             try:
                 self.send_response(status)
                 self.send_header("Content-Type", content_type)
+                for key, value in (headers or {}).items():
+                    self.send_header(key, value)
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -1140,14 +1613,14 @@ def make_handler(session, server_ref):
                 name, settings, erase, lassos, crop, quad, keep = (
                     req[k] for k in ("name", "settings", "erase", "lassos", "crop", "quad",
                                      "keep"))
-                flat = session.flat(name, settings["paper_px"])
+                photo = session.photo(name, settings["paper_px"])
                 if url.path == "/api/blobs":
                     # Sizes of all solid blobs, ignoring min_area, for the
                     # GUI's histogram: distinct areas, how many blobs have
                     # each, and the 95th percentile. With a crop, only
                     # blobs touching it count, with their whole area (as
                     # min_area sees them).
-                    labels, areas = ink_blobs(darkness(flat), settings["core"])
+                    labels, areas = photo.blobs(settings["core"])
                     inside = crop_labels(labels, crop, quad)
                     if inside is not None:
                         areas = areas[inside - 1]
@@ -1159,8 +1632,8 @@ def make_handler(session, server_ref):
                 if url.path == "/api/inkbox":
                     # Crop quad around the ink, upright in the photo as the
                     # GUI shows it (turned by `angle`).
-                    alpha, _ = ink_masks(flat, darkness(flat), erase=erase, lassos=lassos,
-                                         keep=keep, **mask_settings(settings))
+                    h, w = photo.shape
+                    alpha = photo.alpha((0, 0, w, h), settings, erase, lassos, keep)
                     if req["angle"] % 360 == 0:
                         box = ink_bbox(alpha, pad=INK_PAD)
                         quad = box and [[box[0], box[1]], [box[2], box[1]],
@@ -1171,26 +1644,32 @@ def make_handler(session, server_ref):
                     return
                 if url.path == "/api/optimize":
                     # The settings that suit what is highlighted.
-                    kept = keep_mask(flat.shape[:2], keep)
+                    kept = photo.kept(keep)
                     if kept is None:
                         raise ValueError("nothing is highlighted")
                     found, what = optimize_settings(
-                        darkness(flat), kept,
-                        region_mask(flat.shape[:2], erase, lassos, crop, quad))
+                        photo.dark, kept, region_mask(photo.shape, erase, lassos, crop, quad),
+                        settings["edge_px"])
                     self.send_json({"settings": found, "what": what})
                     return
-                image = ink_image(flat, erase=erase, crop=crop, quad=quad, lassos=lassos,
-                                  keep=keep, **ink_settings(settings))
                 if url.path == "/api/preview":
+                    # Only what shows of the image, no finer than the
+                    # screen; the reply says which part of the whole it is.
+                    image, region, size = photo.render(settings, erase, lassos, keep, crop,
+                                                       quad, view=req["view"])
                     buf = io.BytesIO()
                     image.save(buf, format="PNG", compress_level=1)
-                    self.send(200, buf.getvalue(), "image/png")
+                    self.send(200, buf.getvalue(), "image/png",
+                              {"X-Region": ",".join(map(str, region)),
+                               "X-Size": ",".join(map(str, size))})
                 elif url.path == "/api/commit":
-                    crop = (quad_bbox(quad, flat.shape[:2]) if quad is not None
-                            else clamp_crop(crop, flat.shape[:2]))
+                    image = photo.render(settings, erase, lassos, keep, crop, quad,
+                                         req["pen"])[0]
+                    crop = (quad_bbox(quad, photo.shape) if quad is not None
+                            else clamp_crop(crop, photo.shape))
                     path = session.path(name)
                     message = commit(path, image, settings, erase,
-                                     crop, req["gui"], quad, lassos, keep)
+                                     crop, req["gui"], quad, lassos, keep, req["pen"])
                     print(message, flush=True)
                     # A photo that is not a PNG is listed as its cleaned PNG
                     # from now on: `name` is what the image is called now.
@@ -1281,6 +1760,26 @@ def stroke(erase):
     return parse
 
 
+def pen_stroke(erase):
+    """Argument type: a pen stroke, WIDTH,COLOR,x,y,x,y,... (an eraser
+    stroke has no colour)."""
+    def parse(text):
+        width, _, rest = text.partition(",")
+        color = None
+        if not erase:
+            color, _, rest = rest.partition(",")
+        try:
+            found = as_pen({"width": float(width), "points": points(1)(rest),
+                            "erase": erase, "color": "#" + (color or "").lstrip("#")})
+        except (ValueError, argparse.ArgumentTypeError):
+            found = None
+        if not found:
+            raise argparse.ArgumentTypeError(
+                f"expected WIDTH,{'' if erase else 'RRGGBB,'}x,y,... (pixels; 1 or more points)")
+        return found
+    return parse
+
+
 def gui_dirs(args):
     """The directories whose images the GUI offers for command-line paths
     `args` (the current directory if none), and the image to start on: the
@@ -1339,6 +1838,15 @@ def main():
                         dest="keep", metavar="WIDTH,X,Y,...",
                         help="an eraser stroke, which takes away from the "
                              "--keep-stroke ones given before it; repeatable")
+    parser.add_argument("--pen-stroke", type=pen_stroke(False), action="append", default=[],
+                        dest="pen", metavar="WIDTH,COLOR,X,Y,...",
+                        help="a pen stroke drawn over the cleaned image: its width, "
+                             "colour (rrggbb) and points (pixels of the original "
+                             "photo); repeatable")
+    parser.add_argument("--pen-erase", type=pen_stroke(True), action="append",
+                        dest="pen", metavar="WIDTH,X,Y,...",
+                        help="an eraser stroke, which takes away from the "
+                             "--pen-stroke ones given before it; repeatable")
     parser.add_argument("--crop", type=box, metavar="X0,Y0,X1,Y1",
                         help="pixel box (in the original photo) to crop the "
                              "cleaned image to")
@@ -1363,14 +1871,13 @@ def main():
             if quad and crop:
                 quad = None  # an upright whole-pixel quad is a plain crop
             try:
-                flat = flatten(source_of(path), settings["paper_px"])
-                crop = (quad_bbox(quad, flat.shape[:2]) if quad
-                        else clamp_crop(crop, flat.shape[:2]))
-                image = ink_image(flat, erase=args.erase, crop=crop, quad=quad,
-                                  lassos=args.erase_lasso, keep=args.keep,
-                                  **ink_settings(settings))
+                photo = Photo(flatten(source_of(path), settings["paper_px"]))
+                crop = (quad_bbox(quad, photo.shape) if quad
+                        else clamp_crop(crop, photo.shape))
+                image = photo.render(settings, args.erase, args.erase_lasso, args.keep,
+                                     crop, quad, args.pen)[0]
                 print(commit(path, image, settings, args.erase, crop, None, quad,
-                             args.erase_lasso, args.keep))
+                             args.erase_lasso, args.keep, args.pen))
             except ValueError as e:
                 sys.exit(f"error: {arg}: {e}")
         return

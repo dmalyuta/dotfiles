@@ -721,7 +721,7 @@ export default [
         // \big( -> \big( | \big), \bigl[ -> \bigl[ | \bigr], \left\langle -> \left\langle | \right\rangle, ...
         // Priority beats the plain "(" / "[" / "{" auto-close and the macro catch-all (priority 3).
         trigger:
-            /\\(left|(?:big|Big|bigg|Bigg)l?)(\(|\[|\\\{|\\\||\||\\langle|\\lvert|\\lVert|\\lfloor|\\lceil|\\lbrace|\\lbrack)/,
+            /(left|(?:big|Big|bigg|Bigg)l?)(\(|\[|\\\{|\\\||\||\\langle|\\lvert|\\lVert|\\lfloor|\\lceil|\\lbrace|\\lbrack)/,
         replacement: (match) => {
             const [, size, open] = match;
             const close = {

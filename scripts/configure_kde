@@ -57,6 +57,10 @@ echo --touch-slop-distance=4 >>"$obsidian_flags"
 # No SELinux alert popups. setroubleshoot still logs each denial with its analysis to the journal
 # (journalctl -t setroubleshoot), and sealert -l <id> shows one in full.
 hide_autostart_entry sealertauto.desktop
+# No popup when a download in Brave finishes. Plasma Browser Integration shows each download as a
+# Plasma job, whose popup can only be turned off for all of the app's notifications, so those of
+# websites don't pop up either. Both are still listed in the tray's notification history.
+kconf --file plasmanotifyrc --group Applications --group brave-browser --key ShowPopups false
 
 step "Setting the KDE global shortcuts"
 set_global_shortcuts

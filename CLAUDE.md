@@ -2,7 +2,7 @@
 
 ## Web pages: one theme
 
-A script that shows a web page (`bin/sleep_stats`, `bin/refresh_stats`, `bin/edit_image`) uses the
+A script that shows a web page (`gui sleep_stats`, `gui refresh_stats`, `gui scan_image`) uses the
 default theme, `bin/ui/theme.css`: dark, cards on a near-black page, the same type sizes, buttons,
 form controls, tiles, tables, legends and tooltip everywhere.
 
@@ -15,24 +15,51 @@ form controls, tiles, tables, legends and tooltip everywhere.
 - Something that several pages could use (a new component, another colour) goes into
   `theme.css`, and is checked on every page that links it.
 - A page is one of two kinds. A report (the stats pages) scrolls as a whole: a `.top` line with
-  the title, a `.meta` line and `.controls`, then `main` with `.card`s. A tool (`edit_image`)
+  the title, a `.meta` line and `.controls`, then `main` with `.card`s. A tool (`gui scan_image`)
   fills the window, `<body class="tool">`: the same `.top` line, then `main` with a `.side` panel
-  next to a `.work` area that the page lays out. The panel's cards are in `.cards`, which
+  next to a `.work` area that the page lays out. What the tool works on is chosen at the
+  panel's top, in a `.picker` (a button as wide as the panel, which names it): its list, a
+  `.browse`, takes the place of the cards while it is open, and its own `.foot`, with a
+  `button.primary.other` (in `--accent-2`), that of the main action. The panel's cards are in `.cards`, which
   scrolls (settings as `.field`s, `.list`s, `.buttons`, colours to pick as `.swatches`); the one
   main action, a `button.primary`, is in the panel's `.foot` below them, always in view. Modes
-  and other either-or choices are a `.seg` of buttons. The mouse wheel only scrolls and zooms:
-  it does not change sliders or number boxes.
+  and other either-or choices are a `.seg` of buttons, each with its label again in `data-label`
+  (which keeps the group's width the same whichever is pressed), and an icon before the label if
+  it is a tool; a choice among things with an
+  icon each (the shape to draw) is a `.dropdown`, which can also follow a button of a `.seg`. The mouse wheel only scrolls and zooms: it does not
+  change sliders or number boxes. A right-click never changes anything: it opens a `.menu` of
+  what can be done with the thing under the mouse, each item with an icon (`.danger` if it takes
+  the thing away). A button that is only an icon is a `button.icon`, with a title. What only the
+  tool in use needs (its sizes, colours, what it has selected, its "Clear all") is not in the
+  panel but in the `.options` of the top line, before the tools: a group for each tool, of
+  which the page shows the one in use, with a size or other number as an `.opt` (its name, a
+  short slider and a number box); in a window too narrow for one line they are a line of their
+  own. Help is not written out: it is the `data-tip` of an `.info` (a small "i") after the
+  title or name it is about (kept with it by a `.lbl`), which the page shows in `#tip` when it
+  is pointed at. An either-or choice of the panel is one line of `.pairs`: its name, then its
+  `.seg`. After the title, a `.menubar` has the tool's menus, as a program's menu bar does:
+  each a button that opens a `.menu` under it, whose items to tick (`aria-checked`) have a
+  check mark for their icon, and whose groups an `hr` parts.
+- A tool's options that are not about one image (sizes, shapes, a palette) are the same for
+  every image and remembered in a cookie, not in localStorage: that is kept per port, and a
+  page is on another port when its usual one is taken.
 - A canvas takes its colours from the same variables (read with `getComputedStyle`), also what it
   draws over an image (`--paper`, `--shade`, `--handle`, and the pens to draw on it with,
   `--pen-1` to `--pen-8`).
 - No libraries and nothing from the network: the pages work offline. Charts are drawn by the
   page's own `app.js` (SVG for a few marks, canvas for many).
-- The layout follows the existing pages: `bin/NAME` starts `bin/ui/NAME/server.py`, which serves
+- One command, `bin/gui`, starts them all: `gui NAME` runs the tool in `bin/ui/NAME/` with the
+  arguments after it, `gui list` lists the tools and `gui help` says so. A new tool needs no
+  change to `bin/gui`, only its directory, and no command of its own in `bin/`.
+- The layout follows the existing pages: `gui NAME` runs `bin/ui/NAME/server.py`, which serves
   `bin/ui/NAME/static/` (`index.html`, `style.css`, `app.js`) on 127.0.0.1 and opens the browser.
-  `bin/edit_image` is the exception: it is one Python script, which also works without the page
-  (`--batch`), and serves `bin/ui/edit_image/static/` itself.
+  It has a line `# gui: ...` near its top that says in a few words what it shows (`gui list`
+  prints these), and names itself `gui NAME` in its help and messages.
+  `gui scan_image` is the exception: it is `bin/ui/scan_image/scan_image.py` (a `NAME.py` goes
+  before `server.py`), one Python script, which also works without the page (`--batch`), and
+  serves `bin/ui/scan_image/static/` itself.
 
-## bin/edit_image: saved settings must stay compatible
+## gui scan_image (bin/ui/scan_image/scan_image.py): saved settings must stay compatible
 
 Each commit of an image (GUI or `--batch`) saves the settings, erase boxes and
 crop box it was made with in `.edit_image_originals/<name>.json`, next to the

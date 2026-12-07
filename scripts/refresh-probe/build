@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Build refresh-probe.c, the probe of bin/refresh_stats, into ~/.local/lib/refresh_stats/probe.
+# Build refresh-probe.c, the probe of gui refresh_stats, into ~/.local/lib/refresh_stats/probe.
 # Only when its source changed: the source it was built from is kept next to it. Run by provision,
 # see set_up_refresh_monitor in scripts/lib/provision/services.sh.
 #

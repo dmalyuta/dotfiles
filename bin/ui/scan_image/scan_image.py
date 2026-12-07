@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Edit photographed hand-drawn images: clean them up and crop them.
+# gui: Image Scanner: turn photos of hand-drawn notes into clean scans, and crop and edit them
+"""Image Scanner: turn photographed hand-drawn images into clean scans.
 
 Removes the paper background, uneven lighting and dot grid from a photo of a
 pen drawing, leaving the ink, in its own colours, on a white (or, with
@@ -10,16 +11,18 @@ four corners in the photo become the corners of the output rectangle.
 
 Usage:
 
-    edit_image                     # web GUI for the images in the current directory
-    edit_image figures/            # ... in figures/
-    edit_image figures/sketch.jpg  # ... in figures/, starting on sketch.jpg
-    edit_image a.jpg notes/        # several files and directories at once
-    edit_image --batch euler-rotation-y.png \
+    gui scan_image                     # web GUI for the images in the current directory
+    gui scan_image figures/            # ... in figures/
+    gui scan_image figures/sketch.jpg  # ... in figures/, starting on sketch.jpg
+                                   # (the page can change to another directory)
+    gui scan_image a.jpg notes/        # several files and directories at once
+    gui scan_image --batch euler-rotation-y.png \
         --erase 720,810,760,841 --crop 100,50,1900,1400
-    edit_image --batch sketch \
+    gui scan_image --batch sketch \
         --erase-lasso 10,10,60,12,30,50 --crop-quad 100,50,1900,80,1880,1400,90,1390
-    edit_image --batch sketch --keep-stroke 80,300,400,900,420 --keep-erase 40,600,410
-    edit_image --batch sketch --pen-stroke 6,d03b3b,300,400,900,420
+    gui scan_image --batch sketch --keep-area 80,300,900,300,900,700,80,700
+    gui scan_image --batch sketch --pen-stroke 6,d03b3b,300,400,900,420
+    gui scan_image --batch sketch --move-area 1,0,250,0,1,-40,100,100,400,100,400,300,100,300
 
 A directory lists its PNG, JPEG and WebP images (not those in subdirectories);
 a file lists the images in its directory, and images that appear there while
@@ -28,21 +31,45 @@ is optional.
 
 The web GUI shows the original and cleaned images side by side and updates
 the cleaned one as you change the settings. In Highlight mode, paint over
-the parts of the original to keep with a thick brush: everything else is
-left out, and floor, core and min_area are set so that the highlighted ink
-shows best: floor to the darkness the paper stays under, and core and
-min_area together, so that faint strokes stay whole and the specks (grid
-dots, dust) go (see optimize_settings). An eraser reshapes
-the highlights, and a click on a brush stroke selects it, to delete it. In
+the parts that do not come out well, such as those with specks, with a thick
+brush, on either image. Each highlighted part (the strokes that touch) then
+gets a floor, core and min_area of its own, which take the specks out there
+and show the ink best (see optimize_settings), and which blend into the rest
+of the image around its edge. The rest keeps the settings of the panel, and
+nothing is cut away. A subtractive highlight is for a part that has nothing
+to show, only specks: its settings are those with which nothing shows there
+(see clear_settings). How far a highlight fades out around its edge is its
+feather. The Erase tool's eraser, set to Strokes, reshapes highlights and
+pen strokes,
+and a click on a brush stroke selects it, to delete it. In Keep mode, draw
+around the parts to keep, with a rectangle, an ellipse or a lasso: with any
+such area, everything outside them is left out. In
 Erase mode, draw around stray marks to blank them out, on the original or on
-the cleaned image. In Pen mode, draw on either image, in a colour of the
-palette (which the browser remembers, with the colours you change in it); an
-eraser takes away from the pen strokes, and they can be selected and
-deleted. In Crop & rotate mode, draw the crop
+the cleaned image, with a rectangle, an ellipse or a lasso. In Move mode,
+draw around a part of the drawing the same way, on either image, then drag it
+elsewhere, scale it by its handles or turn it; pen strokes inside it go
+along. Ctrl+C copies the selected area and Ctrl+V puts the copy down under
+the mouse, selected, to move it on from there. A highlight stroke, an erase
+area or a keep area has the same frame once it is clicked, with the Move
+tool or its own, to move, scale and turn it. With the Pan tool, a drag moves
+the view and a click selects what is there, with its tool. In Pen mode, draw on either image, in a colour of the
+palette (which the browser remembers in a cookie, with the colours you change in it,
+the pen's size and the other tools' options: they are the same for every
+image). The pen can have a feather too, which softens the edge of its
+strokes. The eraser (one of the Erase tool's shapes) is a hard brush: set
+to Pixels, what it goes over is an erase area; set to Strokes, it takes
+away from the pen strokes and from the highlights. With the Select tool, a
+click selects whatever is there, and a rectangle or a lasso all that is in
+it: one thing has the Move tool's frame, several are moved or deleted
+together. Each tool's options show in the top line while it is in use. In Crop mode, draw the crop
 box, then drag its corners (perspective: the four corners become those of
-the output rectangle), edges or inside, and straighten or
-rotate the image by 90 degrees; the crop box stays put on screen while
-straightening, as in photo apps. "Crop to ink" sets the crop box around all
+the output rectangle), edges or inside, on the original. A drag from just
+outside a corner of the crop box turns it there (Shift: in steps of 5
+degrees), with the angle shown by the mouse: the photo stays as it is, and
+the edited image shows what is in the box, upright. The image itself is
+turned by a drag from just outside a corner of the photo on the original, or
+of the edited image, with any tool, by a slider, and by 90 degrees: it then
+turns on the original too, under the crop box. "Crop to ink" sets the crop box around all
 remaining ink, with a margin.
 Each setting has a slider and can be typed in. Below the min-area slider, a
 histogram shows the sizes of
@@ -54,9 +81,11 @@ Erase and crop boxes are x0,y0,x1,y1 in pixels of the original photo, so they
 stay the same when an image is processed again from its original. Erase
 lassos are x,y points and a crop quad is the x,y photo positions of the
 output's top-left, top-right, bottom-right and bottom-left corners, also in
-photo pixels (0,0 is the top-left corner of the top-left pixel). A highlight
-stroke is its width and the x,y points of its centre line, in photo pixels;
-a pen stroke is the same, with its colour.
+photo pixels (0,0 is the top-left corner of the top-left pixel). A keep area
+is x,y points too. A pen stroke is its width, its colour and the x,y points
+of its centre line, in photo pixels. A moved area is the x,y points
+around it and the matrix a,b,c,d,e,f that takes each photo point x,y of it to
+where it goes: a x + b y + c, d x + e y + f.
 
 Committing (or --batch) moves the original photo into a hidden
 .edit_image_originals/ directory next to it and puts the cleaned image in its
@@ -81,9 +110,12 @@ How it works:
   4. With fill_px, find coloured-in areas (shading too wide to be a stroke
      or dot) and make them opaque, together with the unshaded gaps up to
      fill_px wide between them and the lines around them.
-  5. Blank out the erase boxes and lassos, and everything outside the
-     highlights if there are any, then crop (a crop quad is resampled into
-     its output rectangle).
+  5. Blank out everything outside the keep areas if there are any, and the
+     erase boxes and lassos. Then move the moved areas, one after the
+     other: the ink in each is taken out (or, for a copy, left) and put down,
+     resampled, where its matrix takes it, over what is there (see
+     move_areas). Then crop (a crop
+     quad is resampled into its output rectangle).
   6. Colour the ink by unmixing each pixel into paper and ink. Black ink
      stays black, also where the photo gives it a tint (setting black: in
      warm light, black ink comes out brown; the tint of the main ink is
@@ -105,11 +137,14 @@ import datetime
 import glob
 import io
 import json
+import math
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -119,14 +154,14 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from scipy import ndimage as ndi
 
-# The GUI's page: bin/ui/edit_image/static/, in the theme shared by the
+# The GUI's page: bin/ui/scan_image/static/, in the theme shared by the
 # dotfiles' pages, bin/ui/theme.css.
-UI_DIR = Path(__file__).resolve().parent / "ui"
+UI_DIR = Path(__file__).resolve().parent.parent
 GUI_FILES = {
-    "/": ("edit_image/static/index.html", "text/html; charset=utf-8"),
-    "/index.html": ("edit_image/static/index.html", "text/html; charset=utf-8"),
-    "/app.js": ("edit_image/static/app.js", "text/javascript; charset=utf-8"),
-    "/style.css": ("edit_image/static/style.css", "text/css; charset=utf-8"),
+    "/": ("scan_image/static/index.html", "text/html; charset=utf-8"),
+    "/index.html": ("scan_image/static/index.html", "text/html; charset=utf-8"),
+    "/app.js": ("scan_image/static/app.js", "text/javascript; charset=utf-8"),
+    "/style.css": ("scan_image/static/style.css", "text/css; charset=utf-8"),
     "/theme.css": ("theme.css", "text/css; charset=utf-8"),
 }
 # Directory, next to the edited images, that keeps their originals and the
@@ -149,7 +184,7 @@ SETTINGS = {
                  help="darkness (0-1) of solid ink; grid dots must stay below it"),
     "floor": dict(default=0.12, min=0.0, max=0.5, step=0.01, type=float,
                   help="darkness that becomes fully transparent"),
-    "edge_px": dict(default=3, min=0, max=10, step=1, type=int,
+    "edge_px": dict(default=1, saved_default=3, min=0, max=10, step=1, type=int,
                     help="width in pixels of soft stroke edges kept around solid ink"),
     # The GUI can widen this slider's range past `max` (up to the largest
     # blob), so only `min` is enforced.
@@ -411,27 +446,35 @@ def polygon_mask(shape, points):
     return np.asarray(mask)
 
 
-def keep_mask(shape, strokes):
-    """The highlighted part of an image of `shape` (rows, cols) as a 0-1
-    array (soft at the very edge), or None if nothing is highlighted.
+def keep_mask(shape, strokes, areas=()):
+    """The part of an image of `shape` (rows, cols) that is under brush
+    strokes or inside areas, as a 0-1 array (soft at the very edge of a
+    stroke), or None if there are neither.
 
     `strokes` are brush strokes, in the order they were made: each a dict
     with the brush `width` and the `points` of its centre line (x,y in photo
     pixels), with round ends. A stroke with `erase` set is one of the eraser
-    instead: it takes away from the strokes before it.
+    instead: it takes away from the strokes before it. `areas` are polygons
+    of x,y points, which add to the strokes.
     """
-    if not any(not s.get("erase") for s in strokes):
+    painted = any(not s.get("erase") for s in strokes)
+    if not painted and not areas:
         return None
     mask = Image.new("L", (shape[1], shape[0]), 0)
-    draw = ImageDraw.Draw(mask)
-    for s in strokes:
-        fill, r = 0 if s.get("erase") else 255, s["width"] / 2
-        pts = [tuple(p) for p in s["points"]]
-        if len(pts) > 1:
-            draw.line(pts, fill=fill, width=max(int(round(2 * r)), 1), joint="curve")
-        for x, y in (pts[0], pts[-1]):
-            draw.ellipse((x - r, y - r, x + r, y + r), fill=fill)
-    return np.asarray(mask.filter(ImageFilter.BoxBlur(1)), np.float32) / 255
+    if painted:
+        draw = ImageDraw.Draw(mask)
+        for s in strokes:
+            fill, r = 0 if s.get("erase") else 255, s["width"] / 2
+            pts = [tuple(p) for p in s["points"]]
+            if len(pts) > 1:
+                draw.line(pts, fill=fill, width=max(int(round(2 * r)), 1), joint="curve")
+            for x, y in (pts[0], pts[-1]):
+                draw.ellipse((x - r, y - r, x + r, y + r), fill=fill)
+        mask = mask.filter(ImageFilter.BoxBlur(1))
+    mask = np.asarray(mask, np.float32) / 255
+    for points in areas:
+        mask[polygon_mask(shape, points)] = 1
+    return mask
 
 
 def clamp_crop(crop, shape):
@@ -551,6 +594,225 @@ def on_background(image, background):
     return Image.alpha_composite(white, image).convert("RGB")
 
 
+# Added images ------------------------------------------------------------------
+#
+# Other images can be added to an image: each is cleaned by its own settings
+# and put down by a matrix (a, b, c, d, e, f) that takes a pixel x,y of its
+# cleaned image to the photo point a x + b y + c, d x + e y + f of the image
+# it is added to (so it stays where it is by that image's ink when the crop
+# changes). Where the crop corrects perspective, the added image is not bent
+# along with the photo: it goes into the output by that correction as it is
+# at the photo point of its top-left pixel (see link_corners), so it keeps
+# its shape. The output is as large as it takes to hold them all.
+
+# No output is larger than this on a side: an image put far away by mistake
+# would make it huge.
+MAX_SIDE = 30000
+
+
+def compose(base, layers):
+    """RGBA image `base` with the `layers` over it, in order: each an RGBA
+    image and the four points of `base` (which can be outside it) that its
+    corners go to. The result is the box around them all."""
+    xs = [0, base.width] + [x for _, pts in layers for x, _ in pts]
+    ys = [0, base.height] + [y for _, pts in layers for _, y in pts]
+    x0, y0 = math.floor(min(xs)), math.floor(min(ys))
+    w, h = math.ceil(max(xs)) - x0, math.ceil(max(ys)) - y0
+    if max(w, h) > MAX_SIDE:
+        raise ValueError(f"the images together are {w} x {h} pixels, more than "
+                         f"{MAX_SIDE} on a side; move them closer")
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    out.alpha_composite(base, (-x0, -y0))
+    for image, pts in layers:
+        # From the output's pixels to the layer's, with the colour
+        # premultiplied by alpha so that nothing bleeds in from clear pixels.
+        coeffs = perspective([(x - x0, y - y0) for x, y in pts], corners(image.size))
+        out.alpha_composite(image.convert("RGBa").transform(
+            (w, h), Image.Transform.PERSPECTIVE, tuple(coeffs),
+            Image.Resampling.BICUBIC).convert("RGBA"))
+    return out
+
+
+def link_corners(matrix, size, crop, quad, out_size):
+    """Where the corners of an added image of `size`, put down by `matrix`,
+    go in the output (of `out_size`, for crop box `crop` or crop quad
+    `quad`): through the matrix to photo points, and on by the output's map,
+    which for a quad is taken as it is at the photo point of the image's
+    top-left pixel (its linear part there), so that the image stays a
+    parallelogram and is not bent by the perspective correction."""
+    pts = affine_points(matrix, corners(size))
+    if quad is None:
+        return output_map(crop, quad, out_size)(pts)
+    a, b, c, d, e, f, g, h = perspective(quad, corners(out_size))
+    x, y = pts[0]
+    w = g * x + h * y + 1
+    at = np.array([(a * x + b * y + c) / w, (d * x + e * y + f) / w])
+    slope = np.array([[a - g * at[0], b - h * at[0]], [d - g * at[1], e - h * at[1]]]) / w
+    return at + (pts - pts[0]) @ slope.T
+
+
+def render_all(photo, req, links=(), other=None):
+    """The cleaned image of `photo` for `req` (a dict of what render takes:
+    settings, erase, lassos, keep, keep_areas, local, pen, areas, crop,
+    quad), with the images `links` added: each a dict of the `matrix` that
+    puts it down and whatever `other` needs to give its photo and what to
+    render it with (as `req`)."""
+    def one(photo, req, background):
+        return photo.render(dict(req["settings"], background=background), req["erase"],
+                            req["lassos"], req["keep"], req["crop"], req["quad"], req["pen"],
+                            areas=req["areas"], keep_areas=req["keep_areas"],
+                            local=req["local"])[0]
+    if not links:
+        return one(photo, req, req["settings"]["background"])
+    base = one(photo, req, "transparent")
+    crop = None if req["quad"] is not None else clamp_crop(req["crop"], photo.shape)
+    layers = []
+    for link in links:
+        image = one(*other(link), "transparent")
+        layers.append((image, [tuple(p) for p in link_corners(
+            link["matrix"], image.size, crop, req["quad"], base.size)]))
+    return on_background(compose(base, layers), req["settings"]["background"])
+
+
+def saved_request(path):
+    """What image `path` is rendered with as it was last committed (see
+    render_all), or with the default settings if it never was."""
+    state = saved_state(path) or {}
+    quad, crop = state.get("crop_quad"), state.get("crop")
+    if quad and quad_box(quad):
+        crop, quad = quad_box(quad), None
+    return {"settings": state.get("settings") or dict(DEFAULTS),
+            "erase": state.get("erase", []), "lassos": state.get("erase_lassos", []),
+            "keep": state.get("keep_strokes", []), "keep_areas": state.get("keep_areas", []),
+            "local": state.get("highlight_areas", []), "pen": state.get("pen_strokes", []),
+            "areas": state.get("move_areas", []), "crop": None if quad else crop, "quad": quad}
+
+
+def link_path(path, name):
+    """The image called `name` in the saved settings of image `path` (a path
+    from that image's directory): as named, or the PNG that it has become
+    since, if it was a photo then."""
+    found = Path(os.path.normpath(path.parent / name))
+    return found if found.exists() or not found.with_suffix(".png").exists() \
+        else found.with_suffix(".png")
+
+
+# Moved areas -------------------------------------------------------------------
+#
+# A matrix (a, b, c, d, e, f) takes a photo point x,y to
+# a x + b y + c, d x + e y + f.
+
+def affine_points(matrix, points):
+    """The x,y `points` taken through `matrix`, as an array."""
+    a, b, c, d, e, f = matrix
+    p = np.asarray(points, float).reshape(-1, 2)
+    x, y = p[:, 0], p[:, 1]
+    return np.stack([a * x + b * y + c, d * x + e * y + f], axis=1)
+
+
+def affine_inverse(matrix):
+    """The matrix that undoes `matrix`."""
+    a, b, c, d, e, f = matrix
+    det = a * e - b * d
+    ia, ib, id_, ie = e / det, -b / det, -d / det, a / det
+    return ia, ib, -(ia * c + ib * f), id_, ie, -(id_ * c + ie * f)
+
+
+def points_box(points, shape, pad=0):
+    """Whole-pixel box x0,y0,x1,y1 around the x,y `points`, grown by `pad`
+    and clipped to an image of `shape` (rows, cols); empty (x1 <= x0 or
+    y1 <= y0) if they are outside it."""
+    p = np.asarray(points, float).reshape(-1, 2)
+    h, w = shape
+    lo, hi = np.floor(p.min(axis=0)) - pad, np.ceil(p.max(axis=0)) + pad
+    return (int(min(max(lo[0], 0), w)), int(min(max(lo[1], 0), h)),
+            int(min(max(hi[0], 0), w)), int(min(max(hi[1], 0), h)))
+
+
+def source_box(box, areas, shape):
+    """The box of a photo of `shape` whose ink is needed to make that in
+    `box` once `areas` are moved (see move_areas): `box`, and where what is
+    moved into it comes from."""
+    need = tuple(box)
+    for area in reversed(areas):
+        if area.get("erase"):
+            continue
+        x0, y0, x1, y1 = points_box(affine_points(area["matrix"], area["points"]), shape, 2)
+        if max(x0, need[0]) < min(x1, need[2]) and max(y0, need[1]) < min(y1, need[3]):
+            sx0, sy0, sx1, sy1 = points_box(area["points"], shape, 2)
+            if sx1 > sx0 and sy1 > sy0:
+                need = (min(need[0], sx0), min(need[1], sy0),
+                        max(need[2], sx1), max(need[3], sy1))
+    return need
+
+
+def move_areas(alpha, color, origin, areas):
+    """Move `areas` of the ink, in place: `alpha` is its opacity (0-1) and
+    `color` its colour (RGB, 0-255; or None, if only the opacity matters) for
+    the part of the photo whose top-left pixel is `origin` (x, y).
+
+    `areas` are in the order they were made, each a dict with the `points`
+    around it (x,y in photo pixels) and its `matrix`. The ink inside the
+    points is taken out and put down where the matrix takes it, resampled,
+    over the ink that is there; what lands outside the part is lost. One with
+    `copy` set leaves the ink where it was, too. One with `erase` set has no
+    matrix: its ink is only taken out. Each works on the
+    image as the ones before it left it.
+    """
+    shape, (ox, oy) = alpha.shape, origin
+    for area in areas:
+        pts = np.asarray(area["points"], float) - (ox, oy)
+        x0, y0, x1, y1 = points_box(pts, shape)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        win = (slice(y0, y1), slice(x0, x1))
+        inside = polygon_mask((y1 - y0, x1 - x0), pts - (x0, y0))
+        piece = np.where(inside, alpha[win], 0).astype(np.float32)
+        if not area.get("copy"):
+            alpha[win][inside] = 0
+        if area.get("erase") or not piece.any():
+            continue
+        # The matrix for points counted from the part's corner.
+        a, b, c, d, e, f = area["matrix"]
+        m = (a, b, a * ox + b * oy + c - ox, d, e, d * ox + e * oy + f - oy)
+        dx0, dy0, dx1, dy1 = points_box(affine_points(m, pts), shape, 2)
+        if dx1 <= dx0 or dy1 <= dy0:
+            continue
+        # Each pixel of where it goes, counted from that box's corner, comes
+        # from this point of the piece, counted from its corner.
+        ia, ib, ic, id_, ie, if_ = affine_inverse(m)
+        coeffs = (ia, ib, ia * dx0 + ib * dy0 + ic - x0,
+                  id_, ie, id_ * dx0 + ie * dy0 + if_ - y0)
+        # Colour multiplied by opacity, so that clear pixels do not bleed in.
+        planes = [piece]
+        if color is not None:
+            planes += [color[win][..., ch] * piece for ch in range(3)]
+        # Scaled down a lot, it is smoothed first, for the detail that the
+        # resampling would otherwise turn into noise.
+        scale = float(np.sqrt(abs(a * e - b * d)))
+        sigma = 0.5 * (1 / scale - 1) if scale < 0.75 else 0
+
+        def warp(plane):
+            if sigma:
+                plane = ndi.gaussian_filter(plane, sigma)
+            return np.asarray(Image.fromarray(plane.astype(np.float32)).transform(
+                (dx1 - dx0, dy1 - dy0), Image.Transform.AFFINE, coeffs,
+                Image.Resampling.BICUBIC))
+        warped = list(POOL.map(warp, planes))
+        top = np.clip(warped[0], 0, 1)
+        dst = (slice(dy0, dy1), slice(dx0, dx1))
+        rest = alpha[dst] * (1 - top)  # what still shows of the ink underneath
+        out = top + rest
+        if color is not None:
+            there = color[dst]
+            for ch in range(3):
+                mixed = ((np.clip(warped[ch + 1], 0, None) + there[..., ch] * rest)
+                         / np.maximum(out, 1e-6))
+                there[..., ch] = np.where(top > 0, np.clip(mixed.round(), 0, 255),
+                                          there[..., ch])
+        alpha[dst] = out
+
+
 # Pen strokes --------------------------------------------------------------------
 
 def pen_layer(size, strokes, to_output):
@@ -561,13 +823,15 @@ def pen_layer(size, strokes, to_output):
     `width`, its `color` ("#rrggbb") and the `points` of its centre line
     (x,y in photo pixels, which `to_output` takes to pixels of the image),
     with round ends and joints. One with `erase` set is of the eraser
-    instead: it takes away from the strokes before it.
+    instead: it takes away from the strokes before it. One with a `feather`
+    fades out to either side of its edge, as a Gaussian of that many pixels.
     """
     layer = Image.new("RGBA", size, (0, 0, 0, 0))
     for s in strokes:
         pts, r = to_output(s["points"]), s["width"] / 2
-        x0, y0 = (max(int(v), 0) for v in np.floor(pts.min(axis=0) - r - 1))
-        x1, y1 = (min(int(v), n) for v, n in zip(np.ceil(pts.max(axis=0) + r + 1), size))
+        soft = s.get("feather", 0)
+        x0, y0 = (max(int(v), 0) for v in np.floor(pts.min(axis=0) - r - 3 * soft - 1))
+        x1, y1 = (min(int(v), n) for v, n in zip(np.ceil(pts.max(axis=0) + r + 3 * soft + 1), size))
         if x1 <= x0 or y1 <= y0:
             continue
         # Drawn larger and scaled down, for smooth edges.
@@ -582,7 +846,10 @@ def pen_layer(size, strokes, to_output):
         ink = (0, 0, 0, 0) if s.get("erase") else (*bytes.fromhex(s["color"][1:]), 255)
         # Pasting blends all four channels: over a layer multiplied by its
         # alpha, that is the stroke painted over it, or taken away from it.
-        layer.paste(ink, (x0, y0), mask.reduce(ss))
+        mask = mask.reduce(ss)
+        if soft:
+            mask = mask.filter(ImageFilter.GaussianBlur(soft))
+        layer.paste(ink, (x0, y0), mask)
     return layer
 
 
@@ -607,6 +874,53 @@ def draw_pen(image, strokes, to_output):
     image.paste(Image.fromarray(np.clip(out.round(), 0, 255).astype(np.uint8)), box[:2])
     return image
 
+
+# A highlighted part blends into the rest of the image over about this share
+# of the width of the brush it was painted with, to either side of its edge
+# (strokes of before they had a `feather` of their own).
+FEATHER = 0.2
+
+
+# A stroke with a feather counts fully under itself: it is this many of its
+# sigmas wider, to each side, before it fades out.
+FEATHER_GROW = 2
+
+
+def feathered(shape, strokes, sigma):
+    """How much brush `strokes` (see keep_mask) count at each pixel of an
+    image of `shape` (rows, cols), 0-1.
+
+    A stroke with a `feather` counts fully where it was painted and fades
+    out around that, as a Gaussian of that many pixels does (0: not at
+    all); an eraser's stroke takes away from those before it the same way.
+    Strokes of before they had one fade out to either side of their edge
+    instead, all of them as a Gaussian of `sigma` pixels: so with none that
+    has a feather, the result is what it was then.
+    """
+    if not any("feather" in k for k in strokes):
+        return ndi.gaussian_filter(keep_mask(shape, strokes), sigma, mode="constant")
+    weight = np.zeros(shape, np.float32)
+    for k in strokes:
+        soft = k.get("feather", sigma)
+        width = k["width"] + (2 * FEATHER_GROW * soft if "feather" in k else 0)
+        r = width / 2 + 3 * soft + 2
+        xs, ys = zip(*k["points"])
+        x0, y0 = max(int(min(xs) - r), 0), max(int(min(ys) - r), 0)
+        x1, y1 = min(int(max(xs) + r) + 1, shape[1]), min(int(max(ys) + r) + 1, shape[0])
+        if x1 <= x0 or y1 <= y0:
+            continue
+        pts = [(x - x0, y - y0) for x, y in k["points"]]
+        one = keep_mask((y1 - y0, x1 - x0), [{"width": width, "points": pts}])
+        if soft:
+            one = ndi.gaussian_filter(one, soft, mode="constant")
+            if "feather" in k:  # all of it where it was painted (it is nearly so there)
+                np.maximum(one, keep_mask((y1 - y0, x1 - x0), [{"width": k["width"], "points": pts}]),
+                           out=one)
+        there = weight[y0:y1, x0:x1]
+        there[:] = there * (1 - one) if k.get("erase") else np.maximum(there, one)
+    return weight
+# The settings that a highlighted part has of its own.
+LOCAL_SETTINGS = ("floor", "core", "min_area")
 
 # Settings from highlights -------------------------------------------------------
 
@@ -668,61 +982,66 @@ def blob_peaks(dark, labels, n):
     return peaks[1:]
 
 
-def optimize_settings(dark, kept, region, edge_px=SETTINGS["edge_px"]["default"]):
-    """The settings that show the ink under the highlights best, and nothing
-    else there: a dict, with a one-line description of what was found.
+def optimize_settings(dark, marked, region, edge_px=SETTINGS["edge_px"]["default"]):
+    """The settings that take the specks out of a highlighted part and show
+    its ink best: a dict of floor, core and min_area (the settings that a
+    highlighted part has of its own), with a one-line description of what was
+    found.
 
-    `dark` is the darkness map, `kept` the highlighted part (see keep_mask),
-    `region` the pixels that count (see region_mask) and `edge_px` the
-    setting, which stays as it is. Raises ValueError if there is nothing to
-    go on.
+    `dark` is the darkness map, `marked` the highlighted part (see
+    keep_mask), `region` the pixels that count (see region_mask) and
+    `edge_px` the setting. Raises ValueError if there is nothing to go on.
 
-    The highlights cut away everything outside them, so the settings only
-    have to suit what is under them: paper, the ink, and specks that are
-    fainter than the ink (grid dots, dust, writing that shows through).
-      - floor is the darkness that the paper stays under: PAPER_SIGMAS
-        standard deviations above the median of the paper pixels that are
-        clear of any ink. Below it, strokes get a grey rim of paper; above
-        it, they lose their soft edges.
+    A highlight is where the user sees something wrong, such as specks (grid
+    dots, dust, writing that shows through). There may be nothing but specks
+    under it, so ink and specks are told apart by the whole image:
+      - floor is the darkness that the paper under the highlight stays
+        under: PAPER_SIGMAS standard deviations above the median of the
+        paper pixels there that are clear of any ink. Below it, strokes get
+        a grey rim of paper; above it, they lose their soft edges.
       - What is darker than floor falls into blobs, each as dark as its
         darkest pixel: pen strokes are dark, specks faint, and few blobs are
         in between. The blobs fainter than that gap, and no larger than
         SPECK_SIZES times the usual one of them, are the specks (a large
         faint blob is a faint stroke); the others are the ink.
-      - core and min_area are chosen together, by what they show: the ink
-        pixels shown (within edge_px of solid ink in a blob of min_area or
-        more) less NOISE_WEIGHT times the solid pixels of specks. A low core
-        keeps faint strokes whole, but leaves more of each speck for min_area
-        to remove, and makes strokes bolder and harder edged. So core is the
-        highest level, from SOFT_EDGE above floor up to the gap, that shows
-        all but INK_SLACK of what the best choice shows, with the min_area
-        that is best for it.
+      - core and min_area are chosen together, by what they show under the
+        highlight: the ink pixels shown (within edge_px of solid ink in a
+        blob of min_area or more) less NOISE_WEIGHT times the solid pixels
+        of specks. A low core keeps faint strokes whole, but leaves more of
+        each speck for min_area to remove, and makes strokes bolder and
+        harder edged. So core is the highest level, from SOFT_EDGE above
+        floor up to the gap, that scores within INK_SLACK of the ink there
+        from the best, with the min_area that is best for it.
     """
-    inside = (kept > 0.5) & region
-    rows, cols = np.nonzero(inside.any(axis=1))[0], np.nonzero(inside.any(axis=0))[0]
-    if not len(rows):
+    inside = (marked > 0.5) & region
+    if not inside.any():
         raise ValueError("nothing is highlighted inside the crop")
+    rows, cols = np.nonzero(region.any(axis=1))[0], np.nonzero(region.any(axis=0))[0]
     sub = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
-    dark, inside = dark[sub], inside[sub]
-    values = dark[inside]
+    dark, inside, region = dark[sub], inside[sub], region[sub]
+    values = dark[region]
     split = split_level(values, 0.05, 0.95)
     if not (values > split).any():
-        raise ValueError("there is no ink under the highlights")
+        raise ValueError("there is no ink in the image")
 
     spec = SETTINGS["floor"]
     inkish = by_rows(lambda r: ndi.binary_dilation(dark[r] > split, iterations=PAPER_GAP),
                      dark.shape[0], PAPER_GAP)
-    paper = dark[inside & ~inkish]
-    if paper.size < 100:  # hardly any paper: what is lighter than the ink
-        paper = values[values <= split]
-    middle, high = np.percentile(paper, (50, 84.13))  # the median, and 1 sigma above
-    floor = float(np.ceil((middle + PAPER_SIGMAS * (high - middle)) * 100) / 100)
+
+    def paper_level(where):
+        paper = dark[where & ~inkish]
+        if paper.size < 100:  # hardly any paper
+            return 0.0
+        middle, high = np.percentile(paper, (50, 84.13))  # the median, and 1 sigma above
+        return float(np.ceil((middle + PAPER_SIGMAS * (high - middle)) * 100) / 100)
+
+    floor = paper_level(inside)
     floor = round(min(max(floor, spec["min"]), spec["max"], split), 2)
 
     # Blobs darker than the paper, how dark each gets, and the gap between
     # the faint ones and the ink.
     eight = np.ones((3, 3))
-    blobs, n = ndi.label((dark > floor) & inside, structure=eight)
+    blobs, n = ndi.label((dark > floor) & region, structure=eight)
     sizes = np.bincount(blobs.ravel())[1:]
     peaks = blob_peaks(dark, blobs, n)
     ink = float(np.median(values[values > split]))  # how dark the ink is
@@ -742,15 +1061,15 @@ def optimize_settings(dark, kept, region, edge_px=SETTINGS["edge_px"]["default"]
     usual = np.median(sizes[faint & (sizes >= 4)]) if (faint & (sizes >= 4)).any() else 0
     speck = np.concatenate(([False], faint & (sizes <= SPECK_SIZES * usual)))
 
-    # The ink there is to show: what the lowest core tried makes solid.
+    # The cores to try, and the ink there is to show: what the lowest makes solid.
     tried = np.unique(np.round(np.r_[np.arange(max(lowest, split - 0.1), gap, 0.03), gap], 2))
-    wanted = (dark > tried[0]) & inside & ~speck[blobs]
-    total = max(int(wanted.sum()), 1)
+    wanted = (dark > tried[0]) & region & ~speck[blobs]
+    total = max(int((wanted & inside).sum()), 1)
     reach = 2 * edge_px + 1
 
     def choice(core):
         """The best min_area for `core`, and its score."""
-        solid, n = ndi.label((dark > core) & inside, structure=eight)
+        solid, n = ndi.label((dark > core) & region, structure=eight)
         if not n:
             return -np.inf, 1
         # The solid blobs numbered by size, the largest last, so that an ink
@@ -761,13 +1080,16 @@ def optimize_settings(dark, kept, region, edge_px=SETTINGS["edge_px"]["default"]
         number = np.zeros(n + 1, np.int32)
         number[order + 1] = np.arange(1, n + 1)
         solid, areas = number[solid], areas[order]
-        # Whether each one is (part of) a speck, and the ink it shows.
-        # (A solid blob is inside one blob: the one at any of its pixels.)
+        # Whether each one is (part of) a speck, and what of it and of the
+        # ink it shows is under the highlight. (A solid blob is inside one
+        # blob: the one at any of its pixels.)
         within = np.zeros(n + 1, blobs.dtype)
         within[solid.ravel()] = blobs.ravel()
         specks = speck[within[1:]]
-        shows = np.bincount(ndi.maximum_filter(solid, size=reach)[wanted], minlength=n + 1)[1:]
-        gain = np.where(specks, -float(NOISE_WEIGHT) * areas, shows)
+        shows = np.bincount(ndi.maximum_filter(solid, size=reach)[wanted & inside],
+                            minlength=n + 1)[1:]
+        under = np.bincount(solid[inside], minlength=n + 1)[1:]
+        gain = np.where(specks, -float(NOISE_WEIGHT) * under, shows)
         # The score of keeping the blobs from each size up; the smallest of
         # the best sizes (all blobs is min_area 1).
         score = np.cumsum(gain[::-1])[::-1]
@@ -783,6 +1105,41 @@ def optimize_settings(dark, kept, region, edge_px=SETTINGS["edge_px"]["default"]
     what = f"paper is lighter than {floor:g}, ink darker than {core:g}"
     if min_area > 1:
         what += f"; blobs under {min_area} px are specks"
+    return {"floor": floor, "core": core, "min_area": min_area}, what
+
+
+def clear_settings(dark, marked, region, edge_px, floor):
+    """The settings with which nothing shows in a highlighted part that has
+    nothing to show (specks only: a subtractive highlight), as
+    optimize_settings gives them, with what was found.
+
+    Nothing shows where nothing is solid ink: so core is just above the
+    darkest pixel under the highlight (and within `edge_px` of it, which a
+    blob next to it would reach). What is darker than core can be, a blob of
+    which stays solid, is too small with min_area above the largest of
+    them. `floor` is the setting of the rest of the image, which holds for
+    what shows around the highlight's edge.
+    """
+    inside = (marked > 0.5) & region
+    if not inside.any():
+        raise ValueError("nothing is highlighted inside the crop")
+    rows, cols = np.nonzero(inside.any(axis=1))[0], np.nonzero(inside.any(axis=0))[0]
+    more = edge_px + 1
+    sub = (slice(max(rows[0] - more, 0), rows[-1] + 1 + more),
+           slice(max(cols[0] - more, 0), cols[-1] + 1 + more))
+    dark, inside = dark[sub], inside[sub]
+    near = ndi.binary_dilation(inside, iterations=more)
+    spec = SETTINGS["core"]
+    top = float(dark[near].max())
+    core = round(float(min(max(np.floor(top * 100 + 1) / 100, spec["min"]), spec["max"])), 2)
+    min_area = 1
+    if top > core:  # darker than core can be: by size, then
+        labels, areas = ink_blobs(dark, core)
+        found = np.unique(labels[near])
+        min_area = int(areas[found[found > 0] - 1].max()) + 1
+    floor = round(min(floor, core - 0.01), 2)
+    what = (f"nothing there is darker than {top:.2f}" if min_area == 1
+            else f"its marks are of up to {min_area - 1} px") + ": all of it is taken out"
     return {"floor": floor, "core": core, "min_area": min_area}, what
 
 
@@ -827,6 +1184,7 @@ class Photo:
         self.dark = darkness(flat)
         self.shape = self.dark.shape
         self.steps = {}  # step name -> (what it was made for, result)
+        self.parts = {}  # highlighted part (see local) -> what it shows
         self.making = {}  # step name -> lock held while it is made
         self.lock = threading.Lock()
 
@@ -893,27 +1251,92 @@ class Photo:
             return gone
         return self.step("gone", json.dumps([erase, lassos]), make)
 
-    def kept(self, keep):
-        """The highlighted part (see keep_mask), or None without highlights."""
-        return self.step("kept", json.dumps(keep), lambda: keep_mask(self.shape, keep))
+    def kept(self, keep, keep_areas=()):
+        """The part that is kept: inside the `keep_areas` or under the `keep`
+        strokes (see keep_mask), or None if all of the photo is."""
+        return self.step("kept", json.dumps([keep, keep_areas]),
+                         lambda: keep_mask(self.shape, keep, keep_areas))
 
-    def alpha(self, box, settings, erase=(), lassos=(), keep=()):
+    def marked(self, highlights):
+        """The highlighted part (see keep_mask), or None without highlights."""
+        return self.step("marked", json.dumps(highlights),
+                         lambda: keep_mask(self.shape, highlights))
+
+    def local(self, part, edge_px):
+        """What highlighted part `part` shows (a dict of its `strokes`, see
+        keep_mask, and its own floor, core and min_area): its box x0,y0,x1,y1
+        in the photo, how much it counts at each pixel of it (0-1: all of it
+        under the strokes, fading out around them by each stroke's `feather`,
+        or else around their edge over FEATHER of the brush width; see
+        feathered),
+        and the ink opacity by its settings there. None if nothing of it is
+        in the photo. (A part with `subtract` is one that has nothing to
+        show: its settings are such that nothing shows, see clear_settings.)"""
+        key = json.dumps([part, edge_px])
+        with self.lock:
+            if key in self.parts:
+                return self.parts[key]
+        brush = [k for k in part["strokes"] if not k.get("erase")]
+        # How far each stroke fades out: its own `feather`, or what all of
+        # them had before strokes had one.
+        sigma = max(FEATHER * float(np.median([k["width"] for k in brush])), 2.0)
+        reach = max(k["width"] / 2 + (3 + FEATHER_GROW) * k.get("feather", sigma) for k in brush)
+        xs, ys = zip(*(p for k in brush for p in k["points"]))
+        h, w = self.shape
+        x0, y0 = max(int(min(xs) - reach), 0), max(int(min(ys) - reach), 0)
+        x1, y1 = min(int(max(xs) + reach) + 1, w), min(int(max(ys) + reach) + 1, h)
+        found = None
+        if x1 > x0 and y1 > y0:
+            moved = [{**k, "points": [(x - x0, y - y0) for x, y in k["points"]]}
+                     for k in part["strokes"]]
+            weight = feathered((y1 - y0, x1 - x0), moved, sigma)
+            # The blobs are those of more of the photo, so that one that
+            # leaves the box is not taken for a small one.
+            core, floor, min_area = part["core"], part["floor"], part["min_area"]
+            more = max(64, int(min_area)) + edge_px
+            mx0, my0 = max(x0 - more, 0), max(y0 - more, 0)
+            dark = self.dark[my0:min(y1 + more, h), mx0:min(x1 + more, w)]
+            labels, areas = ink_blobs(dark, core)
+            solid = np.concatenate(([False], areas >= min_area))[labels]
+            if edge_px:
+                solid = ndi.binary_dilation(solid, iterations=edge_px)
+            alpha = np.clip((dark - floor) / max(core - floor, 1e-6), 0, 1) * solid
+            alpha = alpha[y0 - my0:y1 - my0, x0 - mx0:x1 - mx0].astype(np.float32)
+            found = (x0, y0, x1, y1), weight.astype(np.float32), alpha
+        with self.lock:
+            if len(self.parts) > 200:
+                self.parts.clear()
+            self.parts[key] = found
+        return found
+
+    def alpha(self, box, settings, erase=(), lassos=(), keep=(), keep_areas=(), local=()):
         """Ink opacity (0-1) of the photo pixels in `box` (x0,y0,x1,y1).
 
         It follows the darkness, from `floor` to `core`, within `edge_px` of
-        solid ink. Filled areas (see shade_fill) are opaque, with slightly
-        soft edges. `erase` boxes and `lassos` (polygons of x,y points) are
-        blanked out, and so is everything outside the `keep` strokes (see
-        keep_mask) if there are any.
+        solid ink; in the highlighted parts `local`, by their own settings
+        (see local), in the order given. Filled areas (see shade_fill) are
+        opaque, with slightly soft edges. With `keep_areas` (polygons of x,y points) or `keep`
+        strokes (see keep_mask), everything outside them is blanked out; so
+        are the `erase` boxes and `lassos` (polygons too), also inside them.
         """
         core, floor = settings["core"], settings["floor"]
         sub = (slice(box[1], box[3]), slice(box[0], box[2]))
         dark = self.dark[sub]
         near = self.near(core, settings["min_area"], settings["edge_px"])[sub]
-        fill, gone, kept = self.fill(settings), self.gone(erase, lassos), self.kept(keep)
+        fill, gone = self.fill(settings), self.gone(erase, lassos)
+        kept = self.kept(keep, keep_areas)
+        parts = [p for p in (self.local(p, settings["edge_px"]) for p in local) if p]
 
         def part(rows):
             alpha = np.clip((dark[rows] - floor) / max(core - floor, 1e-6), 0, 1) * near[rows]
+            for (px0, py0, px1, py1), weight, own in parts:
+                x0, x1 = max(px0, box[0]), min(px1, box[2])
+                y0, y1 = max(py0, box[1] + rows.start), min(py1, box[1] + rows.stop)
+                if x0 < x1 and y0 < y1:
+                    there = alpha[y0 - box[1] - rows.start:y1 - box[1] - rows.start,
+                                  x0 - box[0]:x1 - box[0]]
+                    of = (slice(y0 - py0, y1 - py0), slice(x0 - px0, x1 - px0))
+                    there += weight[of] * (own[of] - there)
             if fill is not None:
                 alpha = np.maximum(alpha, fill[3][sub][rows])
             if gone is not None:
@@ -923,11 +1346,11 @@ class Photo:
             return alpha
         return by_rows(part, dark.shape[0])
 
-    def balance(self, settings, erase=(), lassos=(), keep=(), crop=None, quad=None):
+    def balance(self, settings, erase=(), lassos=(), keep=(), crop=None, quad=None,
+                keep_areas=()):
         """The tint of the main ink to take out (see ink_balance), as far as
         setting `black` says, or None for none. The main ink is that of the
-        part that reaches the output: in the crop, under the highlights, not
-        erased."""
+        part that reaches the output: in the crop, kept, not erased."""
         strength = settings["black"]
         if not strength:
             return None
@@ -936,12 +1359,12 @@ class Photo:
             # Every other pixel each way is plenty to go by.
             ink = region_mask(self.shape, erase, lassos, crop, quad)[::2, ::2]
             ink &= self.dark[::2, ::2] > settings["core"]
-            kept = self.kept(keep)
+            kept = self.kept(keep, keep_areas)
             if kept is not None:
                 ink &= kept[::2, ::2] > 0.5
             return ink_balance(self.flat[::2, ::2], self.dark[::2, ::2], ink)
         shares = self.step("balance", json.dumps([settings["core"], erase, lassos, keep,
-                                                  crop, quad]), make)
+                                                  keep_areas, crop, quad]), make)
         return shares and tuple(1 - strength * (1 - v) for v in shares)
 
     def color(self, box, settings, balance=None):
@@ -966,11 +1389,24 @@ class Photo:
                                                                 "min_area")))
         return self.step("color", key, make)
 
-    def warped(self, quad, size, region, k, balance, *masks):
+    def ink(self, box, masks, balance=None, areas=()):
+        """The ink of the photo pixels in `box` once `areas` are moved (see
+        move_areas): its opacity (see alpha, which takes `masks` after the
+        box) and its colour (see color)."""
+        if not areas:
+            return self.alpha(box, *masks), self.color(box, masks[0], balance)
+        need = source_box(box, areas, self.shape)
+        alpha = self.alpha(need, *masks)
+        color = self.color(need, masks[0], balance).copy()  # the step keeps its own
+        move_areas(alpha, color, need[:2], areas)
+        sub = (slice(box[1] - need[1], box[3] - need[1]),
+               slice(box[0] - need[0], box[2] - need[0]))
+        return alpha[sub], color[sub]
+
+    def warped(self, quad, size, region, k, balance, masks, areas=()):
         """The part `region` of the RGBA image of `size` (w, h) that crop
         quad `quad` is resampled into, reduced by the whole number `k`
-        (`balance`: what color takes; `masks`: what alpha takes after the
-        box)."""
+        (`balance`, `masks`, `areas`: what ink takes)."""
         rx0, ry0, rx1, ry1 = region
         # The part of the photo that is needed, with a margin for the
         # resampling and the colour's filter.
@@ -979,7 +1415,7 @@ class Photo:
         x0, y0, x1, y1 = quad_bbox(there, self.shape)
         h, w = self.shape
         box = max(x0 - 8, 0), max(y0 - 8, 0), min(x1 + 8, w), min(y1 + 8, h)
-        alpha, color = self.alpha(box, *masks), self.color(box, masks[0], balance)
+        alpha, color = self.ink(box, masks, balance, areas)
         # Resample each channel in floating point, with colour premultiplied
         # by alpha so that transparent pixels do not bleed into the ink.
         ink = by_rows(lambda rows: color[rows] * (alpha[rows] / 255)[..., None], alpha.shape[0])
@@ -1012,12 +1448,14 @@ class Photo:
         return Image.fromarray(by_rows(part, ry1 - ry0))
 
     def render(self, settings, erase=(), lassos=(), keep=(), crop=None, quad=None,
-               pen=(), view=None):
+               pen=(), view=None, areas=(), keep_areas=(), local=()):
         """The cleaned image: ink colour, alpha from darkness; RGBA, or RGB
-        blended over white for a "white" background.
+        blended over white for a "white" background. The highlighted parts
+        `local` have settings of their own (see Photo.local).
 
-        Only what is under the `keep` strokes (see keep_mask), if any, is
-        left. `crop` (x0,y0,x1,y1 in pixels of the original) keeps only that
+        Only what is inside the `keep_areas` or under the `keep` strokes (see
+        keep_mask), if there are any, is left, and `areas` of it are moved
+        (see move_areas). `crop` (x0,y0,x1,y1 in pixels of the original) keeps only that
         region. `quad` (four x,y photo points: the output's top-left,
         top-right, bottom-right and bottom-left corners) instead resamples
         the region it encloses into a rectangle; it takes precedence over
@@ -1037,11 +1475,11 @@ class Photo:
         else:
             size = quad_size(quad)
         region, k = view_region(view, size)
-        masks = (settings, erase, lassos, keep)
-        balance = self.balance(settings, erase, lassos, keep, crop, quad)
+        masks = (settings, erase, lassos, keep, keep_areas, local)
+        balance = self.balance(settings, erase, lassos, keep, crop, quad, keep_areas)
         if quad is None:
             box = tuple(v + crop[i % 2] for i, v in enumerate(region))
-            alpha, color = self.alpha(box, *masks), self.color(box, settings, balance)
+            alpha, color = self.ink(box, masks, balance, areas)
 
             def part(rows):
                 out = np.empty(alpha[rows].shape + (4,), np.uint8)
@@ -1052,7 +1490,7 @@ class Photo:
             if k > 1:  # before the background: less to blend
                 image = image.reduce(k)
         else:
-            image = self.warped(quad, size, region, k, balance, *masks)
+            image = self.warped(quad, size, region, k, balance, masks, areas)
         image = on_background(image, settings["background"])
         if view is None and pen:
             image = draw_pen(image, pen, output_map(crop, quad, size))
@@ -1151,10 +1589,13 @@ def source_of(path):
 
 
 def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=(), keep=(),
-           pen=()):
+           pen=(), areas=(), keep_areas=(), highlights=(), local=(), links=()):
     """Write cleaned `image` for image `path`, moving the original aside, and
-    save the settings, erase boxes and lassos, highlight and pen strokes, and
-    crop box or quad it was made with (with a quad, `crop` is the box around
+    save the settings, erase boxes and lassos, keep areas (and strokes),
+    highlight strokes (and the highlighted parts `local`, with their own
+    settings), pen strokes, moved areas, added images (`links`: each a dict
+    of its `path` and `matrix`), and crop box or quad it was made
+    with (with a quad, `crop` is the box around
     it).
 
     Returns a one-line description of what happened.
@@ -1175,7 +1616,8 @@ def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=(), k
         original.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(path, original)
     tmp.replace(target)
-    save_state(path, settings, erase, crop, gui, quad, lassos, keep, pen)
+    save_state(path, settings, erase, crop, gui, quad, lassos, keep, pen, areas, keep_areas,
+               highlights, local, links)
 
     what = "Cleaned again from the original" if recleaning else "Original moved to"
     return f"Saved new {shown(target)}. {what} {shown(original)}."
@@ -1189,15 +1631,23 @@ def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=(), k
 #
 #   {"format": 1, "written_by": "edit_image",
 #    "committed": "2026-10-31T16:20:00+01:00",
-#    "settings": {"paper_px": 400, "core": 0.4, "floor": 0.12, "edge_px": 3,
+#    "settings": {"paper_px": 400, "core": 0.4, "floor": 0.12, "edge_px": 1,
 #                 "min_area": 1, "fill_px": 0, "saturation": 1.0, "black": 1.0,
 #                 "background": "white"},
 #    "erase": [[720, 810, 760, 841]],
 #    "erase_lassos": [[[10, 10], [60, 12], [30, 50]]],
+#    "keep_areas": [[[80, 300], [900, 300], [900, 700], [80, 700]]],
 #    "keep_strokes": [{"width": 80, "points": [[300, 400], [900, 420]]},
 #                     {"width": 40, "points": [[600, 410]], "erase": true}],
+#    "highlight_strokes": [{"width": 60, "points": [[500, 200], [700, 240]]}],
+#    "highlight_areas": [{"strokes": [{"width": 60, "points": [[500, 200], [700, 240]]}],
+#                         "floor": 0.15, "core": 0.36, "min_area": 5}],
 #    "pen_strokes": [{"width": 6, "color": "#d03b3b", "points": [[300, 400], [900, 420]]},
 #                    {"width": 20, "points": [[600, 410]], "erase": true}],
+#    "move_areas": [{"points": [[100, 100], [400, 100], [400, 300], [100, 300]],
+#                    "matrix": [1, 0, 250, 0, 1, -40]},
+#                   {"points": [[500, 80], [560, 80], [530, 130]], "erase": true}],
+#    "linked_images": [{"name": "other.png", "matrix": [1, 0, 2100, 0, 1, 50]}],
 #    "crop": [90, 50, 1900, 1400],
 #    "crop_quad": {"corners": [[100, 50], [1900, 80], [1880, 1400], [90, 1390]],
 #                  "crop": [90, 50, 1900, 1400]},
@@ -1206,30 +1656,77 @@ def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=(), k
 # Settings added later have a `saved_default` for files without them:
 # paper_px 72, fill_px 0, black 0 and background "transparent" reproduce the
 # images made before they existed. A setting whose default changed since (core was
-# 0.55, min_area 120) has its first default as `saved_default`. Settings are
+# 0.55, min_area 120, edge_px 3) has its first default as `saved_default`. Settings are
 # numbers, except those with `choices` (background), which are one of these
 # strings.
 # Boxes are x0,y0,x1,y1 in pixels of the original photo; lassos are polygons
-# of x,y points. Highlight strokes (added later; none, as in files without
-# them, keeps the whole photo) are in the order they were made: each the
-# brush width and the points of its centre line in photo pixels; one with
-# "erase" true is of the eraser, and takes away from those before it (see
-# keep_mask). A version that does not know them commits the whole photo and
+# of x,y points. "keep_strokes" (added later; none, as in files without
+# them, keeps the whole photo) are brush strokes, in the order they were
+# made: each the brush width and the points of its centre line in photo
+# pixels; one with "erase" true is of the eraser, and takes away from those
+# before it (see keep_mask). Only what is under them is kept. They were
+# painted with the Highlight tool when that still cut away what was not
+# highlighted; the GUI now only shows them, to remove. "keep_areas" (added
+# after the moved areas) are polygons of x,y points, of the Keep tool: with
+# any, only what is inside them (or under the keep strokes) is kept, less
+# the erase areas. "highlight_strokes" (added with them) are brush strokes
+# like the keep strokes, of the Highlight tool as it is now: the parts that
+# the user wants to come out better; the image does not depend on them.
+# "highlight_areas" (added after them) are the highlighted parts that have
+# settings of their own: each the strokes that make it up (some of the
+# highlight strokes, which touch) and the floor, core and min_area that hold
+# under them, blended into the rest of the image around their edge (see
+# Photo.local). Highlight strokes that are in none of them change nothing.
+# A stroke of these, or of the pen, can have a "feather" (added later): how
+# far it fades out, as the sigma of a Gaussian in pixels (a highlight's
+# around where it was painted, where it counts fully, see feathered; a
+# pen's to either side of its edge); one without it fades as all did before
+# (a highlight's to either side of its edge, over FEATHER of the brush
+# width; a pen's not at all). A version that does not know it shows
+# such a stroke that way, and writes it without: so the feathers of the pen
+# strokes are also in "pen_feathers" (see there), which such a version
+# keeps, and from which the strokes that are still there after it get
+# theirs back. A highlight stroke, and
+# the part it is in, can have "subtract": true (added with it): a part with
+# nothing to show, only specks. Its floor, core and min_area are those with
+# which nothing shows there (see clear_settings), so every version makes
+# the same image of it; "subtract" only says what the part is for, to the
+# GUI (which works its settings out again when its strokes change).
+# "linked_images" (added after those) are other images that are added to
+# this one: each the image's file, as a path from this image's directory (a
+# photo that has become a PNG since is found as that), and the matrix that
+# takes a pixel of its cleaned image to a photo point of this one (see
+# compose; with a perspective crop the image keeps its shape, see
+# link_corners: versions before that bent it along with the photo). They are cleaned by their own saved settings, not by anything
+# kept here. A version that does not know them commits the image without
+# them and leaves them in the file. A version that does not know one of these four commits
+# the image without it (so, for the first two, with more of the photo) and
 # leaves them in the file. Pen strokes (added later still; see pen_layer) are
-# drawn over the cleaned image and are the same, with the pen's colour as
+# drawn over the cleaned image and are like the keep strokes, with the pen's colour as
 # "#rrggbb" (an eraser stroke has none); a version that does not know them
-# commits the image without them and leaves them in the file. A crop quad (added after "crop") lists the photo positions
+# commits the image without them and leaves them in the file. Moved areas
+# (added after those; see move_areas) are in the order they were made: each
+# the points around it in photo pixels and the "matrix" [a, b, c, d, e, f]
+# that takes a photo point x,y of it to a x + b y + c, d x + e y + f. One with
+# "copy" true leaves the ink where it was, too. One with
+# "erase" true has no matrix: it blanks its area out of the image as the
+# areas before it left it (an erase area drawn on the cleaned image after
+# something was moved; those drawn before are in "erase_lassos"). A version
+# that does not know them commits the image without them and leaves them in
+# the file. A crop quad (added after "crop") lists the photo positions
 # of the output's top-left, top-right, bottom-right and bottom-left corners.
 # Versions that know quads write the box around it as "crop", for versions
 # that do not, and repeat that box inside "crop_quad": if the two differ, an
 # older version changed the crop since, so the quad is stale and ignored.
 # "gui" holds view state that only the GUI uses (crop_angle: how far the
-# photo is shown turned, clockwise, in degrees); the image does not depend on
+# output is the photo turned, clockwise, in degrees); the image does not depend on
 # it.
 #
-# (Before it was edit_image, this script was scripts/process_drawing.py in one
-# repo and kept these files in its figures/originals/. Only the directory
-# changed: the files themselves are the same.)
+# (This script was edit_image before it was gui scan_image: the directory and
+# "written_by" keep that name, as older versions and the files there do.
+# Before that it was scripts/process_drawing.py in one repo and kept these
+# files in its figures/originals/. Only the directory changed: the files
+# themselves are the same.)
 #
 # These files must stay readable by both older and newer versions of this
 # script. So:
@@ -1320,7 +1817,8 @@ def as_points(value, n_min, n_max=None):
 
 def as_stroke(value):
     """`value` as a highlight stroke (a dict with `width`, `points` and
-    `erase`, see keep_mask), or None if it is not one."""
+    `erase`, see keep_mask; and, if it has them, its `feather` and
+    `subtract`, see Photo.local), or None if it is not one."""
     if not isinstance(value, dict):
         return None
     pts = as_points(value.get("points"), 1)
@@ -1330,7 +1828,61 @@ def as_stroke(value):
         return None
     if not pts or not np.isfinite(width) or width <= 0:
         return None
-    return {"width": width, "points": pts, "erase": value.get("erase") is True}
+    stroke = {"width": width, "points": pts, "erase": value.get("erase") is True}
+    # What was added later is there only if it is set (see stroke_feather).
+    feather = value.get("feather")
+    if isinstance(feather, (int, float)) and not isinstance(feather, bool) \
+            and np.isfinite(feather) and feather >= 0:
+        stroke["feather"] = min(float(feather), 2000.0)
+    if value.get("subtract") is True and not stroke["erase"]:
+        stroke["subtract"] = True
+    return stroke
+
+
+def stroke_sign(stroke):
+    """What tells a stroke from the others, whatever else it has: its width,
+    whether it is of the eraser, and where it starts and ends."""
+    first, last = stroke["points"][0], stroke["points"][-1]
+    return (round(stroke["width"], 3), stroke["erase"], len(stroke["points"]),
+            *(round(v, 3) for v in (*first, *last)))
+
+
+def pen_feathers(pen):
+    """The feathers of pen strokes `pen`, as saved next to them: for each
+    stroke that has one, the `feather` and the stroke it is `of` (its width,
+    whether it is of the eraser, and its first and last points). A version
+    that does not know a stroke's feather leaves it out when it writes the
+    strokes again, but keeps this, by which the strokes that are still there
+    then get theirs back (see saved_state)."""
+    return [{"feather": json_number(k["feather"]),
+             "of": {"width": json_number(k["width"]), "erase": bool(k.get("erase")),
+                    "points": [[json_number(v) for v in p] for p in k["points"]]}}
+            for k in pen if "feather" in k]
+
+
+def as_local(value):
+    """`value` as a highlighted part with settings of its own (a dict of
+    `strokes`, at least one of them of the brush, and floor, core and
+    min_area; see Photo.local), or None if it is not one."""
+    if not isinstance(value, dict) or not isinstance(value.get("strokes"), list):
+        return None
+    strokes = [k for k in map(as_stroke, value["strokes"]) if k]
+    try:
+        own = {key: clamp_setting(key, value[key]) for key in LOCAL_SETTINGS}
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not any(not k["erase"] for k in strokes) or not all(np.isfinite(v) for v in own.values()):
+        return None
+    return {"strokes": strokes, **own, **({"subtract": True} if value.get("subtract") is True else {})}
+
+
+def as_link(value):
+    """`value` as an added image (a dict with its `name` and the `matrix`
+    that puts it down; see compose), or None if it is not one."""
+    if not isinstance(value, dict) or not isinstance(value.get("name"), str) or not value["name"]:
+        return None
+    matrix = as_area({"points": [[0, 0], [1, 0], [0, 1]], "matrix": value.get("matrix")})
+    return matrix and {"name": value["name"], "matrix": matrix["matrix"]}
 
 
 def as_pen(value):
@@ -1346,9 +1898,33 @@ def as_pen(value):
     return {**stroke, "color": color.lower()}
 
 
+def as_area(value):
+    """`value` as a moved area (a dict with the `points` around it and its
+    `matrix`, and `copy` set for a copy; or `erase` set instead; see
+    move_areas), or None if it is not one."""
+    if not isinstance(value, dict):
+        return None
+    pts = as_points(value.get("points"), 3)
+    if not pts:
+        return None
+    if value.get("erase") is True:
+        return {"points": pts, "erase": True}
+    copy = {"copy": True} if value.get("copy") is True else {}
+    try:
+        matrix = [float(v) for v in value.get("matrix")]
+    except (TypeError, ValueError):
+        return None
+    if len(matrix) != 6 or not all(np.isfinite(v) for v in matrix):
+        return None
+    a, b, _, d, e, _ = matrix
+    if abs(a * e - b * d) < 1e-9:  # it squashes the area flat
+        return None
+    return {"points": pts, "matrix": matrix, **copy}
+
+
 def saved_state(path):
-    """Settings, erase boxes and lassos, highlight and pen strokes, crop box
-    or quad and GUI state saved for image `path`, made valid for this version, or
+    """Settings, erase boxes and lassos, keep areas and strokes, highlight
+    and pen strokes, moved areas, crop box or quad and GUI state saved for image `path`, made valid for this version, or
     None if nothing is saved."""
     data = load_saved(path)
     if data is None:
@@ -1368,15 +1944,39 @@ def saved_state(path):
               if p]
     keep = data.get("keep_strokes")
     keep = [k for k in map(as_stroke, keep if isinstance(keep, list) else []) if k]
+    keep_areas = data.get("keep_areas")
+    keep_areas = [p for p in (as_points(v, 3) for v in
+                              (keep_areas if isinstance(keep_areas, list) else [])) if p]
+    marks = data.get("highlight_strokes")
+    marks = [k for k in map(as_stroke, marks if isinstance(marks, list) else []) if k]
+    local = data.get("highlight_areas")
+    local = [k for k in map(as_local, local if isinstance(local, list) else []) if k]
     pen = data.get("pen_strokes")
     pen = [k for k in map(as_pen, pen if isinstance(pen, list) else []) if k]
+    # The feathers that a version that did not know them left out when it
+    # wrote the strokes again (see pen_feathers).
+    lost = {}
+    for entry in data.get("pen_feathers") if isinstance(data.get("pen_feathers"), list) else []:
+        if isinstance(entry, dict) and (k := as_stroke({**entry.get("of", {}), "feather": entry.get("feather")}
+                                                      if isinstance(entry.get("of"), dict) else None)):
+            lost[stroke_sign(k)] = k.get("feather")
+    for k in pen:
+        if "feather" not in k and lost.get(stroke_sign(k)) is not None:
+            k["feather"] = lost[stroke_sign(k)]
+    areas = data.get("move_areas")
+    areas = [k for k in map(as_area, areas if isinstance(areas, list) else []) if k]
+    links = data.get("linked_images")
+    links = [{**k, "name": shown(link_path(path, k["name"]))}
+             for k in map(as_link, links if isinstance(links, list) else []) if k]
     crop = as_box(data.get("crop"))
     quad = data.get("crop_quad")
     quad = (as_points(quad.get("corners"), 4, 4)
             if isinstance(quad, dict) and crop and as_box(quad.get("crop")) == crop else None)
     gui = data.get("gui")
     return {"settings": settings, "erase": erase, "erase_lassos": lassos,
-            "keep_strokes": keep, "pen_strokes": pen, "crop": crop,
+            "keep_strokes": keep, "keep_areas": keep_areas, "highlight_strokes": marks,
+            "highlight_areas": local,
+            "pen_strokes": pen, "move_areas": areas, "linked_images": links, "crop": crop,
             "crop_quad": quad, "gui": gui if isinstance(gui, dict) else {},
             "committed": data.get("committed")}
 
@@ -1388,7 +1988,7 @@ def json_number(v):
 
 
 def save_state(path, settings, erase, crop, gui=None, quad=None, lassos=(), keep=(),
-               pen=()):
+               pen=(), areas=(), keep_areas=(), highlights=(), local=(), links=()):
     """Save what image `path` was committed with, keeping fields of an
     existing record that this version does not know. With a crop `quad`,
     `crop` is the box around it."""
@@ -1405,9 +2005,30 @@ def save_state(path, settings, erase, crop, gui=None, quad=None, lassos=(), keep
     stroke = lambda k: {"width": json_number(k["width"]),
                         **({} if k.get("erase") or "color" not in k else {"color": k["color"]}),
                         "points": [[json_number(v) for v in p] for p in k["points"]],
-                        **({"erase": True} if k.get("erase") else {})}
+                        **({"erase": True} if k.get("erase") else {}),
+                        **({"feather": json_number(k["feather"])} if "feather" in k else {}),
+                        **({"subtract": True} if k.get("subtract") else {})}
     data["keep_strokes"] = [stroke(k) for k in keep]
+    data["keep_areas"] = [[[json_number(v) for v in p] for p in pts] for pts in keep_areas]
+    data["highlight_strokes"] = [stroke(k) for k in highlights]
+    data["highlight_areas"] = [{"strokes": [stroke(k) for k in part["strokes"]],
+                                **{key: json_number(part[key]) for key in LOCAL_SETTINGS},
+                                **({"subtract": True} if part.get("subtract") else {})}
+                               for part in local]
     data["pen_strokes"] = [stroke(k) for k in pen]
+    data["pen_feathers"] = pen_feathers(pen)
+    if not data["pen_feathers"]:
+        del data["pen_feathers"]
+    six = lambda v: int(v) if (v := round(float(v), 6)).is_integer() else v
+    data["linked_images"] = [{"name": os.path.relpath(k["path"], path.parent),
+                              "matrix": [six(v) for v in k["matrix"]]} for k in links]
+    data["move_areas"] = [
+        {"points": [[json_number(v) for v in p] for p in k["points"]],
+         **({"erase": True} if k.get("erase") else
+            {"matrix": [(lambda v: int(v) if v.is_integer() else v)(round(float(v), 6))
+                        for v in k["matrix"]],
+             **({"copy": True} if k.get("copy") else {})})}
+        for k in areas]
     data["crop"] = list(crop) if crop else None
     if quad is not None:
         data["crop_quad"] = {"corners": [[json_number(v) for v in p] for p in quad],
@@ -1489,13 +2110,59 @@ class Session:
         return [{"name": n, "cleaned": cleaned} for n, (_, cleaned) in found.items()]
 
 
+    def shown_dirs(self):
+        """The directories, as the GUI names them (~ for the home)."""
+        home = str(Path.home())
+        names = [str(Path(d).resolve()) for d in self.dirs]
+        return ["~" + n[len(home):] if n == home or n.startswith(home + os.sep) else n
+                for n in names]
+
+    def change_dir(self, directory):
+        """Show the images of `directory` instead. ValueError if it is not a
+        directory or has no images: the GUI always has an image open."""
+        directory = Path(directory).expanduser()
+        if not directory.is_dir():
+            raise ValueError(f"{directory} is not a directory")
+        if not scan_images(directory):
+            raise ValueError(f"There are no images in {directory}")
+        self.dirs, self.start = [directory], None
+        return self.figures()
+
+
+def choose_directory(start):
+    """Ask for a directory with the desktop's own dialog, starting in
+    `start`: its path, "" if the dialog was closed without one, None if
+    there is no dialog to ask with (the GUI then asks for the path)."""
+    for command in (["kdialog", "--title", "Image Scanner: directory of images",
+                     "--getexistingdirectory", str(start)],
+                    ["zenity", "--file-selection", "--directory",
+                     "--title", "Image Scanner: directory of images",
+                     "--filename", str(start) + os.sep]):
+        if shutil.which(command[0]):
+            try:
+                done = subprocess.run(command, capture_output=True, text=True)
+            except OSError:
+                continue
+            return done.stdout.strip() if done.returncode == 0 else ""
+    return None
+
+
 def parse_request(body):
+    """A GUI request (JSON) as a dict, see parse_state."""
+    return parse_state(json.loads(body))
+
+
+def parse_state(data, nested=False):
     """A GUI request as a dict: image name, settings, erase boxes and
-    lassos, highlight and pen strokes, crop box or quad (an upright
-    whole-pixel quad becomes a box), the angle the photo is shown turned by,
-    the part of the cleaned image that shows (see view_region), and GUI
-    state."""
-    data = json.loads(body)
+    lassos, keep areas and strokes, highlight and pen strokes, moved areas,
+    crop box or quad (an
+    upright whole-pixel quad becomes a box), the angle the photo is shown turned by,
+    the part of the cleaned image that shows (see view_region), GUI
+    state, and the images added to it: each its name, its matrix and, as
+    `state`, what it is rendered with (a request like this one, of which the
+    images added to it in turn are left out: `nested`)."""
+    if not isinstance(data, dict):
+        raise ValueError("a request is a JSON object")
     settings = {key: clamp_setting(key, data.get("settings", {}).get(key, spec["default"]))
                 for key, spec in SETTINGS.items()}
     gui = data.get("gui")
@@ -1507,10 +2174,30 @@ def parse_request(body):
         raise ValueError("erase lassos need at least 3 x,y points")
     keep = [as_stroke(k) for k in data.get("keep_strokes", [])]
     if not all(keep):
+        raise ValueError("keep strokes need a width and x,y points")
+    keep_areas = [as_points(p, 3) for p in data.get("keep_areas", [])]
+    if not all(keep_areas):
+        raise ValueError("keep areas need at least 3 x,y points")
+    highlights = [as_stroke(k) for k in data.get("highlight_strokes", [])]
+    if not all(highlights):
         raise ValueError("highlight strokes need a width and x,y points")
+    local = [as_local(k) for k in data.get("highlight_areas", [])]
+    if not all(local):
+        raise ValueError("highlighted parts need brush strokes, floor, core and min_area")
     pen = [as_pen(k) for k in data.get("pen_strokes", [])]
     if not all(pen):
         raise ValueError("pen strokes need a width, a colour and x,y points")
+    areas = [as_area(k) for k in data.get("move_areas", [])]
+    if not all(areas):
+        raise ValueError("moved areas need at least 3 x,y points and a matrix of 6 numbers")
+    links = []
+    for value in [] if nested else data.get("linked_images", []):
+        link = as_link(value)
+        if not link:
+            raise ValueError("added images need a name and a matrix of 6 numbers")
+        if value.get("state") is not None:
+            link["state"] = parse_state({**value["state"], "name": link["name"]}, True)
+        links.append(link)
     view = data.get("view")
     if view is not None:
         scale, shows = float(view["scale"]), view.get("box")
@@ -1530,7 +2217,8 @@ def parse_request(body):
         crop, quad = (quad_box(quad), None) if quad_box(quad) else (None, quad)
     angle = float(data.get("angle") or 0)
     return dict(name=str(data["name"]), settings=settings, erase=erase, lassos=lassos,
-                keep=keep, pen=pen, view=view, crop=crop, quad=quad,
+                keep=keep, keep_areas=keep_areas, highlights=highlights, local=local, pen=pen,
+                areas=areas, links=links, view=view, crop=crop, quad=quad,
                 angle=angle if np.isfinite(angle) else 0.0,
                 gui=gui if isinstance(gui, dict) else None)
 
@@ -1551,7 +2239,7 @@ def crop_labels(labels, crop, quad):
     return found[found > 0]
 
 
-def make_handler(session, server_ref):
+def make_handler(session):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # keep the terminal quiet
             pass
@@ -1585,12 +2273,19 @@ def make_handler(session, server_ref):
                     self.send_json({"figures": session.figures()})
                 elif url.path == "/api/state":
                     self.send_json({"figures": session.figures(), "start": session.start,
+                                    "dirs": session.shown_dirs(),
                                     "settings": SETTINGS_FOR_GUI})
                 elif url.path.startswith("/api/original/"):
                     name = unquote(url.path[len("/api/original/"):])
                     src = source_of(session.path(name))
                     self.send(200, src.read_bytes(),
                               IMAGE_TYPES.get(src.suffix.lower(), "image/png"))
+                elif url.path.startswith("/api/image/"):
+                    # The image as it is now: edited, or still the photo.
+                    path = session.path(unquote(url.path[len("/api/image/"):]))
+                    path = path if path.exists() else source_of(path)
+                    self.send(200, path.read_bytes(),
+                              IMAGE_TYPES.get(path.suffix.lower(), "image/png"))
                 elif url.path.startswith("/api/saved/"):
                     name = unquote(url.path[len("/api/saved/"):])
                     self.send_json(saved_state(session.path(name)))
@@ -1604,15 +2299,31 @@ def make_handler(session, server_ref):
         def do_POST(self):
             url = urlparse(self.path)
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if url.path == "/api/chdir":
+                # Show another directory's images: the one in "path", or
+                # else the one chosen in the desktop's dialog ("ask": there
+                # is none, the page asks for the path; "cancelled": it was
+                # closed).
+                try:
+                    asked = json.loads(body or b"{}")
+                    chosen = asked.get("path") if isinstance(asked, dict) else None
+                    if not isinstance(chosen, str) or not chosen.strip():
+                        chosen = choose_directory(Path(session.dirs[0]).resolve()
+                                                  if session.dirs else Path.cwd())
+                    if not chosen:
+                        self.send_json({"ask": True} if chosen is None else {"cancelled": True})
+                    else:
+                        figures = session.change_dir(chosen.strip())
+                        self.send_json({"figures": figures, "dirs": session.shown_dirs()})
+                except (ValueError, OSError) as e:
+                    self.send_json({"error": str(e)}, 400)
+                return
             try:
-                if url.path == "/api/quit":
-                    self.send_json({"ok": True})
-                    threading.Thread(target=server_ref[0].shutdown).start()
-                    return
                 req = parse_request(body)
                 name, settings, erase, lassos, crop, quad, keep = (
                     req[k] for k in ("name", "settings", "erase", "lassos", "crop", "quad",
                                      "keep"))
+                keep_areas = req["keep_areas"]
                 photo = session.photo(name, settings["paper_px"])
                 if url.path == "/api/blobs":
                     # Sizes of all solid blobs, ignoring min_area, for the
@@ -1633,7 +2344,9 @@ def make_handler(session, server_ref):
                     # Crop quad around the ink, upright in the photo as the
                     # GUI shows it (turned by `angle`).
                     h, w = photo.shape
-                    alpha = photo.alpha((0, 0, w, h), settings, erase, lassos, keep)
+                    alpha = photo.alpha((0, 0, w, h), settings, erase, lassos, keep,
+                                        keep_areas)
+                    move_areas(alpha, None, (0, 0), req["areas"])
                     if req["angle"] % 360 == 0:
                         box = ink_bbox(alpha, pad=INK_PAD)
                         quad = box and [[box[0], box[1]], [box[2], box[1]],
@@ -1643,33 +2356,51 @@ def make_handler(session, server_ref):
                     self.send_json({"quad": quad})
                     return
                 if url.path == "/api/optimize":
-                    # The settings that suit what is highlighted.
-                    kept = photo.kept(keep)
-                    if kept is None:
+                    # The settings that suit a highlighted part (its strokes).
+                    marked = photo.marked(req["highlights"])
+                    if marked is None:
                         raise ValueError("nothing is highlighted")
-                    found, what = optimize_settings(
-                        photo.dark, kept, region_mask(photo.shape, erase, lassos, crop, quad),
-                        settings["edge_px"])
+                    region = region_mask(photo.shape, erase, lassos, crop, quad)
+                    kept = photo.kept(keep, keep_areas)
+                    if kept is not None:
+                        region &= kept > 0.5
+                    if any(k.get("subtract") for k in req["highlights"]):
+                        found, what = clear_settings(photo.dark, marked, region,
+                                                     settings["edge_px"], settings["floor"])
+                    else:
+                        found, what = optimize_settings(photo.dark, marked, region,
+                                                        settings["edge_px"])
                     self.send_json({"settings": found, "what": what})
                     return
                 if url.path == "/api/preview":
                     # Only what shows of the image, no finer than the
                     # screen; the reply says which part of the whole it is.
                     image, region, size = photo.render(settings, erase, lassos, keep, crop,
-                                                       quad, view=req["view"])
+                                                       quad, view=req["view"],
+                                                       areas=req["areas"],
+                                                       keep_areas=keep_areas,
+                                                       local=req["local"])
                     buf = io.BytesIO()
                     image.save(buf, format="PNG", compress_level=1)
                     self.send(200, buf.getvalue(), "image/png",
                               {"X-Region": ",".join(map(str, region)),
                                "X-Size": ",".join(map(str, size))})
                 elif url.path == "/api/commit":
-                    image = photo.render(settings, erase, lassos, keep, crop, quad,
-                                         req["pen"])[0]
+                    def other(link):
+                        # An added image: as the page has it, or as saved.
+                        there = session.path(link["name"])
+                        with_ = link.get("state") or saved_request(there)
+                        return session.photo(link["name"], with_["settings"]["paper_px"]), with_
+                    image = render_all(photo, req, req["links"], other)
                     crop = (quad_bbox(quad, photo.shape) if quad is not None
                             else clamp_crop(crop, photo.shape))
                     path = session.path(name)
                     message = commit(path, image, settings, erase,
-                                     crop, req["gui"], quad, lassos, keep, req["pen"])
+                                     crop, req["gui"], quad, lassos, keep, req["pen"],
+                                     req["areas"], keep_areas, req["highlights"],
+                                     req["local"],
+                                     [{"path": session.path(k["name"]), "matrix": k["matrix"]}
+                                      for k in req["links"]])
                     print(message, flush=True)
                     # A photo that is not a PNG is listed as its cleaned PNG
                     # from now on: `name` is what the image is called now.
@@ -1697,22 +2428,50 @@ SETTINGS_FOR_GUI = {k: {f: v for f, v in s.items() if f != "type"}
                     for k, s in SETTINGS.items()}
 
 
+def restart_when_changed(session, port):
+    """Start this script again, in place of this server, when its file has
+    changed (and still compiles): on the same port, with the directories it
+    shows now, so that the page that is open goes on with the new one. The
+    page keeps what is edited; reload it for changes to the page itself,
+    whose files are read each time they are asked for."""
+    script = Path(__file__).resolve()
+
+    def stamp():
+        try:
+            return script.stat().st_mtime_ns
+        except OSError:
+            return None
+    seen = stamp()
+    while True:
+        time.sleep(1)
+        now = stamp()
+        if now is None or now == seen:
+            continue
+        seen = now
+        try:
+            compile(script.read_bytes(), str(script), "exec")
+        except (SyntaxError, ValueError, OSError):
+            continue  # half written, or wrong: go on as it is until it changes again
+        print("gui scan_image has changed: starting it again", flush=True)
+        os.execv(sys.executable, [sys.executable, str(script), "--no-browser", "--port", str(port),
+                                  *(str(Path(d).resolve()) for d in session.dirs)])
+
+
 def run_gui(dirs, port, start=None, open_browser=True):
     session = Session(dirs, start)
-    server_ref = []
     for p in (port, 0):  # fall back to any free port
         try:
-            server = ThreadingHTTPServer(("127.0.0.1", p),
-                                         make_handler(session, server_ref))
+            server = ThreadingHTTPServer(("127.0.0.1", p), make_handler(session))
             break
         except OSError:
             continue
-    server_ref.append(server)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"edit_image running at {url} (Ctrl+C or the Quit button to stop)",
+    print(f"gui scan_image running at {url} (Ctrl+C to stop)",
           flush=True)
     if open_browser:
         webbrowser.open(url)
+    threading.Thread(target=restart_when_changed, args=(session, server.server_address[1]),
+                     daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -1760,6 +2519,29 @@ def stroke(erase):
     return parse
 
 
+def highlight(text):
+    """Argument type: a highlighted part with settings of its own,
+    FLOOR,CORE,MIN_AREA,WIDTH,x,y,x,y,... (one brush stroke)."""
+    values = text.split(",", 3)
+    try:
+        found = as_local({"strokes": [stroke(False)(values[3])],
+                          **dict(zip(LOCAL_SETTINGS, map(float, values)))})
+    except (ValueError, IndexError, argparse.ArgumentTypeError):
+        found = None
+    if not found:
+        raise argparse.ArgumentTypeError("expected FLOOR,CORE,MIN_AREA,WIDTH,x,y,...")
+    return found
+
+
+def link(text):
+    """Argument type: an image to add, A,B,C,D,E,F,PATH."""
+    values = text.split(",", 6)
+    found = len(values) == 7 and as_link({"name": values[6], "matrix": values[:6]})
+    if not found:
+        raise argparse.ArgumentTypeError("expected A,B,C,D,E,F,PATH (6 numbers and an image)")
+    return found
+
+
 def pen_stroke(erase):
     """Argument type: a pen stroke, WIDTH,COLOR,x,y,x,y,... (an eraser
     stroke has no colour)."""
@@ -1776,6 +2558,25 @@ def pen_stroke(erase):
         if not found:
             raise argparse.ArgumentTypeError(
                 f"expected WIDTH,{'' if erase else 'RRGGBB,'}x,y,... (pixels; 1 or more points)")
+        return found
+    return parse
+
+
+def area(erase, copy=False):
+    """Argument type: a moved (or copied) area, A,B,C,D,E,F,x,y,x,y,... (one
+    that only erases has no matrix)."""
+    def parse(text):
+        try:
+            v = [float(t) for t in text.split(",")]
+        except ValueError:
+            v = []
+        n = 0 if erase else 6
+        found = len(v) >= n and (len(v) - n) % 2 == 0 and as_area(
+            {"points": list(zip(v[n::2], v[n + 1::2])), "matrix": v[:n], "erase": erase,
+             "copy": copy})
+        if not found:
+            raise argparse.ArgumentTypeError(
+                f"expected {'' if erase else 'A,B,C,D,E,F,'}x,y,... (3 or more points)")
         return found
     return parse
 
@@ -1805,6 +2606,7 @@ def gui_dirs(args):
 
 def main():
     parser = argparse.ArgumentParser(
+        prog="gui scan_image",
         description=__doc__.split("\n\n")[0],
         epilog="Without --batch, a web GUI opens in the browser. Committing moves the "
                f"original to {ORIGINALS_DIR}/ next to the image, with the settings used, "
@@ -1829,15 +2631,29 @@ def main():
                         help="polygon (pixels of the original photo) to blank "
                              "out; repeatable")
     # Both into one list: an eraser stroke acts on the strokes given before it.
+    parser.add_argument("--keep-area", type=points(3), action="append", default=[],
+                        metavar="X,Y,X,Y,...",
+                        help="polygon (pixels of the original photo) to keep. With "
+                             "any, only what is inside them is kept, less what is "
+                             "erased; repeatable")
     parser.add_argument("--keep-stroke", type=stroke(False), action="append", default=[],
                         dest="keep", metavar="WIDTH,X,Y,...",
-                        help="highlight: a brush stroke of this width along these "
-                             "points (pixels of the original photo). With any, only "
-                             "what is under them is kept; repeatable")
+                        help="like --keep-area, as a brush stroke of this width along "
+                             "these points (pixels of the original photo); repeatable")
     parser.add_argument("--keep-erase", type=stroke(True), action="append",
                         dest="keep", metavar="WIDTH,X,Y,...",
                         help="an eraser stroke, which takes away from the "
                              "--keep-stroke ones given before it; repeatable")
+    parser.add_argument("--highlight", type=highlight, action="append", default=[],
+                        metavar="FLOOR,CORE,MIN_AREA,WIDTH,X,Y,...",
+                        help="these settings instead, under a brush stroke of this width "
+                             "along these points (pixels of the original photo), blended "
+                             "into the rest around its edge; repeatable")
+    parser.add_argument("--link", type=link, action="append", default=[],
+                        metavar="A,B,C,D,E,F,PATH",
+                        help="add image PATH, cleaned as it was last committed: its pixel "
+                             "x,y goes to the photo point A*x+B*y+C, D*x+E*y+F of this "
+                             "image, and the output grows to hold both; repeatable")
     parser.add_argument("--pen-stroke", type=pen_stroke(False), action="append", default=[],
                         dest="pen", metavar="WIDTH,COLOR,X,Y,...",
                         help="a pen stroke drawn over the cleaned image: its width, "
@@ -1847,6 +2663,21 @@ def main():
                         dest="pen", metavar="WIDTH,X,Y,...",
                         help="an eraser stroke, which takes away from the "
                              "--pen-stroke ones given before it; repeatable")
+    parser.add_argument("--move-area", type=area(False), action="append", default=[],
+                        dest="areas", metavar="A,B,C,D,E,F,X,Y,...",
+                        help="move the ink inside these points (pixels of the original "
+                             "photo) to where the matrix takes it: point x,y goes to "
+                             "Ax+By+C, Dx+Ey+F; repeatable, each working on the image "
+                             "as the ones before it left it")
+    parser.add_argument("--copy-area", type=area(False, True), action="append",
+                        dest="areas", metavar="A,B,C,D,E,F,X,Y,...",
+                        help="like --move-area, but the ink also stays where it was; "
+                             "repeatable")
+    parser.add_argument("--move-erase", type=area(True), action="append",
+                        dest="areas", metavar="X,Y,...",
+                        help="blank out the polygon through these points in the image "
+                             "as the --move-area ones given before it left it; "
+                             "repeatable")
     parser.add_argument("--crop", type=box, metavar="X0,Y0,X1,Y1",
                         help="pixel box (in the original photo) to crop the "
                              "cleaned image to")
@@ -1874,10 +2705,22 @@ def main():
                 photo = Photo(flatten(source_of(path), settings["paper_px"]))
                 crop = (quad_bbox(quad, photo.shape) if quad
                         else clamp_crop(crop, photo.shape))
-                image = photo.render(settings, args.erase, args.erase_lasso, args.keep,
-                                     crop, quad, args.pen)[0]
+                links = [{"path": resolve(k["name"]), "matrix": k["matrix"]}
+                         for k in args.link]
+
+                def other(link):
+                    with_ = saved_request(link["path"])
+                    return Photo(flatten(source_of(link["path"]),
+                                         with_["settings"]["paper_px"])), with_
+                req = {"settings": settings, "erase": args.erase, "lassos": args.erase_lasso,
+                       "keep": args.keep, "keep_areas": args.keep_area,
+                       "local": args.highlight, "pen": args.pen, "areas": args.areas,
+                       "crop": None if quad else crop, "quad": quad}
+                image = render_all(photo, req, links, other)
                 print(commit(path, image, settings, args.erase, crop, None, quad,
-                             args.erase_lasso, args.keep, args.pen))
+                             args.erase_lasso, args.keep, args.pen, args.areas,
+                             args.keep_area, [k for part in args.highlight for k in part["strokes"]],
+                             args.highlight, links))
             except ValueError as e:
                 sys.exit(f"error: {arg}: {e}")
         return

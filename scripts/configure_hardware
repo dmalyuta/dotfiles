@@ -71,7 +71,7 @@ if is_laptop; then
 	else
 		sleep_then_hibernate off
 	fi
-	# The battery drain of each sleep and hibernation, logged for bin/sleep_stats.
+	# The battery drain of each sleep and hibernation, logged for gui sleep_stats.
 	install_sleep_hook sleep-hooks/sleep-stats
 	# Keep the speaker amps from deadlocking a hibernation at power-off.
 	install_sleep_hook sleep-hooks/cs35l41-hibernate

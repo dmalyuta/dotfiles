@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Records how regularly the screen is refreshed, for bin/refresh_stats to show.
+"""Records how regularly the screen is refreshed, for gui refresh_stats to show.
 
 Runs in the background for as long as the desktop session does, as the user unit
 refresh-monitor.service (config/systemd-user). It runs the probe (scripts/refresh-probe), an
@@ -51,7 +51,7 @@ and what the probe tells of (its A lines): other input, or an app that keeps the
 without any, as a video playing does. Without those lines, all that isn't the mouse counts as
 other input.
 
-The mode says when this records: `always`, `efficient` or `off`. It is what `refresh_stats MODE`
+The mode says when this records: `always`, `efficient` or `off`. It is what `gui refresh_stats MODE`
 last set on this machine, kept in MODE_FILE, and followed here within a second of a change.
 Drawing a frame at every refresh costs power on a screen that would stand still. With
 `efficient` the probe only does so while the machine is in use (see scripts/refresh-probe): the

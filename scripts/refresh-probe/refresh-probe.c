@@ -1,4 +1,4 @@
-// The probe of bin/refresh_stats: reports when each frame reached the screen.
+// The probe of gui refresh_stats: reports when each frame reached the screen.
 //
 // A 1x1 transparent, click-through overlay window that gives the compositor a new picture at
 // every refresh and asks when each one was shown (Wayland's presentation-time protocol). So the

@@ -1,0 +1,88 @@
+/* What only the edit image page needs, on top of ../../theme.css. */
+:root {
+  /* What is drawn over the photo. */
+  /* Highlights: of a part with something to show, and of one with only specks */
+  --hl-add: var(--good);
+  --hl-sub: var(--critical);
+  --highlight-picked: var(--cat-2);
+  --keep: var(--cat-1);
+  --erase: var(--critical);
+  --move: var(--cat-3);
+  --crop: var(--good);
+  --select: var(--accent);
+  --photo: var(--cat-5);
+}
+
+/* The title with its logo, the image being edited, and what there is to say: on one line, so
+   that a long message does not move the images */
+.brand { display: flex; align-items: center; gap: 16px; min-width: min-content; flex: 1 1 0; }
+.brand h1 { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+/* Previous and next image edited, under the image's name: greyed out without one to go to */
+.nav { display: flex; gap: 8px; flex: none; }
+.nav button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.nav button svg { flex: none; color: var(--muted); }
+.nav button:disabled { opacity: 0.4; }
+/* The logo: a page under the scanner's beam, a photo to its left (tinted, the writing faint) and
+   the scan to its right (white, the writing black). The tab's icon is made from it (app.js). */
+.logo .photo { fill: var(--photo); }
+.logo .scanned { fill: var(--paper); }
+.logo .sheet { stroke: var(--muted); }
+.logo .ink-photo { stroke: var(--pen-1); opacity: 0.4; }
+.logo .ink { stroke: var(--pen-1); }
+.logo .beam { stroke: var(--accent); }
+/* The images to change to or to drag onto the edited one (the list follows the mouse, see
+   glide in app.js) */
+#files li { cursor: grab; font-variant-numeric: tabular-nums; }
+#files li.gone { color: var(--muted); }
+/* A pen at the right of the ones that were edited */
+#files .mark { flex: none; width: 14px; height: 14px; color: var(--muted); opacity: 0.75; }
+#files li[aria-selected="true"] .mark { color: var(--accent); opacity: 1; }
+/* What is dragged out of the list */
+.drag-chip {
+  position: fixed; top: -100px; left: 0; padding: 6px 12px; border-radius: 7px; font-size: 13px;
+  background: var(--surface-2); color: var(--text-1); border: 1px solid var(--accent);
+}
+#status { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .controls { flex: none; flex-wrap: nowrap; }
+
+/* The original and the cleaned image, side by side */
+.work { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pane { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; padding: 12px; }
+.pane h2 { display: flex; align-items: center; gap: 8px; }
+.pane h2 svg { flex: none; color: var(--text-2); }
+.stage { position: relative; background: var(--page); border-radius: 6px; overflow: hidden; min-height: 0; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#orig, #clean { cursor: crosshair; }
+/* The image pointed at in the list, over the edited one */
+.peek { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; background: var(--page); pointer-events: none; }
+.peek[hidden], .drop-hint[hidden] { display: none; }
+.peek img { max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; object-fit: contain; border-radius: 4px; }
+.peek span {
+  position: absolute; left: 12px; bottom: 12px; padding: 4px 10px; border-radius: 6px; font-size: 12px;
+  background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border);
+}
+/* Where an image that is being dragged can be dropped */
+.drop-hint {
+  position: absolute; inset: 8px; display: grid; place-items: center; pointer-events: none;
+  border: 2px dashed var(--accent); border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.drop-hint span {
+  padding: 8px 16px; border-radius: 8px; font-size: 14px; font-weight: 600;
+  background: var(--surface-2); color: var(--text-1); border: 1px solid var(--border);
+}
+.drop-hint.over { background: color-mix(in srgb, var(--accent) 20%, transparent); border-style: solid; }
+#clean.panning, #orig.panning { cursor: grabbing; }
+
+/* Sizes of the ink blobs, under the min area slider */
+#hist {
+  display: block; width: 100%; height: 72px; margin-top: 8px;
+  border: 1px solid var(--border); border-radius: 6px; cursor: crosshair;
+}
+.hist-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+/* The two kinds of highlight, in their colours */
+#hl-kind [data-kind="add"] svg { color: var(--hl-add); }
+#hl-kind [data-kind="sub"] svg { color: var(--hl-sub); }
+/* The help of an .info, which can be several sentences */
+#tip { max-width: 360px; line-height: 1.45; color: var(--text-2); white-space: pre-line; }

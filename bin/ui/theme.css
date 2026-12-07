@@ -1,5 +1,5 @@
-/* The default theme of the web pages that the dotfiles' scripts show (bin/sleep_stats,
-   bin/refresh_stats, bin/edit_image): dark, with cards on a near-black page. A page links this
+/* The default theme of the web pages that the dotfiles' scripts show (gui sleep_stats,
+   gui refresh_stats, gui scan_image): dark, with cards on a near-black page. A page links this
    file first, then its own style.css with what only it needs. See "Web pages" in the repo's
    CLAUDE.md. */
 :root {
@@ -28,6 +28,8 @@
   --critical: #d03b3b;
   /* What stands out as the thing to press or the part chosen. */
   --accent: var(--cat-1);
+  /* ... and the thing to press where the page is in another mode (button.primary.other). */
+  --accent-2: var(--cat-5);
   /* For a page that shows images: the white and the checkerboard under a transparent image, the
      shade over the parts of an image that do not count, and the handles to drag on it. */
   --paper: #ffffff;
@@ -97,6 +99,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--page); font-weight: 600; }
 button.primary:disabled { opacity: 0.5; }
+button.primary.other { background: var(--accent-2); border-color: var(--accent-2); }
+/* A button that is only an icon (what it does is its title). */
+button.icon { display: inline-flex; align-items: center; padding: 5px 6px; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 
 /* Form controls */
@@ -135,6 +140,49 @@ input[type="color"] {
 .swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 .swatch-edit { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
 
+/* The menu of a right-click, at the mouse: what can be done with the thing there, each with an
+   icon (.danger: it takes the thing away). A right-click by itself changes nothing. */
+.menu {
+  position: fixed; z-index: 20; min-width: 170px; padding: 4px; font-size: 13px;
+  background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+.menu[hidden] { display: none; }
+.menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 14px 6px 8px;
+  border: 0; border-radius: 5px; background: none; color: var(--text-2); text-align: left;
+}
+.menu button:hover, .menu button:focus-visible { background: var(--surface); color: var(--text-1); outline: none; }
+.menu button.danger, .menu button.danger:hover { color: var(--critical); }
+.menu svg { flex: none; }
+/* An item to tick has a check mark for its icon, which shows while it is ticked; a line (hr)
+   parts groups of items */
+.menu button[aria-checked="false"] svg { visibility: hidden; }
+.menu button[aria-checked="true"] { color: var(--text-1); }
+.menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 6px; }
+/* The menus of a tool, after its title, as a program's menu bar has them: each a button that
+   opens a .menu under it */
+.menubar { display: flex; flex: none; gap: 2px; }
+.menubar button { border-color: transparent; background: none; color: var(--text-2); padding: 4px 10px; }
+.menubar button:hover, .menubar button[aria-expanded="true"] { background: var(--surface-2); color: var(--text-1); border-color: transparent; }
+
+/* A choice among things with an icon each: a button that shows the one chosen, and opens the
+   list of them below it. */
+.dropdown { position: relative; display: inline-block; }
+.dropdown > button, .dropdown li { display: flex; align-items: center; gap: 8px; }
+.dropdown svg { flex: none; }
+.dropdown > button svg:last-child { color: var(--muted); margin-left: 2px; }
+.dropdown ul {
+  position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; min-width: 100%; margin: 0;
+  padding: 4px; list-style: none; font-size: 13px;
+  background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+.dropdown ul[hidden] { display: none; }
+.dropdown li { padding: 5px 12px 5px 8px; border-radius: 5px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.dropdown li:hover, .dropdown li:focus-visible { background: var(--surface); color: var(--text-1); outline: none; }
+.dropdown li[aria-selected="true"] { color: var(--text-1); font-weight: 600; }
+
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
   padding: 16px; min-width: 0;
@@ -147,10 +195,26 @@ input[type="color"] {
   flex-wrap: wrap; margin-bottom: 4px;
 }
 
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; }
 .seg button { border: 0; border-radius: 0; background: transparent; color: var(--text-2); }
-.seg button + button { border-left: 1px solid var(--border); }
+.seg > :first-child { border-radius: 6px 0 0 6px; }
+.seg > :last-child { border-radius: 0 6px 6px 0; }
+.seg > * + button { border-left: 1px solid var(--border); }
 .seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--text-1); font-weight: 600; }
+/* A button is as wide as its label is in bold (the label again, in data-label), so that the
+   group keeps its width whichever one is pressed. */
+.seg button[data-label] { display: inline-grid; justify-items: center; }
+/* ... and an icon before its label. */
+.seg button[data-label]:has(> svg) { grid-template-columns: auto auto; align-items: center; column-gap: 6px; }
+.seg button[data-label]:has(> svg)::after { grid-column: 2; }
+.seg button[data-label]::after { content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
+/* A button of the group can have a .dropdown after it, for how it does what it does: only an
+   icon and the arrow, joined to the button (and lit with it: .on). */
+.seg .dropdown { display: flex; }
+.seg .dropdown > button { padding: 5px 7px 5px 0; gap: 2px; }
+.seg .dropdown.on > button { background: var(--surface-2); color: var(--text-1); }
+/* Its icon is dimmer than the button's own. */
+.seg .dropdown > button svg { color: var(--muted); }
 
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--text-2); font-size: 12.5px; margin-bottom: 4px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -192,18 +256,90 @@ td.dim { color: var(--muted); }
 
 /* A tool: a page that fills the window (<body class="tool">), with a side panel of cards
    (.side) next to the work area (.work), which the page lays out. The cards (.cards) scroll on
-   their own; the panel's one main action stays in view below them (.foot). */
+   their own; the panel's one main action stays in view below them (.foot). What the tool works
+   on can be chosen at the panel's top (.picker: a button as wide as the panel, which names it);
+   the list to choose from (.browse) then takes the place of the cards, and its own .foot, with a
+   button.primary.other, that of the main action. */
 body.tool { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 body.tool .top, body.tool main { max-width: none; margin: 0; }
 body.tool .top { align-items: center; padding-top: 14px; padding-bottom: 12px; }
-body.tool main { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; padding-bottom: 16px; min-height: 0; }
-.side { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; min-height: 0; }
-.cards { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+body.tool main { display: grid; grid-template-columns: 348px minmax(0, 1fr); gap: 16px; padding-bottom: 16px; min-height: 0; }
+.side { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.side > [hidden] { display: none; }
+.cards { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 8px 1px 0; }
+.picker > button {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px 8px 14px;
+  font-size: 14px; font-weight: 600; text-align: left; background: var(--surface); border-radius: 10px;
+}
+.picker > button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker > button svg { flex: none; color: var(--muted); transition: transform 0.15s; }
+.picker > button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.browse {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+}
+.browse > .note { margin: 4px 8px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (Its list has no scrollbar: the page moves it with the mouse.) */
+.browse ul { flex: 1; min-height: 0; overflow: hidden; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.browse li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; color: var(--text-2); cursor: pointer; }
+.browse li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browse li:hover, .browse li:focus-visible { background: var(--surface-2); color: var(--text-1); outline: none; }
+.browse li[aria-selected="true"] { color: var(--text-1); font-weight: 600; }
+/* Their scrollbar stands clear of the cards, and is dimmer than elsewhere until pointed at: the
+   panel is mostly scrolled with the wheel. */
+@supports selector(::-webkit-scrollbar) {
+  .cards::-webkit-scrollbar-thumb { background: var(--grid); }
+  .cards::-webkit-scrollbar-thumb:hover { background: var(--axis); }
+}
+@supports not selector(::-webkit-scrollbar) {
+  .cards { scrollbar-color: var(--grid) transparent; }
+}
 .side .card { flex: none; padding: 14px; }
 .side .card > .note:first-of-type { margin-top: 4px; }
 .foot { display: flex; gap: 8px; }
 .foot button { flex: 1; }
 .work { display: grid; gap: 16px; min-width: 0; min-height: 0; }
+
+/* A tool's options, in the top line before its tools: one group (a div) for each tool, of which
+   the page shows that of the tool in use. A size or other number is an .opt: its name, a short
+   slider and a number box. */
+.options { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 14px; }
+.options > div { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 14px; }
+.options > [hidden], .options [hidden], .opt[hidden] { display: none; }
+/* In a window too narrow for one line, the options are a line of their own under the tools,
+   which is there whether a tool has any or not (so that nothing moves when the tool changes) */
+@media (max-width: 2300px) {
+  body.tool .top { flex-wrap: wrap; }
+  .options { order: 3; flex: 1 1 100%; min-height: 30px; }
+}
+.options .swatches, .options .buttons, .options .readout, .options .check { margin: 0; }
+.options .readout { white-space: nowrap; }
+.options .swatches { flex-wrap: nowrap; }
+.options .swatch { width: 22px; height: 22px; }
+.opt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.opt input[type="range"] { width: 96px; margin: 0; }
+.opt input[type="number"] { width: 58px; padding: 2px 6px; text-align: right; }
+
+/* Help that shows when it is pointed at: a small "i" after a title or a name (which a .lbl
+   keeps it with), its text in data-tip, which the page shows in #tip */
+.info {
+  flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; padding: 0; margin-left: 6px;
+  border-radius: 50%; border-color: var(--axis); background: transparent; color: var(--muted);
+  font: italic 600 10.5px/1 Georgia, "Times New Roman", serif; cursor: help; vertical-align: 1px;
+}
+.info::before { content: "i"; }
+.info:hover, .info:focus-visible { color: var(--text-1); border-color: var(--text-2); }
+.lbl { display: inline-flex; align-items: center; }
+/* Either-or choices of a card, one to a line: the name of each, then its .seg, which start at
+   the same place */
+.pairs {
+  display: grid; grid-template-columns: max-content max-content; justify-content: start; align-items: center;
+  gap: 8px 12px; margin-top: 14px; font-size: 13px; color: var(--text-2);
+}
+.pairs > div { display: contents; }
+/* (Each toggle is as wide as its own buttons, not as the widest of them.) */
+.pairs .seg { justify-self: start; }
+.pairs .seg button { padding: 3px 10px; }
 
 #tip {
   position: fixed; z-index: 10; pointer-events: none; max-width: 320px;

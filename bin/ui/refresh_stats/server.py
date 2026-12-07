@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Local web page of how regularly the screen is refreshed, started by bin/refresh_stats.
+# gui: How regularly the screen is refreshed, over time, and when that is recorded
+"""Local web page of how regularly the screen is refreshed, started by gui refresh_stats.
 
 Serves the page in static/ on 127.0.0.1 and opens it in the browser. The page shows what
 collector.py (the user unit refresh-monitor.service) recorded into ~/.cache/refresh_stats, see
@@ -295,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     p = argparse.ArgumentParser(
-        prog="refresh_stats",
+        prog="gui refresh_stats",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Show how regularly the screen is refreshed, as a page in the browser.\n"
                     "With a mode, set when that is recorded in the background instead.",
@@ -306,7 +307,7 @@ def main():
                "              second, or an app keeps the screen awake (a video). Costs nothing\n"
                "              while it is idle with a still screen, which then isn't recorded.\n"
                "  off         Don't record. Sleeps and hibernations still are.\n\n"
-               "More in `man refresh_stats`.")
+               "More in `man gui-refresh_stats`.")
     p.add_argument("mode", nargs="?", choices=list(MODES), metavar="always|efficient|off",
                    help="set when the recording is made, and exit (see below)")
     p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)")
@@ -326,7 +327,7 @@ def main():
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError as e:
-        sys.exit(f"refresh_stats: can't listen on port {args.port}: {e.strerror}")
+        sys.exit(f"gui refresh_stats: can't listen on port {args.port}: {e.strerror}")
     url = f"http://127.0.0.1:{server.server_port}/"
     print(f"Refresh stats at {url} (Ctrl+C to stop)", flush=True)
     if not args.no_browser:

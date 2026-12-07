@@ -54,10 +54,10 @@ link_dotfiles() {
 	ln -sf "$dotfiles"/config/tmux-powerline/config.sh ~/.config/tmux-powerline/
 	ln -sf "$dotfiles"/config/tmux-powerline/themes/danylo-theme.sh ~/.config/tmux-powerline/themes/
 	ln -sf "$dotfiles"/config/.blue-owl-custom.omp.json ~
-	# `man provision`, `man refresh_stats`: man looks in ~/.local/share/man, next to ~/.local/bin
-	# on PATH. Without the page under its earlier name.
-	ln -sf "$dotfiles"/man/{provision,refresh_stats}.1 ~/.local/share/man/man1/
-	rm -f ~/.local/share/man/man1/start_fresh.1
+	# `man provision`, `man gui-refresh_stats`: man looks in ~/.local/share/man, next to ~/.local/bin
+	# on PATH. Without the page under its earlier names.
+	ln -sf "$dotfiles"/man/{provision,gui-refresh_stats}.1 ~/.local/share/man/man1/
+	rm -f ~/.local/share/man/man1/{start_fresh,refresh_stats,gui_refresh_stats}.1
 	echo 'kitty.desktop' >~/.config/xdg-terminals.list
 
 	[ -d ~/.tmux/plugins/tpm ] || git clone https://github.com/tmux-plugins/tpm ~/.tmux/plugins/tpm

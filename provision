@@ -137,7 +137,7 @@ fi
 # scripts run at the end. See reboot_for, failed and note in scripts/functions.sh.
 REBOOT_REASONS=$(mktemp) FAILURES=$(mktemp) NOTES=$(mktemp)
 export REBOOT_REASONS FAILURES NOTES
-# When this run started and ended, for bin/refresh_stats to mark on its charts.
+# When this run started and ended, for gui refresh_stats to mark on its charts.
 provision_runs=~/.cache/refresh_stats/provision.csv
 mkdir -p "${provision_runs%/*}" && echo "start,$(date +%s.%N),$$" >>"$provision_runs"
 trap 'kill ${sudo_keepalive:-} 2>/dev/null; rm -f "$REBOOT_REASONS" "$FAILURES" "$NOTES"

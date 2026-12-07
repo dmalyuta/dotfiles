@@ -1,4 +1,4 @@
-# Records how regularly the screen is refreshed, for bin/refresh_stats to show, for as long as
+# Records how regularly the screen is refreshed, for gui refresh_stats to show, for as long as
 # the desktop session runs: see the collector for what it records and where. Set up by provision,
 # set_up_refresh_monitor in the dotfiles' scripts/lib/provision/services.sh.
 [Unit]

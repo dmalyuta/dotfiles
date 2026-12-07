@@ -69,7 +69,7 @@ create_hibernation_swapfile() {
 
 # Sleep, then hibernate after 50 min on battery (on AC it stays asleep), or with "off", back to
 # plain sleep. By then sleeping has used more battery than a hibernation costs to enter and leave
-# (measured with bin/sleep_stats).
+# (measured with gui sleep_stats).
 sleep_then_hibernate() {
 	local profile sleep_mode=(--delete)
 	local sleep_conf=/etc/systemd/sleep.conf.d/50-suspend-then-hibernate.conf

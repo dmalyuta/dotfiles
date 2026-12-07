@@ -1,8 +1,8 @@
-.TH REFRESH_STATS 1 "" dotfiles "User Commands"
+.TH GUI-REFRESH_STATS 1 "" dotfiles "User Commands"
 .SH NAME
-refresh_stats \- show how regularly the screen is refreshed, and set when that is recorded
+gui refresh_stats \- show how regularly the screen is refreshed, and set when that is recorded
 .SH SYNOPSIS
-.B refresh_stats
+.B gui refresh_stats
 .RB [ \-\-port
 .IR N ]
 .RB [ \-\-dir
@@ -10,13 +10,13 @@ refresh_stats \- show how regularly the screen is refreshed, and set when that i
 .RB [ \-\-no\-browser ]
 .RB [ \-\-dump ]
 .PP
-.B refresh_stats
+.B gui refresh_stats
 .BR always | efficient | off
 .PP
-.B refresh_stats \-h
+.B gui refresh_stats \-h
 .SH DESCRIPTION
 Without a mode,
-.B refresh_stats
+.B gui refresh_stats
 starts a small server on 127.0.0.1 and opens its page in the browser. The page says whether a
 new frame reaches the screen at every refresh, and shows it over time: smoothness, frames per
 second, skipped refreshes, the longest gaps between frames, how far frames are off the refresh
@@ -98,13 +98,13 @@ The program with the one\-pixel window, built by
 Show the page:
 .PP
 .RS
-.B refresh_stats
+.B gui refresh_stats
 .RE
 .PP
 On a laptop, record only while it is in use:
 .PP
 .RS
-.B refresh_stats efficient
+.B gui refresh_stats efficient
 .RE
 .PP
 See whether the recording runs, and what it logged:

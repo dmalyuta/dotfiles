@@ -26,7 +26,7 @@ dnf = [
     # Development.
     "@c-development", "@development-tools", "git", "curl", "wget", "unzip", "openssh-clients",
     "shfmt", "ShellCheck", "sqlite", "rustup", "nodejs", "npm",
-    # To build the probe of bin/refresh_stats, see scripts/refresh-probe.
+    # To build the probe of gui refresh_stats, see scripts/refresh-probe.
     "wayland-devel", "wayland-protocols-devel",
     # To build RAD Debugger.
     "clang", "lld", "llvm", "libX11-devel", "libXext-devel", "libXfixes-devel",
@@ -35,7 +35,7 @@ dnf = [
     # Command line.
     "bat", "btop", "htop", "tree", "fzf", "fd-find", "ripgrep", "the_silver_searcher", "gping",
     "xclip", "tmux",
-    # For bin/edit_image.
+    # For gui scan_image.
     "python3-numpy", "python3-scipy", "python3-pillow",
 
     # Boot: grub2-mkfont, for GRUB's menu in the terminal's font (see size_boot_menu_font).

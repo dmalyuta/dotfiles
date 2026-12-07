@@ -381,7 +381,7 @@ function renderVerdict(T) {
     const age = info.now - Math.max(secs.length ? secs[secs.length - 1][0] + 1 : 0, info.last);
     fresh = age < 15;
     if (!fresh && info.mode === 'off') {
-      list.push({ level: 'none', text: '<b>The recording is off</b>: turn it on with refresh_stats always, or refresh_stats efficient.' });
+      list.push({ level: 'none', text: '<b>The recording is off</b>: turn it on with gui refresh_stats always, or gui refresh_stats efficient.' });
     } else if (!fresh) {
       list.push({
         level: info.mode === 'efficient' ? 'none' : 'warn',
@@ -750,7 +750,6 @@ function drawTimeline() {
   g.save();
   g.beginPath(); g.rect(x0, 0, pw, h); g.clip();
   view.events = [];
-  let labelled = -Infinity; // Where the last name written beside its block ends.
   for (const [a, b0, kind] of state.info.events) {
     const b = b0 ?? state.info.now;
     if (b < t0 || a > t1) continue;
@@ -763,26 +762,45 @@ function drawTimeline() {
     g.fillRect(Math.round(xa), firstTop, 1, plotsBottom - firstTop);
     g.globalAlpha = 1;
     g.fillRect(xa, laneY + 3, Math.max(3, xb - xa), L.lane - 6);
-    const name = `${(EVENTS[kind] || { name: kind }).name} ${dur(b - a)}`;
-    g.font = '600 11px system-ui, sans-serif';
+    view.events.push({ a, b, kind, xa, xb: Math.max(xb, xa + 3), on: b0 == null, color });
+  }
+  // The names, once all the blocks are drawn: a name is left out where it would lie over the
+  // block of another event, or over a name already written. The tooltip has it all the same.
+  const written = []; // The spans [from, to] of the names written beside their blocks.
+  // Whether nothing is between `from` and `to`: no block from the `first` on (but for the
+  // event's own, `self`), and no name.
+  const clear = (from, to, first, self) => {
+    for (let k = first; k < view.events.length; k++) {
+      const o = view.events[k];
+      if (k !== self && o.xb > from && o.xa < to) return false;
+    }
+    return written.every(s => s[1] <= from || s[0] >= to);
+  };
+  g.font = '600 11px system-ui, sans-serif';
+  view.events.forEach((e, i) => {
+    const name = `${(EVENTS[e.kind] || { name: e.kind }).name} ${dur(e.b - e.a)}`;
     const nameW = g.measureText(name).width;
-    if (nameW + 10 < xb - xa) {
+    const y = laneY + L.lane / 2 + 0.5;
+    if (nameW + 10 < e.xb - e.xa) {
+      // In its block, unless a block drawn after it covers the name.
+      if (!clear(e.xa + 3, e.xa + 7 + nameW, i + 1, i)) return;
       g.fillStyle = col.text1;
       g.textAlign = 'left';
-      g.fillText(name, xa + 5, laneY + L.lane / 2 + 0.5);
-    } else if (xb + 6 > labelled) {
-      // Too narrow for its name: next to it, in its colour, unless the one before is in the way.
-      const right = xb + 6 + nameW < x1;
-      g.fillStyle = color;
-      g.textAlign = right ? 'left' : 'right';
-      if (right || xa - 6 - nameW > labelled) {
-        g.fillText(name, right ? Math.max(xb, xa + 3) + 6 : xa - 6, laneY + L.lane / 2 + 0.5);
-        labelled = right ? xb + 12 + nameW : xb;
-      }
+      g.fillText(name, e.xa + 5, y);
+      return;
     }
-    g.font = '11px system-ui, sans-serif';
-    view.events.push({ a, b, kind, xa, xb: Math.max(xb, xa + 3), on: b0 == null });
-  }
+    // Too narrow for its name: next to it, in its colour, to the right or else to the left.
+    for (const right of [true, false]) {
+      const from = right ? e.xb + 3 : e.xa - 9 - nameW, to = from + nameW + 6;
+      if (from < x0 || to > x1 || !clear(from, to, 0, i)) continue;
+      g.fillStyle = e.color;
+      g.textAlign = 'left';
+      g.fillText(name, from + 3, y);
+      written.push([from, to]);
+      break;
+    }
+  });
+  g.font = '11px system-ui, sans-serif';
   g.restore();
   g.fillStyle = col.muted;
   g.textAlign = 'right';

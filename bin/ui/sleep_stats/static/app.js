@@ -490,7 +490,7 @@ async function load(first) {
     D = await res.json();
   } catch (e) {
     $('#error').hidden = false;
-    $('#error').textContent = `Can't reach the sleep_stats server (${e.message}). Is it still running?`;
+    $('#error').textContent = `Can't reach the gui sleep_stats server (${e.message}). Is it still running?`;
     return;
   }
   if (first) {

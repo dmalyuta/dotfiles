@@ -133,13 +133,13 @@ set_up_syncthing() {
 	sudo systemctl enable --now syncthing-gui-proxy.socket
 }
 
-# Record how regularly the screen is refreshed, in the background, for bin/refresh_stats to show:
+# Record how regularly the screen is refreshed, in the background, for gui refresh_stats to show:
 # the user unit refresh-monitor.service (config/systemd-user) runs bin/ui/refresh_stats/collector.py
 # with the probe of scripts/refresh-probe, built here. Restarted when either changed.
 set_up_refresh_monitor() {
 	local unit=refresh-monitor.service built
 	if ! built=$("$dotfiles"/scripts/refresh-probe/build 2>&1); then
-		failed "Could not build the screen refresh probe, so bin/refresh_stats has nothing to show."
+		failed "Could not build the screen refresh probe, so gui refresh_stats has nothing to show."
 		echo "$built"
 		return
 	fi

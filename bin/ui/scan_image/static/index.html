@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Image Scanner</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="tool">
+<header class="top">
+  <div class="brand">
+    <h1><svg class="logo" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><clipPath id="logo-page"><rect x="3" y="3" width="18" height="18" rx="3.5"/></clipPath><g clip-path="url(#logo-page)"><rect class="scanned" x="3" y="3" width="18" height="18"/><rect class="photo" x="3" y="3" width="9" height="18"/></g><rect class="sheet" stroke-width="1" x="3" y="3" width="18" height="18" rx="3.5"/><path class="ink-photo" d="M5.5 10c1-2 2-2 3 0s2 2 2.5 1M5.5 15.5c1-2 2-2 3 0s2 2 2.5 1"/><path class="ink" d="M13 11c.5 1 1.5 1 2.5-1s2-2 3 0M13 16.5c.5 1 1.5 1 2.5-1"/><path class="beam" stroke-width="2" d="M12 1.5v21"/></svg>Image Scanner</h1>
+    <nav class="menubar" aria-label="Menus">
+      <button type="button" id="menu-view" aria-haspopup="menu" aria-expanded="false" title="What shows over the scanned image">View</button>
+    </nav>
+    <p class="meta" id="status">Loading…</p>
+  </div>
+  <div class="options" id="options">
+    <div data-for="select" hidden>
+      <button type="button" class="info" aria-label="Help" data-tip="With the Select tool (press V), click something on the images to select it: a highlight, a pen stroke, an erase or keep area, a moved part or an added image. Drag a rectangle or a lasso (choose which by the tool) around several to select them all; Ctrl adds to the selection. One thing has a frame, to move, scale and turn it; several are moved together by a drag on one of them. Delete removes what is selected, and pen strokes take the colour you pick. A right-click on something opens its menu."></button>
+      <span class="readout" id="sel-info"></span>
+      <button type="button" id="sel-delete" title="Delete what is selected (Delete)">Delete selected</button>
+    </div>
+    <div data-for="crop" hidden>
+      <button type="button" class="info" aria-label="Help" data-tip="In Crop mode (press C), drag on the original to draw the crop box. Drag its corners to correct perspective, its edge handles to resize, inside it to move it, or from just outside a corner to turn it on the photo, which stays as it is (Shift: steps of 5°). The scanned image shows what is in the box, upright: the arrow is on the edge that becomes its top. To turn the image itself, drag from just outside a corner of the photo, or of the scanned image."></button>
+      <span class="readout" id="crop-box"></span>
+      <button type="button" id="crop-ink" title="Crop around all remaining ink, with a margin, upright as shown">Crop to ink</button>
+      <button type="button" id="crop-clear">Clear crop</button>
+    </div>
+    <div data-for="hl" hidden>
+      <button type="button" class="info" aria-label="Help" data-tip="In Highlight mode (press H), paint over the parts that do not come out well, on either image. Add (green) is for a part with something to show, where specks show or strokes come out too faint: it gets a floor, core and min area of its own, which take the specks out there and show the ink best. Subtract (red) is for a part with nothing to show: everything in it is taken as specks and removed. A highlight blends into the rest of the image around its edge, as far as its feather says (a share of the brush size): “show feather” shows that. Point at a highlight to see its settings; click one to select it, then drag it or its handles, or press Delete. The Erase tool's eraser reshapes highlights. [ and ] change the brush size."></button>
+      <span class="seg" id="hl-kind" role="group" aria-label="What the highlight is for">
+        <button type="button" data-kind="add" aria-pressed="true" title="Highlight a part that has something to show, with specks to take out or strokes that come out too faint" data-label="Add"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 4.500v11M4.500 10h11"/></svg>Add</button>
+        <button type="button" data-kind="sub" aria-pressed="false" title="Highlight a part that has nothing to show: all the specks in it are taken out" data-label="Subtract"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4.500 10h11"/></svg>Subtract</button>
+      </span>
+      <span class="opt" id="opt-hl-size"></span>
+      <span class="opt" id="opt-hl-feather"></span>
+      <label class="check" title="Show how far each highlight fades out into the rest of the image"><input type="checkbox" id="glow"> show feather</label>
+      <span class="readout" id="hl-info"></span>
+      <button type="button" id="hl-clear" title="Remove all highlights">Clear all</button>
+    </div>
+    <div data-for="pen recolour" hidden>
+      <button type="button" class="info" aria-label="Help" data-tip="In Pen mode (press P), draw on either image; the strokes are part of the committed image. Size is in pixels of the image; feather softens the stroke's edge (a share of its size). The Erase tool's eraser takes away from pen strokes. With the Select tool, click a stroke or draw around some, then press Delete or pick another colour; or right-click a stroke for its menu. [ and ] change the size."></button>
+      <div class="swatches" id="palette" role="group" aria-label="Pen colour"></div>
+      <label class="swatch-edit" title="Change the selected colour of the palette. The palette is remembered in this browser.">Change colour <input type="color" id="pen-color"></label>
+      <button type="button" id="palette-reset" title="Back to the default palette">Reset colours</button>
+    </div>
+    <div data-for="pen" hidden>
+      <span class="opt" id="opt-pen-size"></span>
+      <span class="opt" id="opt-pen-feather"></span>
+      <span class="readout" id="pen-info"></span>
+      <button type="button" id="pen-clear" title="Remove all pen strokes">Clear all</button>
+    </div>
+    <div data-for="erase" hidden>
+      <button type="button" class="info" aria-label="Help" data-tip="In Erase mode (press E), draw around stray marks to remove them, on either image, with the shape chosen by the tool. An area takes out what is there when you draw it: what you move or draw there later stays. Click an area to select it, then drag it or its handles, or press Delete; or right-click it for its menu. The Eraser (press X), also chosen by the tool, is a hard brush instead. Set to Pixels, it rubs out what is in the image: what it goes over is an erase area like the others. Set to Strokes, it rubs out pen strokes and highlights."></button>
+      <span class="seg" id="eraser-kind" role="group" aria-label="What the eraser rubs out">
+        <button type="button" data-kind="pixels" aria-pressed="true" title="Rub out what is in the image: what the eraser goes over is an erase area" data-label="Pixels">Pixels</button>
+        <button type="button" data-kind="strokes" aria-pressed="false" title="Rub out pen strokes and highlights" data-label="Strokes">Strokes</button>
+      </span>
+      <span class="opt" id="opt-eraser-size"></span>
+      <span class="readout" id="erase-info"></span>
+      <button type="button" id="clear" title="Remove all erase areas">Clear all</button>
+    </div>
+    <div data-for="keep" hidden>
+      <button type="button" class="info" aria-label="Help" data-tip="In Keep mode (press K), draw around the parts to keep, on either image. With any area, everything outside them is left out; erase areas take away from what is kept. Click an area to select it, then drag it or its handles, or press Delete; or right-click it for its menu."></button>
+      <span class="readout" id="keep-info"></span>
+      <button type="button" id="keep-clear" title="Remove all keep areas">Clear all</button>
+    </div>
+    <div data-for="move" hidden>
+      <button type="button" class="info" aria-label="Help" data-tip="In Move mode (press M), draw around a part of the drawing, on either image. Then drag it to move it, its handles to scale it (Shift: stretch it freely) and the round handle above it to turn it (Shift: steps of 15°). Pen strokes inside it go along. Ctrl+C copies the selected area and Ctrl+V pastes the copy under the mouse. Click an area to select it again; press Delete to put it back, or right-click it for its menu. A click on a highlight, an erase area or a keep area selects that: it has the same frame."></button>
+      <span class="readout" id="move-info"></span>
+      <button type="button" id="move-delete" title="Put the selected area back where it was">Put back selected</button>
+      <button type="button" id="move-clear" title="Put all areas back where they were">Put back all</button>
+    </div>
+  </div>
+  <div class="controls">
+      <span class="seg" id="mode" role="group" aria-label="The tool: what dragging on the images does">
+        <button type="button" data-mode="pan" aria-pressed="true" title="Drag to move the view of the images; click something on them (a highlight, an erase or keep area, a moved part, an added image, a pen stroke) to select it with its tool (G)" data-label="Pan"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 10.5V5a1.25 1.25 0 0 1 2.5 0v4M9 5V3.75a1.25 1.25 0 0 1 2.5 0V9m0-4.5a1.25 1.25 0 0 1 2.5 0V9.500m0-2.500a1.25 1.25 0 0 1 2.5 0v5c0 3.500-2.300 5.500-5.500 5.500-2.300 0-3.600-.900-4.800-2.800L3.300 11.500c-.6-1 .700-2 1.600-1.200l1.600 1.700"/></svg>Pan</button>
+        <button type="button" data-mode="select" aria-pressed="false" title="Click things on the images, or draw around them, to select them; then move or delete them (V)" data-label="Select"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 3.500l4.300 12 1.900-5.100 5.100-1.900z"/><path d="M11.500 11.500l4 4"/></svg>Select</button><div id="select-shape-top"></div>
+        <button type="button" data-mode="crop" aria-pressed="false" title="Set the crop box, on the original (C)" data-label="Crop"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V14h11.5"/><path d="M2.5 6H14v11.5"/></svg>Crop</button>
+        <button type="button" data-mode="hl" aria-pressed="false" title="Paint over the parts that should come out better, or that have only specks in them, on either image (H)" data-label="Highlight"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l5 5-6 6-5-5z"/><path d="M6 9l-1.5 4.5 2 2L11 14"/><path d="M3 17.5h6"/></svg>Highlight</button>
+        <button type="button" data-mode="pen" aria-pressed="false" title="Draw on either image (P)" data-label="Pen"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 3.5l3 3L7 16l-4 1 1-4z"/><path d="M11.5 5.5l3 3"/></svg>Pen</button>
+        <button type="button" data-mode="erase" aria-pressed="false" title="Draw around marks to remove, on either image (E); or rub out pen strokes and highlights with the eraser (X)" data-label="Erase"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 3.5l5 5-7 7H6L3.5 13a1.2 1.2 0 0 1 0-1.7z"/><path d="M7.5 7.5l5 5"/><path d="M9.5 15.5H17"/></svg>Erase</button><div id="erase-shape-top"></div>
+        <button type="button" data-mode="keep" aria-pressed="false" title="Draw around the parts to keep, on either image (K)" data-label="Keep"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M6.8 10.2l2.2 2.2 4.2-4.6"/></svg>Keep</button><div id="keep-shape-top"></div>
+        <button type="button" data-mode="move" aria-pressed="false" title="Draw around a part of the drawing, on either image, then move, scale or turn it (M)" data-label="Move"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5v15M2.5 10h15"/><path d="M7.5 5L10 2.5 12.5 5M7.5 15l2.5 2.5 2.5-2.5M5 7.5L2.5 10 5 12.5M15 7.5l2.5 2.5-2.5 2.5"/></svg>Move</button><div id="move-shape-top"></div>
+      </span>
+  </div>
+</header>
+
+<main>
+  <aside class="side" id="side">
+    <div id="figure" class="picker"></div>
+    <div class="nav" id="nav">
+      <button type="button" id="nav-prev" disabled title="The image edited before this one (Alt+←)"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5L6.5 10l5.5 5.5"/></svg>Previous image</button>
+      <button type="button" id="nav-next" disabled title="The image edited after this one (Alt+→)">Next image<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4.5l5.5 5.5L8 15.5"/></svg></button>
+    </div>
+    <div class="browse" id="files" hidden>
+      <p class="note" id="files-dir"></p>
+      <ul role="listbox" aria-label="Images" id="files-list"></ul>
+    </div>
+    <div class="foot" id="files-foot" hidden>
+      <button type="button" id="chdir" class="primary other" title="Show the images of another directory">Change Directory</button>
+    </div>
+    <div class="cards" id="cards">
+    <section class="card">
+      <h2>Settings</h2>
+      <div id="settings"></div>
+      <div class="field">
+        <div class="field-head"><span class="lbl"><label for="straighten">rotate (°)</label><button type="button" class="info" aria-label="Help" data-tip="How far the image is turned clockwise from how the photo is (0), from −180° to 180°. It turns on the original too, under the crop box, and the scanned image shows what is in the box, upright. A drag from just outside a corner of the photo on the original, or of the scanned image, does the same, with any tool (Shift: steps of 5°). To turn the crop box instead, on a photo that stays as it is: in Crop mode, drag from just outside a corner of the crop box. That is not part of this angle, and “Reset rotation” leaves it."></button></span>
+          <input type="number" id="straighten-n" step="0.1" min="-180" max="180" title="Type an angle, then Enter"></div>
+        <input type="range" id="straighten" min="-180" max="180" step="0.5">
+        <div class="buttons">
+          <button type="button" id="rot-left" title="Rotate 90° counter-clockwise">⟲ 90°</button>
+          <button type="button" id="rot-right" title="Rotate 90° clockwise">⟳ 90°</button>
+          <button type="button" id="turn-clear">Reset rotation</button>
+        </div>
+      </div>
+      <div class="pairs">
+        <span class="lbl">View<button type="button" class="info" aria-label="Help" data-tip="What the scanned image is shown on here, where it is transparent. Scroll to zoom both images. Drag with the Pan tool, Shift+drag or middle-drag to pan. Double-click to fit. Ctrl+Z undoes, Ctrl+Shift+Z (or Ctrl+Y) redoes. The tools' options (sizes, shapes, colours, this background) are the same for every image, and remembered in this browser."></button></span>
+        <span class="seg" id="bg" role="group" aria-label="What transparency is shown on">
+          <button type="button" data-value="white" data-label="White" aria-pressed="true">White</button>
+          <button type="button" data-value="checker" data-label="Checkerboard" aria-pressed="false">Checkerboard</button>
+        </span>
+        <div id="choices"></div>
+      </div>
+      <div class="buttons">
+        <button type="button" id="reset">Reset to defaults</button>
+        <button type="button" id="revert" title="Back to the settings, highlights, areas, pen strokes, crop and rotation this image was last committed with">Revert to committed</button>
+      </div>
+    </section>
+    <section class="card" id="links-card">
+      <h2>Added images<button type="button" class="info" aria-label="Help" data-tip="Drag an image from the list at the top onto the scanned image to add it. It shows as its own edits leave it, and the output grows to hold them all. With the Move or Select tool, click it, then drag it, or its handles to scale and turn it. To edit it, choose it from the list: what you change there shows here. Right-click it for its menu."></button></h2>
+      <ul class="list" id="links"></ul>
+    </section>
+    </div>
+    <div class="foot" id="tools-foot">
+      <button type="button" id="commit" class="primary" title="Move the original, with these settings, to .edit_image_originals/ next to it and save the scanned image in its place (as PNG), so you can come back and edit it further">Commit</button>
+    </div>
+  </aside>
+  <div class="work">
+    <section class="card pane"><h2><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5h2.5l1.500-2h6l1.500 2H17a1 1 0 0 1 1 1v7.500a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.500a1 1 0 0 1 1-1z"/><circle cx="10" cy="11" r="3"/></svg>Original</h2><div class="stage"><canvas id="orig"></canvas></div></section>
+    <section class="card pane"><h2><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="11" width="15" height="5.5" rx="1.2"/><path d="M3.5 11L15.500 4"/><path d="M5.5 13.750h6.500"/><path d="M14.500 13.750h.010"/></svg>Scanned</h2><div class="stage" id="clean-stage"><canvas id="clean"></canvas><div class="peek" id="peek" hidden><img alt=""><span></span></div><div class="drop-hint" id="drop-hint" hidden><span>Drop here to add it to this image</span></div></div></section>
+  </div>
+</main>
+<div class="menu" id="menu" role="menu" hidden></div>
+<div class="menu" id="viewmenu" role="menu" aria-label="View" hidden></div>
+<div id="tip" role="tooltip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

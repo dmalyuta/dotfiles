@@ -1,0 +1,93 @@
+#!/bin/bash
+#
+# The tools of the dotfiles that show a web page in the browser, under one command. Each tool
+# is a directory of ui/ next to this script: ui/NAME/NAME.py, or else ui/NAME/server.py, is
+# what `gui NAME` runs, with the arguments after the name. A tool's description is the line
+# "# gui: ..." near the top of that file.
+#
+# Usage: gui NAME [ARGS...]   Start tool NAME (gui NAME --help says what it takes).
+#        gui list             List the tools, each with a short description.
+#        gui help             This help, with the tools.
+#
+# Author: Danylo Malyuta, 2026.
+
+set -eu
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+
+# Colours only on a terminal.
+if [ -t 1 ]; then
+	bold=$'\e[1m' name=$'\e[1;36m' dim=$'\e[2m' off=$'\e[0m'
+else
+	bold= name= dim= off=
+fi
+
+# The file that tool $1 is started with, or nothing if there is no such tool.
+entry() {
+	local f
+	for f in "$here/ui/$1/$1.py" "$here/ui/$1/server.py"; do
+		if [ -f "$f" ]; then
+			echo "$f"
+			return
+		fi
+	done
+}
+
+# The tools, one to a line, each with its description.
+list() {
+	local dir tool about width=0
+	local tools=()
+	for dir in "$here"/ui/*/; do
+		tool=$(basename "$dir")
+		[ -n "$(entry "$tool")" ] || continue
+		tools+=("$tool")
+		[ ${#tool} -gt $width ] && width=${#tool}
+	done
+	for tool in "${tools[@]}"; do
+		about=$(sed -n '1,40s/^# gui: *//p' "$(entry "$tool")" | head -n 1)
+		printf '  %s%-*s%s  %s\n' "$name" "$width" "$tool" "$off" "${about:-${dim}(no description)${off}}"
+	done
+}
+
+usage() {
+	cat <<-END
+		${bold}gui${off}: the tools that show a web page in the browser
+
+		Usage:
+		  gui NAME [ARGS...]   Start tool NAME (gui NAME --help says what it takes)
+		  gui list             List the tools
+		  gui help             This help
+
+		Tools:
+	END
+	list
+	echo
+	echo "${dim}Each one starts a small local server and opens its page. It runs until Ctrl+C.${off}"
+}
+
+case "${1:-}" in
+	"")
+		usage >&2
+		exit 2
+		;;
+	help | -h | --help)
+		usage
+		;;
+	list)
+		echo "${bold}Tools with a web page${off} ${dim}(gui NAME starts one)${off}"
+		echo
+		list
+		;;
+	*)
+		tool=$1
+		shift
+		# (A name, not a path: nothing outside ui/ is run.)
+		file=
+		case "$tool" in */* | .*) ;; *) file=$(entry "$tool") ;; esac
+		if [ -z "$file" ]; then
+			echo "gui: no tool called '$tool'. The tools are:" >&2
+			list >&2
+			exit 2
+		fi
+		exec python3 "$file" "$@"
+		;;
+esac

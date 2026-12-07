@@ -8,6 +8,22 @@
 # The dotfiles repo's bin/ (status, ...), linked by provision.
 export PATH=$PATH:~/.bin
 
+# Tab after `gui`: its tools (and help, list), as `gui list` has them, so a new
+# tool is completed without a change here. After a tool's name: its options,
+# from its --help, and for refresh_stats its modes too; otherwise files.
+_gui_complete() {
+    local cur=${COMP_WORDS[COMP_CWORD]} words=
+    if [ "$COMP_CWORD" -eq 1 ]; then
+        words="help list $(gui list 2>/dev/null | awk 'NR > 2 { print $1 }')"
+    elif [[ $cur == -* ]]; then
+        words=$(gui "${COMP_WORDS[1]}" --help 2>/dev/null | grep -oE -- '--[a-z][a-z0-9-]*' | sort -u)
+    elif [ "${COMP_WORDS[1]}" = refresh_stats ] && [ "$COMP_CWORD" -eq 2 ]; then
+        words="always efficient off"
+    fi
+    COMPREPLY=($(compgen -W "$words" -- "$cur"))
+}
+complete -o bashdefault -o default -F _gui_complete gui
+
 ################################################################################
 # Prompt.
 ################################################################################

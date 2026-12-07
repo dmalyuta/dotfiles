@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Local web page of the laptop's sleep and hibernation battery drain, started by bin/sleep_stats.
+# gui: Battery drain of the laptop's sleeps and hibernations, with what the next ones will cost
+"""Local web page of the laptop's sleep and hibernation battery drain, started by gui sleep_stats.
 
 Serves the page in static/ on 127.0.0.1 and opens it in the browser. The page gets its data from
 /api/data, which re-reads everything on each load, so reloading the page picks up new sleeps:
@@ -356,7 +357,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     p = argparse.ArgumentParser(
-        prog="sleep_stats",
+        prog="gui sleep_stats",
         description="Show the laptop's sleep and hibernation battery drain in the browser.")
     p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)")
     p.add_argument("--csv", default="/var/log/sleep-stats.csv", help="the sleep stats log")
@@ -372,7 +373,7 @@ def main():
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError as e:
-        sys.exit(f"sleep_stats: can't listen on port {args.port}: {e.strerror}")
+        sys.exit(f"gui sleep_stats: can't listen on port {args.port}: {e.strerror}")
     url = f"http://127.0.0.1:{server.server_port}/"
     print(f"Sleep stats at {url} (Ctrl+C to stop)", flush=True)
     if not args.no_browser:

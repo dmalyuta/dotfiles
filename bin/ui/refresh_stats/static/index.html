@@ -69,8 +69,8 @@
       </div>
       <div class="chart-tools">
         <div class="seg" id="tool" role="group" aria-label="What dragging over the charts does">
-          <button type="button" data-tool="pan" title="Drag to move through time">Pan</button>
-          <button type="button" data-tool="select" title="Drag across a span of time to zoom in on it">Zoom to span</button>
+          <button type="button" data-tool="pan" title="Drag to move through time" data-label="Pan">Pan</button>
+          <button type="button" data-tool="select" title="Drag across a span of time to zoom in on it" data-label="Zoom to span">Zoom to span</button>
         </div>
         <button type="button" id="unzoom" disabled>Reset zoom</button>
       </div>
@@ -124,7 +124,7 @@
     (an app keeps the screen awake), from 30 ms to 150 ms; with the machine idle, not at all. Many short skips in a second count as judder, from 3 % of its refreshes
     (hardly) to 20 % (for sure), a video's at half. Seconds recorded before this was are rated roughly (≈), from the skips while the mouse moved. Gaps of over a second are pauses, with the screen off or the machine asleep, and don't count. Nor does a gap of any length in which the screen was locked: the lock screen is shown then.
     Drawing a frame at every refresh keeps the graphics card from idling, so the recording has modes, set by
-    <code>refresh_stats always</code>, <code>efficient</code> or <code>off</code> and shown in the lane over the charts: with efficient, only while the machine
+    <code>gui refresh_stats always</code>, <code>efficient</code> or <code>off</code> and shown in the lane over the charts: with efficient, only while the machine
     is in use (input in the last second, or an app that keeps the screen awake), and a still screen that nobody touches isn't recorded.
     Recordings are in ~/.cache/refresh_stats.
   </footer>

@@ -578,6 +578,11 @@ export default [
         options: "mv",
     },
     {
+        trigger: "F",
+        replacement: "\\phantom{ ${VISUAL} }",
+        options: "mv",
+    },
+    {
         trigger: "O",
         replacement: "\\overbrace{ ${VISUAL} }^{ \\mathclap{\\substack{$0}} }",
         options: "mv",
@@ -945,6 +950,8 @@ export default [
         options: "mA",
         description: "Smooth functions",
     },
+    { trigger: "mathrel", replacement: "\\mathrel{$0} ", options: "mA" },
+    { trigger: "phantom", replacement: "\\phantom{$0} ", options: "mA" },
 
     // Statistics.
     {
@@ -1152,7 +1159,7 @@ export default [
         description: "Angular velocity of frame b wrt frame a",
     },
     {
-        trigger: "fram",
+        trigger: "frm",
         replacement: "\\f{${0:a}}$1",
         options: "mA",
         description: "Reference frame {a}",

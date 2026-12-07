@@ -54,6 +54,9 @@ link_dotfiles() {
 	ln -sf "$dotfiles"/config/tmux-powerline/config.sh ~/.config/tmux-powerline/
 	ln -sf "$dotfiles"/config/tmux-powerline/themes/danylo-theme.sh ~/.config/tmux-powerline/themes/
 	ln -sf "$dotfiles"/config/.blue-owl-custom.omp.json ~
+	# Claude Code's user settings. Only this file: the rest of ~/.claude is its state.
+	mkdir -p ~/.claude
+	ln -sf "$dotfiles"/home/.claude/settings.json ~/.claude/
 	# `man provision`, `man gui-refresh_stats`: man looks in ~/.local/share/man, next to ~/.local/bin
 	# on PATH. Without the page under its earlier names.
 	ln -sf "$dotfiles"/man/{provision,gui-refresh_stats}.1 ~/.local/share/man/man1/

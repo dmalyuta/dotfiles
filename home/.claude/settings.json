@@ -1,0 +1,13 @@
+{
+  "model": "fable",
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "medium"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "medium"
+    }
+  },
+  "theme": "dark",
+  "preferredNotifChannel": "notifications_disabled"
+}

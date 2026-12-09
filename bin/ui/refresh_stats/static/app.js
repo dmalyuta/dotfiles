@@ -982,8 +982,15 @@ function wirePointer() {
       zoomTo(v0 + ((sideways * unit) / (view.x1 - view.x0)) * width, width);
       return;
     }
-    const k = Math.exp(Math.max(-1, Math.min(1, ev.deltaY * unit * 0.0015)));
+    let k = Math.exp(Math.max(-1, Math.min(1, ev.deltaY * unit * 0.0015)));
     const t = v0 + ((xOf(ev) - view.x0) / (view.x1 - view.x0)) * width;
+    // No closer than zoomTo's least span (ten rows), and at that, zooming in does nothing: it
+    // would move the span towards the pointer at the width that it has.
+    if (k < 1) {
+      const least = resFor([t - (t - v0) * k, t - (t - v0) * k + width * k]) === 'min' ? 600 : 10;
+      if (width * k < least) k = Math.min(1, least / width);
+      if (k === 1) return;
+    }
     state.hover = null;
     zoomTo(t - (t - v0) * k, width * k);
   }, { passive: false });

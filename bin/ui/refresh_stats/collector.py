@@ -38,7 +38,10 @@ whatever the screen does, and frames that stop for SCREEN_OFF_SECONDS outside of
 for the screen being off. Where it does, such a stop with the screen on and no lock is neither:
 it is listed with the gaps, as a pause. Each frame time should also sit on the refresh grid (its distance from the frame
 before a whole number of periods), and be on CLOCK_MONOTONIC: it is the driver's vblank
-timestamp, which NVIDIA's driver has given on another clock.
+timestamp, which NVIDIA's driver has given on another clock. The distance is taken at the rate of
+CLOCK_MONOTONIC_RAW: CLOCK_MONOTONIC runs up to 8% fast or slow for some seconds while the time
+is set right after a boot, which moves the two clocks apart for good and is nothing of the
+screen's. A frame whose time only comes late, after a hitch, is on the clock of those before it.
 
 Two ratings of each second, 1 to 0. Its smoothness (the `smooth` column) is the pacing of its
 frames, whoever looks: see Bucket.rate_smoothness. How smooth it felt (`feel`) is what somebody
@@ -736,7 +739,10 @@ def main():
         set_away(time.monotonic(), locked=True)
 
     buf = b""
-    last = None        # The frame before: its time, its time on CLOCK_MONOTONIC, the offset then.
+    # The frame before: its time, its time on CLOCK_MONOTONIC, the offset then, and
+    # CLOCK_MONOTONIC minus CLOCK_MONOTONIC_RAW then.
+    last = None
+    known = None       # The clock of the frames so far, once one came on time: see frame().
     # Gaps waiting to be counted, for HOLD_SECONDS: those still here at the end are dropped.
     pending = deque()
     bucket = None      # The second being filled, and which one it is on CLOCK_MONOTONIC.
@@ -813,7 +819,7 @@ def main():
             rec.gap(g["end"] + g["offset"], g["gap"] * 1000, n - 1, moving, "skip")
 
     def frame(t, mono, raw, refresh_ns):
-        nonlocal last, period, waiting
+        nonlocal last, period, waiting, known
         offset = wall_offset()
         if waiting is not None:
             waited = time.time() - waiting
@@ -824,20 +830,35 @@ def main():
         if refresh_ns:
             period = refresh_ns / 1e9
         # The clock that the frame's time is on: it reaches the probe within a few refresh
-        # periods of the vblank it is the time of.
-        on_time = lambda lag: -0.002 <= lag <= 4 * (period or 0.02) + 0.005
-        if on_time(mono - t):
-            clock, shift = CLOCK_MONOTONIC, 0.0
-        elif on_time(raw - t):
-            clock, shift = CLOCK_RAW, mono - raw
+        # periods of the vblank it is the time of. Or later than that, where the compositor was
+        # held up (a hitch): a time that is late on the clock of the frames before, by less than
+        # a pause, is on that clock still, and not on another all at once.
+        limit = 4 * (period or 0.02) + 0.005
+        on_time = lambda lag: -0.002 <= lag <= limit
+        lags = {CLOCK_MONOTONIC: mono - t, CLOCK_RAW: raw - t}
+        if on_time(lags[CLOCK_MONOTONIC]):
+            clock = CLOCK_MONOTONIC
+        elif known is not None and limit < lags[known] <= PAUSE_SECONDS:
+            clock = known
+        elif on_time(lags[CLOCK_RAW]):
+            clock = CLOCK_RAW
         else:
-            clock, shift = CLOCK_UNKNOWN, mono - t
+            clock = CLOCK_UNKNOWN
+        if clock != CLOCK_UNKNOWN:
+            known = clock
+        shift = {CLOCK_MONOTONIC: 0.0, CLOCK_RAW: mono - raw}.get(clock, mono - t)
         # The probe's first frames come unevenly, while the compositor takes its window in.
         if warm_up[0] > 0:
             warm_up[0] -= 1
             last = None
         if last is not None:
             gap = t - last[0]
+            # CLOCK_MONOTONIC is slewed to set the time right, by up to 8% for some seconds
+            # after a boot (chronyd), and the times of the frames with it: their distance is
+            # taken at the rate of CLOCK_MONOTONIC_RAW, which nothing adjusts, or the frames of
+            # those seconds would all be off the refresh grid. Not across a pause.
+            if clock == CLOCK_MONOTONIC and 0 < gap < PAUSE_SECONDS:
+                gap -= (mono - raw) - last[3]
             if not refresh_ns and 0 < gap < PAUSE_SECONDS:
                 recent.append(gap)
                 period = sorted(recent)[len(recent) // 2]
@@ -863,18 +884,18 @@ def main():
                 off_until = t + shift if lock is None else lock[0]
                 if off_until - last[1] >= SCREEN_OFF_SECONDS:
                     rec.event(last[1] + offset, off_until + offset, "screen_off")
-        last = (t, t + shift, offset)
+        last = (t, t + shift, offset, mono - raw)
 
     def set_mode(new):
         """Record in the mode `new` from now on: with its probe, or none."""
-        nonlocal mode, probe, probe_fd, buf, last, waiting, power_known
+        nonlocal mode, probe, probe_fd, buf, last, waiting, power_known, known
         if probe is not None:
             probe.terminate()
             probe.stdout.close()
             probe.wait()
         probe = probe_fd = None
         # The frames of the next probe don't follow on those of this one.
-        buf, last, waiting = b"", None, None
+        buf, last, waiting, known = b"", None, None, None
         # Nor is it known what the screens do, until the next probe tells.
         power_known = False
         set_away(time.monotonic(), off=False)

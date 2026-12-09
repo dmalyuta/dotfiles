@@ -18,8 +18,16 @@
 .brand { display: flex; align-items: center; gap: 16px; min-width: min-content; flex: 1 1 0; }
 .brand h1 { display: inline-flex; align-items: center; gap: 10px; flex: none; }
 /* Previous and next image edited, under the image's name: greyed out without one to go to */
-.nav { display: flex; gap: 8px; flex: none; }
-.nav button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+/* (Where they have too little room for their names, they are only their icons.) */
+.nav { display: flex; gap: 8px; flex: none; container-type: inline-size; }
+.nav button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
+@container (max-width: 320px) { .nav button span { display: none; } }
+/* What the last commit came to, above its button. */
+#commit-note { margin: 0 2px; overflow-wrap: anywhere; }
+#commit-note.failed { color: var(--critical); }
+/* "Latest", while there is an image that it has not opened yet. */
+.nav button.fresh { border-color: var(--accent); color: var(--accent); }
+.nav button.fresh svg { color: var(--accent); }
 .nav button svg { flex: none; color: var(--muted); }
 .nav button:disabled { opacity: 0.4; }
 /* The logo: a page under the scanner's beam, a photo to its left (tinted, the writing faint) and
@@ -39,9 +47,14 @@
 #files li[aria-selected="true"] .mark { color: var(--accent); opacity: 1; }
 /* What is dragged out of the list */
 .drag-chip {
-  position: fixed; top: -100px; left: 0; padding: 6px 12px; border-radius: 7px; font-size: 13px;
+  position: fixed; top: -400px; left: 0; padding: 6px; border-radius: 7px; font-size: 13px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 220px;
   background: var(--surface-2); color: var(--text-1); border: 1px solid var(--accent);
 }
+.drag-chip canvas { display: block; border-radius: 4px; }
+.drag-chip span { padding: 0 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An added image whose own image was deleted since */
+#links li.gone > span { color: var(--muted); }
 #status { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top .controls { flex: none; flex-wrap: nowrap; }
 
@@ -85,4 +98,4 @@
 #hl-kind [data-kind="add"] svg { color: var(--hl-add); }
 #hl-kind [data-kind="sub"] svg { color: var(--hl-sub); }
 /* The help of an .info, which can be several sentences */
-#tip { max-width: 360px; line-height: 1.45; color: var(--text-2); white-space: pre-line; }
+#tip { max-width: 300px; line-height: 1.45; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; }

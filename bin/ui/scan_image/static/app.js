@@ -9,7 +9,17 @@ const canvases = { orig: $("orig"), clean: $("clean") };
 // the crop box turned on it the other way; the scanned image is upright.
 
 let spec = {};            // setting name -> {default, min, max, step, help} or {default, choices, help}
-let figures = [];         // [{name, cleaned}]
+let figures = [];         // [{name, cleaned, modified, added, size}], by name
+// How the list of them is sorted: by what, and whether the other way around.
+// Each starts with what is looked for first: the newest, A, the largest.
+const SORTS = {
+  modified: ["Modified", "Modified Date", '<circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.500 1.500"/>'],
+  added: ["Added", "Added Date", '<rect x="3.500" y="4.500" width="13" height="12" rx="1.500"/><path d="M3.500 8.500h13M7 3v3M13 3v3"/>'],
+  name: ["Name", "Name", '<path d="M3.500 15.500l3.500-10 3.500 10M4.700 12.500h4.600M12 9.500h4.500l-4.500 6h4.500"/>'],
+  size: ["Size", "Size", '<path d="M4 16V11M8 16V8M12 16V5.500M16 16V3.500"/>'],
+};
+let sortBy = "modified", sortReversed = false;
+let newFigures = false;   // whether an image has appeared that "Latest" has not opened yet
 let current = null;       // current figure name
 // name -> {settings, win, saved, angle, crop: quad or null,
 //          erase: [{box: [x0, y0, x1, y1]} or {lasso: [[x, y], ...]}],
@@ -32,6 +42,7 @@ let hover = -1;           // erase area highlighted from the list
 // It starts as "pan" in a new page, and stays what it is when the page is
 // reloaded (sessionStorage: of this tab only).
 const MODES = ["pan", "select", "crop", "hl", "pen", "erase", "keep", "move"];
+const TOOL_KEYS = { p: "pan", x: "select", c: "crop", h: "hl", d: "pen", e: "erase", k: "keep", m: "move" };  // the key of each
 let modeNow = "pan";     // what dragging on the images does: "pan", "select", "crop", "hl" (highlight), "pen", "erase", "keep" or "move"
 // The Select and Move tools both have the frame that moves, scales and turns what is selected.
 const moving = (m = modeNow) => m === "move" || m === "select";
@@ -51,11 +62,11 @@ let hoverMove = -1;       // moved area pointed at in the list
 let hlKind = "add";       // what the Highlight tool paints: "add" or "sub" (see Highlights)
 let glow = false;         // whether the highlights show how far they fade out
 let viewBg = "white";     // what transparency is shown on: "white" or "checker"
-// The brushes: the highlighter ("hl"), the pen and the eraser. Their widths:
-// of the pen in photo pixels, of the others on screen (CSS pixels). And how
+// The brushes: the highlighter ("hl"), the pen and the eraser. Their widths,
+// in photo pixels: a brush covers as much of the image at any zoom. And how
 // far their strokes fade out around the edge, in percent of the width.
-const sizes = { hl: 40, pen: 8, eraser: 40 };
-const SIZES = { hl: [4, 400], pen: [1, 300], eraser: [4, 400] };
+const sizes = { hl: 160, pen: 8, eraser: 60 };
+const SIZES = { hl: [4, 1000], pen: [1, 300], eraser: [2, 1000] };
 const feathers = { hl: 20, pen: 0, eraser: 0 };  // (the eraser is hard: it has none to set)
 let rubKind = "pixels";   // what the eraser rubs out: "pixels" (of the image) or "strokes" (of pen and highlighter)
 // What shows over the scanned image with every tool (see the View menu): the
@@ -77,14 +88,24 @@ function st() { return perFigure[current]; }
 // its tooltip. It is empty when there is nothing to say: a message goes
 // again after a while, unless something is wrong (`stays`).
 let statusTimer = null;
-function setStatus(text, more = "", stays = /^(Error|Commit failed|Could not|No images)/.test(text)) {
-  $("status").textContent = text; $("status").title = more;
+function setStatus(text, more = "", stays = /^(Error|Could not|No images)/.test(text)) {
+  $("status").textContent = text; $("status").dataset.tip = more;
   clearTimeout(statusTimer);
   if (text && !stays) statusTimer = setTimeout(() => setStatus(""), 8000);
 }
 
 // A colour of the theme (see theme.css and style.css), for drawing on a canvas.
-const themeColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// (Each is read once: the theme does not change while the page is open, and
+// a drawing asks for the same few of them many times over.)
+const themeColors = new Map();
+function themeColor(name) {
+  let c = themeColors.get(name);
+  if (c === undefined) themeColors.set(name, c = getComputedStyle(document.documentElement).getPropertyValue(name).trim());
+  return c;
+}
+
+// An image that is not shown any more gives its memory back at once.
+const shut = (img) => { if (img && img.close) img.close(); };
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : {
@@ -112,17 +133,33 @@ const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").repl
 const infoHtml = (tip, id) => `<button type="button" class="info"${id ? ` id="${id}"` : ""} aria-label="Help" data-tip="${esc(tip)}"></button>`;
 
 // The help of an .info (see theme.css) shows in #tip while it is pointed at
-// or has focus.
+// or has focus; so does what anything else says of itself (its data-tip too:
+// nothing on the page has a `title`, whose tooltip is the browser's own and
+// looks otherwise), after the mouse has been on it for a moment. A tip
+// starts with the shortcut of what it is on, if that has one, in parentheses.
 function showTip(el) {
   const tip = $("tip");
-  if (!el) { tip.hidden = true; return; }
+  if (!el || !el.isConnected) { tip.hidden = true; return; }
   tip.textContent = el.dataset.tip;
   tip.hidden = false;
   const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  if (el.matches("li") && r.right + 8 + w <= window.innerWidth - 8) {
+    // (Of an entry of a list: beside it, clear of the entries after it.)
+    tip.style.left = r.right + 8 + "px";
+    tip.style.top = clamp(r.top, 8, window.innerHeight - h - 8) + "px";
+    return;
+  }
   tip.style.left = clamp(r.left + r.width / 2 - w / 2, 8, window.innerWidth - w - 8) + "px";
   tip.style.top = (r.bottom + 8 + h > window.innerHeight - 8 ? r.top - h - 8 : r.bottom + 8) + "px";
 }
-document.addEventListener("mouseover", (e) => showTip(e.target.closest ? e.target.closest(".info") : null));
+let tipTimer = 0;
+document.addEventListener("mouseover", (e) => {
+  const el = e.target.closest ? e.target.closest('[data-tip]:not([data-tip=""])') : null;
+  clearTimeout(tipTimer);
+  if (el && !el.matches(".info")) { if ($("tip").hidden) tipTimer = setTimeout(() => showTip(el), 500); else showTip(el); }
+  else showTip(el);
+});
+document.addEventListener("pointerdown", () => { clearTimeout(tipTimer); showTip(null); }, true);
 document.addEventListener("focusin", (e) => { if (e.target.matches && e.target.matches(".info")) showTip(e.target); });
 document.addEventListener("focusout", () => showTip(null));
 const isChoice = (key) => Array.isArray(spec[key].choices);
@@ -156,9 +193,9 @@ function buildSettings() {
     div.className = "field";
     const help = s.help + (key === "min_area" ? "; the slider steps through the blob sizes present" : "");
     div.innerHTML = `<div class="field-head"><span class="lbl"><label for="s-${key}">${key.replace("_", " ")}</label>${infoHtml(help[0].toUpperCase() + help.slice(1) + ".")}</span>
-        <input type="number" id="n-${key}" step="${s.step}" title="Type a value, then Enter"></div>
+        <input type="number" id="n-${key}" step="${s.step}" data-tip="Type a value, then Enter"></div>
       <input type="range" id="s-${key}" min="${s.min}" max="${s.max}" step="${s.step}">
-      ${key === "min_area" ? `<canvas id="hist" title="Drag to set the slider's range; drag the range to move it, or its edges to resize it. Double-click for the full range."></canvas>
+      ${key === "min_area" ? `<canvas id="hist" data-tip="Drag to set the slider's range; drag the range to move it, or its edges to resize it. Double-click for the full range."></canvas>
         <div class="hist-axis"><span>1</span><span id="hist-max"></span></div>
         <p class="note" id="hist-info"></p>` : ""}`;
     box.appendChild(div);
@@ -639,15 +676,15 @@ function showCrop() {
   const a = st().turn, shown = a === 180 && Number($("straighten").value) < 0 ? -180 : a;
   $("straighten").value = shown;
   if (document.activeElement !== $("straighten-n")) $("straighten-n").value = shown.toFixed(1);
-  $("turn-clear").title = a ? `The image is turned ${Math.abs(a)}° ${a > 0 ? "clockwise" : "counter-clockwise"}` : "The image is not turned";
+  $("turn-clear").dataset.tip = a ? `The image is turned ${Math.abs(a)}° ${a > 0 ? "clockwise" : "counter-clockwise"}` : "The image is not turned";
   $("turn-clear").disabled = !a;
   const q = origImg ? effectiveQuad() : st().crop;
+  $("crop-clear").disabled = !st().crop;
   if (!q) { $("crop-box").textContent = "None (whole photo)"; return; }
   const [w, h] = quadSize(q);
   const parts = [st().crop ? `Output ${w} × ${h} px` : `None (whole photo, ${w} × ${h} px)`];
   if (origImg && st().crop && !isUpright(q)) parts.push("perspective");
   $("crop-box").textContent = parts.join(" · ");
-  $("crop-clear").disabled = !st().crop;
 }
 
 function cropChanged() { showCrop(); draw(); schedulePreview(); scheduleHist(); }
@@ -706,7 +743,10 @@ function showOptions() {
   }
   $("opt-eraser-size").hidden = $("eraser-kind").hidden = brushOf() !== "eraser";
   showSel();
+  // (At once: what is drawn next is drawn for the images' panes as they then are.)
+  if (layoutTop) layoutTop();
 }
+let layoutTop = null;  // lays the top line out for the options that show (see "The top line")
 
 // The brush that the tool in use paints with: "hl", "pen" or "eraser"; or null.
 function brushOf(m = mode()) {
@@ -714,14 +754,14 @@ function brushOf(m = mode()) {
 }
 // Its width in photo pixels, and how far a stroke that wide fades out (the
 // sigma of a Gaussian, in photo pixels).
-const brushWidth = (which) => (which === "pen" ? sizes.pen : sizes[which] / view.s);
+const brushWidth = (which) => sizes[which];
 const brushFeather = (which, width) => Math.round(feathers[which] / 100 * width * 10) / 10;
 
 // A number among a tool's options (an .opt, see theme.css): its name, a
 // slider and a number box. Returns the function that shows a value in it.
 function optNumber(id, name, title, min, max, set) {
   const el = $(id);
-  el.title = title;
+  el.dataset.tip = title;
   el.innerHTML = `<label for="${id}-r">${name}</label><input type="range" id="${id}-r" min="${min}" max="${max}" step="1"><input type="number" id="${id}-n" min="${min}" max="${max}" step="1" aria-label="${name}">`;
   const range = el.children[1], num = el.children[2];
   range.addEventListener("input", () => set(Number(range.value)));
@@ -757,8 +797,7 @@ function setViewBg(bg) {
 function buildOptions() {
   const names = { hl: "brush", pen: "pen", eraser: "eraser" };
   for (const k of Object.keys(sizes)) {
-    optShow[k + "-size"] = optNumber(`opt-${k}-size`, "size", k === "pen" ? "Width of the pen, in pixels of the image. [ and ] also change it"
-      : `Width of the ${names[k]}, in pixels on screen: zoom in for a finer one. [ and ] also change it`, ...SIZES[k], (v) => setSize(k, v));
+    optShow[k + "-size"] = optNumber(`opt-${k}-size`, "size", `([ ]) Width of the ${names[k]}, in pixels of the image: it covers as much of it at any zoom.`, ...SIZES[k], (v) => setSize(k, v));
     if (k !== "eraser") optShow[k + "-feather"] = optNumber(`opt-${k}-feather`, "feather", `How far a stroke of the ${names[k]} fades out around its edge, in percent of its size`
       + (k === "hl" ? ": how softly a highlight blends into the rest of the image" : ""), 0, 100, (v) => setFeather(k, v));
     optShow[k + "-size"](sizes[k]);
@@ -777,34 +816,46 @@ function buildOptions() {
 
 // The list of images, by the title: a click on one edits it, and one can be
 // dragged onto the scanned image to add it to this one (see Added images).
-// Pointing at one shows it, as it is now, over the scanned image.
+// Pointing at one (or going to it with the arrow keys) shows it, as it is
+// now, over the scanned image, and its photo over the original.
 const PEN_ICON = '<path d="M13.5 3.5l3 3L7 16l-4 1 1-4z"/><path d="M11.5 5.5l3 3"/>';
 let figuresOpen = false;
 let dirs = [];            // the directories whose images are listed, as the server names them
 
 // What to call image `name` in the list: its file name, if no other has it.
+// (How many images have each file name is counted once for a list of them.)
+let baseCount = new Map(), baseCountOf = null;
 function shortName(name) {
   const base = name.split("/").pop();
-  return figures.filter((f) => f.name.split("/").pop() === base).length > 1 ? name : base;
+  if (baseCountOf !== figures) {
+    baseCount = new Map();
+    for (const f of figures) { const b = f.name.split("/").pop(); baseCount.set(b, (baseCount.get(b) || 0) + 1); }
+    baseCountOf = figures;
+  }
+  return baseCount.get(base) > 1 ? name : base;
 }
 
 function peek(name) {
-  const box = $("peek");
-  box.hidden = !name;
+  const box = $("peek"), first = $("peek-orig");
+  box.hidden = first.hidden = !name;
   if (!name) return;
-  box.firstChild.src = `/api/image/${encodeURIComponent(name)}?v=${peekRound}`;
-  box.lastChild.textContent = shortName(name) + (name === current ? " (as committed)" : "");
+  // (Its photo over the original, as it is now over the scanned image.)
+  const of = (el, path) => { const src = `/api/${path}/${encodeURIComponent(name)}?v=${peekRound}`; if (el.getAttribute("src") !== src) el.src = src; };
+  of(first.firstChild, "original"); of(box.firstChild, "image");
+  first.lastChild.textContent = shortName(name) + " (original)";
+  box.lastChild.textContent = shortName(name) + (name === current ? " (as saved)" : "");
 }
 let peekRound = 0;
 
-// The list of images takes the place of the tools in the side panel, and the
-// button for the directory that of Commit.
+// The list of images takes the place of the tools in the side panel, with the
+// buttons for the directory and the order above it, and Commit gone.
 function openFigures(on) {
   const list = $("files-list"), btn = $("figure").firstChild;
   if (!btn) return;
   figuresOpen = on;
   $("files").hidden = $("files-foot").hidden = !on;
   $("cards").hidden = $("tools-foot").hidden = on;
+  $("commit-note").hidden = on || !$("commit-note").textContent;
   btn.setAttribute("aria-expanded", on);
   showNav();
   if (on) {
@@ -817,33 +868,98 @@ function openFigures(on) {
   }
 }
 
+// The images in the order the list has them (see SORTS): those that are the
+// same in what it is sorted by, by name.
+function sortedFigures() {
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  const order = sortBy === "name" ? byName : (a, b) => (b[sortBy] || 0) - (a[sortBy] || 0) || byName(a, b);
+  const out = figures.slice().sort(order);
+  return sortReversed ? out.reverse() : out;
+}
+
+// The button that says how the list is sorted, and its list: what to sort
+// by, and the other way around.
+const SORT_DOWN = '<path d="M10 4v12M5.500 11.500L10 16l4.500-4.500"/>', SORT_UP = '<path d="M10 16V4M5.500 8.500L10 4l4.500 4.500"/>';
+const SWAP_ICON = '<path d="M6.500 16V4M3.500 7l3-3 3 3M13.500 4v12M10.500 13l3 3 3-3"/>';
+
+function showSort() {
+  const el = $("sort"), btn = el.firstChild, list = el.lastChild;
+  const [short, long] = SORTS[sortBy];
+  btn.innerHTML = `<span class="lead">Sort By</span><span>${short}</span>` + lineIcon(sortReversed ? SORT_UP : SORT_DOWN, 14) + lineIcon('<path d="M5.5 8l4.5 4.5 4.5-4.5"/>', 12);
+  btn.setAttribute("aria-label", `Sort by ${long}${sortReversed ? ", reversed" : ""}`);
+  for (const li of list.children) {
+    if (li.dataset.value) li.setAttribute("aria-selected", li.dataset.value === sortBy);
+    else if (li.dataset.reverse) li.setAttribute("aria-checked", sortReversed);
+  }
+}
+
+function setupSort() {
+  const el = $("sort");
+  el.innerHTML = '<button type="button" aria-haspopup="listbox" aria-expanded="false" data-tip="How the list is sorted"></button><ul role="listbox" aria-label="Sort by" hidden></ul>';
+  const btn = el.firstChild, list = el.lastChild;
+  const open = (on) => { list.hidden = !on; btn.setAttribute("aria-expanded", on); };
+  const changed = () => { showSort(); savePrefs(); showFigures(); $("files-list").scrollTop = 0; };
+  const item = (html, run) => {
+    const li = document.createElement("li");
+    li.setAttribute("role", "option"); li.tabIndex = -1;
+    li.innerHTML = html;
+    li.onclick = () => { run(); open(false); btn.focus(); changed(); };
+    list.appendChild(li);
+    return li;
+  };
+  for (const [key, [, long, icon]] of Object.entries(SORTS)) item(lineIcon(icon) + `<span>${long}</span>`, () => { sortBy = key; }).dataset.value = key;
+  const rule = document.createElement("li");
+  rule.setAttribute("role", "separator");
+  list.appendChild(rule);
+  const rev = item(lineIcon(SWAP_ICON) + "<span>Reverse Sort</span>", () => { sortReversed = !sortReversed; });
+  rev.dataset.reverse = "1";
+  rev.dataset.tip = "The same order, from its other end";
+  btn.onclick = () => {
+    open(list.hidden);
+    if (!list.hidden) list.querySelector('[aria-selected="true"]').focus();
+  };
+  el.addEventListener("keydown", (e) => {
+    const items = [...list.children].filter((li) => li.tabIndex === -1), at = items.indexOf(document.activeElement);
+    if (e.key === "Escape" && !list.hidden) { open(false); btn.focus(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      open(true);
+      items[clamp(at < 0 ? items.findIndex((li) => li.dataset.value === sortBy) : at + (e.key === "ArrowDown" ? 1 : -1), 0, items.length - 1)].focus();
+    } else if ((e.key === "Enter" || e.key === " ") && at >= 0) items[at].click();
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+  document.addEventListener("pointerdown", (e) => { if (!el.contains(e.target)) open(false); });
+  showSort();
+}
+
 function showFigures() {
   const el = $("figure"), list = $("files-list");
   // The image being edited stays listed if its file is gone.
   const gone = current && !figures.some((f) => f.name === current) ? [{ name: current, gone: true }] : [];
-  const all = [...figures, ...gone];
+  const all = [...sortedFigures(), ...gone];
   const mark = (on) => (on ? lineIcon(PEN_ICON, 14).replace("<svg", '<svg class="mark"') : "");
-  el.innerHTML = '<button type="button" aria-haspopup="listbox" aria-expanded="false" title="The image to edit: click for the list of them. Drag one from the list onto the scanned image to add it to this one"></button>';
+  el.innerHTML = '<button type="button" aria-haspopup="listbox" aria-expanded="false" data-tip="(O) The image to edit: click for the list of them; ↑ ↓ and Enter choose. Drag one from the list onto the scanned image to add it to this one."></button>';
   const btn = el.firstChild;
   btn.innerHTML = "<span></span>" + lineIcon('<path d="M5.5 8l4.5 4.5 4.5-4.5"/>', 14);
   btn.firstChild.textContent = current ? shortName(current) : all.length ? "Choose an image" : "No images yet";
   btn.disabled = !all.length;
   btn.onclick = () => openFigures(!figuresOpen);
   $("files-dir").textContent = dirs.join(", ");
-  $("files-dir").title = dirs.join("\n");
+  $("files-dir").dataset.tip = dirs.join("\n");
   const top = list.scrollTop;
   list.textContent = "";
   for (const f of all) {
     const li = document.createElement("li");
     li.setAttribute("role", "option"); li.tabIndex = -1; li.dataset.name = f.name;
     li.setAttribute("aria-selected", f.name === current);
-    li.title = f.name + (f.gone ? " (the file is gone)" : f.cleaned ? " (edited)" : "") + (f.name === current || f.gone ? "" : "\nDrag it onto the scanned image to add it to this one");
+    li.dataset.tip = f.name + (f.gone ? " (the file is gone)" : f.cleaned ? " (edited)" : "") + (f.name === current || f.gone ? "" : "\nDrag it onto the scanned image to add it to this one");
     if (f.gone) li.classList.add("gone");
     li.innerHTML = "<span></span>" + mark(f.cleaned);
     li.firstChild.textContent = shortName(f.name);
     li.onclick = () => { openFigures(false); if (f.name !== current) selectFigure(f.name); };
     li.onmouseenter = () => { if (!dragName) peek(f.name); };
     li.onmouseleave = () => peek(null);
+    li.onfocus = () => { if (!dragName) peek(f.name); };  // (so with the arrow keys)
     li.draggable = !f.gone && f.name !== current;
     li.ondragstart = (e) => startFigureDrag(e, f.name);
     li.ondragend = endFigureDrag;
@@ -895,27 +1011,38 @@ document.addEventListener("pointerdown", (e) => { if (figuresOpen && !$("side").
 
 // Show another directory's images: the server asks which with the desktop's
 // dialog, or, where there is none, the page asks for its path.
-$("chdir").onclick = async () => {
-  const btn = $("chdir");
-  btn.disabled = true;
+// `what` says which: {} asks for a directory and {image: true} for an image
+// (the image's directory is shown then, and the image opened); {path} is
+// the directory or image itself, and {name} an image that was listed
+// before. `nav`: by Previous or Next (see selectFigure). Returns the image
+// that was asked for, if it is the one opened; else null.
+async function openPlace(what, nav) {
   try {
-    let data = await (await api("/api/chdir", {})).json();
+    let data = await (await api("/api/chdir", what)).json();
     if (data.ask) {
-      const path = prompt("Directory of images:", dirs[0] || "");
-      if (!path) return;
+      const path = await ask(what.image ? { title: "Open Image", icon: IMAGE_ICON, label: "Path of the image", value: (dirs[0] || "") + "/", ok: "Open" }
+        : { title: "Open Directory", icon: FOLDER_ICON, label: "Directory of images", value: dirs[0] || "", ok: "Open" });
+      if (!path) return null;
       data = await (await api("/api/chdir", { path })).json();
     }
-    if (!data.figures) return;  // the dialog was closed
+    if (!data.figures) return null;  // the dialog was closed
     dirs = data.dirs; figures = data.figures;
     $("files-list").scrollTop = 0;
     openFigures(false);
+    const there = data.start && listed(data.start) ? data.start : null;
     setStatus(`${figures.length} image${figures.length === 1 ? "" : "s"} in ${dirs[0]}`);
-    await selectFigure(figures[0].name);
+    await selectFigure(there || sortedFigures()[0].name, nav && !!there);
+    return there;
   } catch (e) {
-    setStatus(e.message);
-  } finally {
-    btn.disabled = false;
+    setStatus("Error: " + e.message);
+    return null;
   }
+}
+
+$("chdir").onclick = async () => {
+  const btn = $("chdir");
+  btn.disabled = true;
+  try { await openPlace({}); } finally { btn.disabled = false; }
 };
 
 // An image is dragged out of the list: what goes with the mouse is its name,
@@ -928,9 +1055,25 @@ function startFigureDrag(e, name) {
   e.dataTransfer.setData(DRAG_TYPE, name);
   e.dataTransfer.setData("text/plain", name);
   e.dataTransfer.effectAllowed = "copy";
-  const chip = document.createElement("div");
+  // What goes with the mouse: the image, small, with its name under it. (The
+  // image is the one that pointing at it in the list has loaded, see peek;
+  // without it, the name alone.)
+  const chip = document.createElement("div"), shown = $("peek").firstChild;
   chip.className = "drag-chip";
-  chip.textContent = "＋ " + shortName(name);
+  if (shown.complete && shown.naturalWidth && shown.getAttribute("src") === `/api/image/${encodeURIComponent(name)}?v=${peekRound}`) {
+    const thumb = document.createElement("canvas"), k = Math.min(1, 180 / shown.naturalWidth, 140 / shown.naturalHeight);
+    const w = Math.max(1, Math.round(shown.naturalWidth * k)), h = Math.max(1, Math.round(shown.naturalHeight * k)), dpr = window.devicePixelRatio || 1;
+    thumb.width = Math.round(w * dpr); thumb.height = Math.round(h * dpr);
+    thumb.style.width = w + "px"; thumb.style.height = h + "px";
+    const g = thumb.getContext("2d");
+    g.fillStyle = themeColor("--paper"); g.fillRect(0, 0, thumb.width, thumb.height);  // (it can be transparent)
+    g.imageSmoothingQuality = "high";
+    g.drawImage(shown, 0, 0, thumb.width, thumb.height);
+    chip.appendChild(thumb);
+  }
+  const label = document.createElement("span");
+  label.textContent = "＋ " + shortName(name);
+  chip.appendChild(label);
   document.body.appendChild(chip);
   e.dataTransfer.setDragImage(chip, 12, 16);
   setTimeout(() => { chip.remove(); openFigures(false); $("drop-hint").hidden = false; }, 0);
@@ -960,19 +1103,28 @@ function endFigureDrag() {
   });
 }
 
+// The latest image: the one whose photo is the newest (see `added`); or null.
+// Whether image `name` is in the list (an image that is added to this one
+// need not be: it may have been deleted since, see the server's keep_for_others).
+const listed = (name) => figures.some((f) => f.name === name);
+
+function latestFigure() {
+  return figures.reduce((best, f) => (!best || f.added > best.added || (f.added === best.added && f.modified > best.modified) ? f : best), null);
+}
+
 // Take a new list of the directory's images from the server. Images that
-// appear while the page is open are added (and, with `announce`, named in the
-// status line); the first one is opened if nothing is.
+// appear while the page is open are added (and, with `announce`, the "Latest"
+// button says that there is a new one, until the latest is opened);
+// the first one is opened if nothing is.
 function updateFigures(list, announce) {
   const had = new Set(figures.map((f) => f.name));
   const fresh = list.filter((f) => !had.has(f.name)).map((f) => f.name);
   const changed = JSON.stringify(list) !== JSON.stringify(figures);
   figures = list;
+  if (announce && fresh.length && current) newFigures = true;
+  // (Only then: a list built again loses the focus and the place of the mouse in it.)
   if (changed) { showFigures(); showNav(); }
-  if (!current && figures.length) selectFigure(figures[0].name);
-  else if (announce && fresh.length) {
-    setStatus(fresh.length === 1 ? `New image: ${fresh[0]}` : `${fresh.length} new images: ${fresh.join(", ")}`);
-  }
+  if (!current && figures.length) selectFigure(sortedFigures()[0].name);
 }
 
 async function pollFigures() {
@@ -1151,14 +1303,16 @@ function drawPane(c, isOrig) {
   // The settings of the highlighted part that the mouse is over.
   if (!drag && mode() === "hl" && pointer && pointerPane === name) {
     const i = strokeAt(paneFrom(name)(...pointer));
-    if (i >= 0) pointerLabel(ctx, w, h, partNote(i), sizes.hl / 2);
+    if (i >= 0) pointerLabel(ctx, w, h, partNote(i), sizes.hl * view.s / 2);
   }
   // The brush or pen, as large as it paints.
-  const which = brushOf(), size = !which ? 0 : Math.max(which === "pen" ? sizes.pen * view.s : sizes[which], 3);
-  if (size && pointer && pointerPane === name && !(drag && (drag.kind === "pan" || drag.kind === "rotate"))) {
+  const which = brushOf(), size = !which ? 0 : Math.max(sizes[which] * view.s, 3);
+  // (While the brush is being sized with the mouse, it stays where that began.)
+  const sizing = drag && drag.kind === "size", ringAt = sizing ? drag.m : pointer, ringPane = sizing ? drag.pane : pointerPane;
+  if (size && ringAt && ringPane === name && !(drag && (drag.kind === "pan" || drag.kind === "rotate"))) {
     for (const [colour, width] of [["--page", 3], ["--handle", 1.25]]) {
       ctx.strokeStyle = col(colour); ctx.lineWidth = width;
-      ctx.beginPath(); ctx.arc(pointer[0], pointer[1], size / 2, 0, 2 * Math.PI); ctx.stroke();
+      ctx.beginPath(); ctx.arc(ringAt[0], ringAt[1], size / 2, 0, 2 * Math.PI); ctx.stroke();
     }
     // ... and as far as its stroke fades out (a highlight's around itself,
     // over four sigmas; a pen's or its eraser's to either side of its edge, over two).
@@ -1168,7 +1322,7 @@ function drawPane(c, isOrig) {
       ctx.setLineDash([4, 4]);
       for (const [colour, width] of [["--page", 3], ["--handle", 1.25]]) {
         ctx.strokeStyle = col(colour); ctx.lineWidth = width;
-        ctx.beginPath(); ctx.arc(pointer[0], pointer[1], size / 2 + soft, 0, 2 * Math.PI); ctx.stroke();
+        ctx.beginPath(); ctx.arc(ringAt[0], ringAt[1], size / 2 + soft, 0, 2 * Math.PI); ctx.stroke();
       }
       ctx.setLineDash([]);
     }
@@ -1260,6 +1414,15 @@ for (const [name, c] of Object.entries(canvases)) {
   c.addEventListener("wheel", (e) => {
     if (!view) return;
     e.preventDefault();
+    // With Ctrl, a notch is one more or less of the brush's size; with Shift
+    // too, of its feather. (Shift can make the wheel's turn a sideways one.)
+    if (e.ctrlKey || e.metaKey) {
+      const which = brushOf(), step = -Math.sign(e.deltaY || e.deltaX);
+      if (!which || !step) return;
+      if (!e.shiftKey) setSize(which, sizes[which] + step);
+      else if (optShow[which + "-feather"]) setFeather(which, feathers[which] + step);
+      return;
+    }
     const [mx, my] = screenPos(c, e);
     const f = Math.exp(-e.deltaY * 0.0015);
     const s = Math.min(Math.max(view.s * f, 0.02), 40);
@@ -1270,7 +1433,17 @@ for (const [name, c] of Object.entries(canvases)) {
   }, { passive: false });
 
   c.addEventListener("pointerdown", (e) => {
-    if (!view || !origImg || e.button === 2) return;
+    if (!view || !origImg) return;
+    if (e.button === 2) {
+      // A drag with the right button sizes the brush: its circle stays where
+      // the drag began, and its edge goes with the mouse. (Without a drag it
+      // is a right-click: see `end`.)
+      if (drag || !st() || !brushOf()) return;
+      c.setPointerCapture(e.pointerId);
+      closeMenu();
+      drag = { kind: "size", pane: name, which: brushOf(), m: screenPos(c, e), at: [e.clientX, e.clientY], moved: false };
+      return;
+    }
     c.setPointerCapture(e.pointerId);
     const m = screenPos(c, e), from = paneFrom(name);
     // Every tool works on both images; Shift or the middle button pans.
@@ -1292,7 +1465,6 @@ for (const [name, c] of Object.entries(canvases)) {
         : { kind: "shape", for: "select", shape: shapes.select, pane: name, m, at: m, pts: [p], last: m, add };
       draw();
     } else if (brushOf() === "pen" || brushOf() === "eraser") {
-      // (The eraser keeps its size on screen, the pen in the image.)
       const which = brushOf(), width = brushWidth(which);
       drag = { kind: which === "pen" ? "pen" : rubKind === "pixels" ? "wipe" : "rub", pane: name, erase: which === "eraser", width,
                feather: brushFeather(which, width), color: palette[penColor], pts: [from(...m)], last: m };
@@ -1301,7 +1473,6 @@ for (const [name, c] of Object.entries(canvases)) {
       drag = startXf(moveTarget(m, name), name, m);  // the selected stroke, by its frame
       draw();
     } else if (mode() === "hl") {
-      // The brush keeps its size on screen: zoom in for a finer one.
       const width = brushWidth("hl");
       drag = { kind: "hl", pane: name, erase: false, subtract: hlKind === "sub", width, feather: brushFeather("hl", width),
                pts: [from(...m)], last: m, start: m, moved: false };
@@ -1341,6 +1512,12 @@ for (const [name, c] of Object.entries(canvases)) {
         const t = moveTarget(m, name);
         c.style.cursor = t ? xfCursors[t.what] : "";
       } else c.style.cursor = "";
+      return;
+    }
+    if (drag.kind === "size") {
+      const r = Math.hypot(m[0] - drag.m[0], m[1] - drag.m[1]);
+      if (r >= 4) drag.moved = true;
+      if (drag.moved) setSize(drag.which, 2 * r / view.s);
       return;
     }
     // (A crop gesture is in the output's frame, as its start is.)
@@ -1416,7 +1593,12 @@ for (const [name, c] of Object.entries(canvases)) {
     const d = drag;
     if (d.kind === "pan") c.style.cursor = mode() === "pan" || (mode() === "crop" && name === "clean") ? "grab" : "";
     drag = null;
-    if (d.kind === "pan" && d.click && Math.hypot(view.tx - d.tx, view.ty - d.ty) < 4) {
+    if (d.kind === "size") {
+      // (Not dragged: a right-click, which opens the menu of what is there.)
+      const found = d.moved ? null : menuFor(paneFrom(name)(...d.m), name);
+      if (found) openMenu(d.at[0], d.at[1], found.items, found.lit);
+      draw();
+    } else if (d.kind === "pan" && d.click && Math.hypot(view.tx - d.tx, view.ty - d.ty) < 4) {
       view.tx = d.tx; view.ty = d.ty;
       if (!activateAt(d.click.m, d.click.pane)) draw();
     } else if (d.kind === "hl") {
@@ -1455,6 +1637,9 @@ for (const [name, c] of Object.entries(canvases)) {
   // A right-click changes nothing: it opens the menu of what is there.
   c.addEventListener("contextmenu", (e) => {
     e.preventDefault();
+    // (With a brush, the right button's own gesture opens the menu: this
+    // comes when the button goes down on some systems, when it is let go on others.)
+    if (brushOf() && st() && origImg) return;
     closeMenu();
     if (!view || !origImg || !st() || drag) return;
     const found = menuFor(paneFrom(name)(...screenPos(c, e)), name);
@@ -1479,7 +1664,8 @@ function menuFor(p, name) {
   const link = name === "clean" ? linkAt(p) : -1;
   if (link >= 0) {
     const other = s.links[link].name;
-    return { items: [{ label: "Edit original", icon: PEN_ICON, run: () => selectFigure(other) }, del(() => removeLink(link))],
+    // (One whose image was deleted since still shows, but cannot be opened.)
+    return { items: [...(listed(other) ? [{ label: "Edit original", icon: PEN_ICON, run: () => selectFigure(other) }] : []), del(() => removeLink(link))],
              lit: () => { hoverLink = link; return () => { hoverLink = -1; }; } };
   }
   const moved = moveAt(p, name);
@@ -1528,6 +1714,89 @@ window.addEventListener("resize", closeMenu);
 document.addEventListener("wheel", closeMenu, { capture: true, passive: true });
 $("menu").addEventListener("contextmenu", (e) => e.preventDefault());
 
+// ---- The top line ----------------------------------------------------------------
+// The options of the tool in use are on the top line while they fit there, and
+// a line of their own over the images (.wrapped, see theme.css) only where
+// they do not; the side panel stays right under the title. Room for that line
+// is kept over the images, empty, for the tools whose options do fit, as long
+// as those of any tool do not (.reserve): the images stay where they are from
+// tool to tool.
+(() => {
+  const top = document.querySelector("header.top"), options = $("options"), tools = top.querySelector(".controls");
+  // How far to the right the top line can go: to the window's edge, less the
+  // line's padding. (The line itself can be wider than the window.)
+  const room = () => document.documentElement.clientWidth - parseFloat(getComputedStyle(top).paddingRight) + 0.5;
+  // Whether the options showing fit on the top line. Too little room shows as
+  // their breaking into lines, as the line being too long, or as the options,
+  // which keep to the right, reaching over the title and what is after it.
+  const fits = () => {
+    const groups = [...options.children].filter((el) => !el.hidden && el.offsetWidth);
+    if (!groups.length) return true;
+    const brand = Math.max(...[...top.querySelector(".brand").children].map((el) => (el.offsetWidth ? el.getBoundingClientRect().right : 0)));
+    return options.offsetHeight <= tools.offsetHeight + 6
+      && Math.min(...groups.map((g) => g.getBoundingClientRect().left)) >= brand + 16 && tools.getBoundingClientRect().right <= room();
+  };
+  let frame = 0, seen = null;
+  const check = () => {
+    frame = 0;
+    top.classList.remove("wrapped", "reserve", "stack");
+    const groups = [...options.children], shown = groups.map((el) => el.hidden);
+    // (A window too narrow even for the title and the tools on one line has
+    // the tools under the title, .stack, and no options beside them.)
+    groups.forEach((el) => { el.hidden = true; });
+    const tight = tools.getBoundingClientRect().right > room();
+    groups.forEach((el, i) => { el.hidden = shown[i]; });
+    top.classList.toggle("stack", tight);
+    const now = !tight && fits();
+    // Those of each tool in turn, as they would show at their longest: with
+    // what only shows at times (the eraser's, what is for a selection).
+    const parts = [...options.querySelectorAll("[data-for] [hidden]")];
+    const only = (m) => groups.forEach((el) => { const f = el.dataset.for.split(" "); el.hidden = !(f.includes(m) || (m === "select" && f.includes("recolour"))); });
+    parts.forEach((el) => { el.hidden = false; });
+    let all = now;
+    for (const m of MODES) {
+      if (!all) break;
+      only(m);
+      all = fits();
+    }
+    // The line that they need under the top one is as high as the highest of them there.
+    if (!all) {
+      top.classList.add("wrapped");
+      let high = 0;
+      for (const m of MODES) {
+        only(m);
+        high = Math.max(high, options.offsetHeight);
+      }
+      document.body.style.setProperty("--options-h", high + "px");
+    }
+    parts.forEach((el) => { el.hidden = true; });
+    groups.forEach((el, i) => { el.hidden = shown[i]; });
+    top.classList.toggle("wrapped", !now);
+    top.classList.toggle("reserve", !all);
+    seen.takeRecords();  // (what this changed and put back is not news)
+  };
+  const soon = () => { if (!frame) frame = requestAnimationFrame(check); };
+  new ResizeObserver(soon).observe(top);
+  window.addEventListener("resize", soon);
+  seen = new MutationObserver(soon);
+  seen.observe(options, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(soon).observe($("status"), { childList: true, characterData: true, subtree: true });
+  layoutTop = check;
+  check();
+})();
+
+// ---- The side panel's cards ----------------------------------------------------
+// They are as wide as the panel, and make room for their scrollbar (.scrolls,
+// see theme.css) only while there is more of them than fits.
+(() => {
+  const cards = $("cards");
+  const check = () => cards.classList.toggle("scrolls", cards.scrollHeight > cards.clientHeight + 1);
+  const seen = new ResizeObserver(check);
+  seen.observe(cards);
+  for (const card of cards.children) seen.observe(card);
+  check();
+})();
+
 // ---- The menus by the title ---------------------------------------------------
 // As a program's menu bar has them (see .menubar in theme.css). The View menu
 // has what shows over the scanned image (see `vis`): an entry to tick for
@@ -1555,30 +1824,62 @@ function showViewMenu() {
   entry("Hide All", all(false));
 }
 
-function openViewMenu(on) {
-  const menu = $("viewmenu"), btn = $("menu-view");
-  menu.hidden = !on;
-  btn.setAttribute("aria-expanded", on);
-  if (!on) return;
-  showViewMenu();
-  const r = btn.getBoundingClientRect();
-  menu.style.left = r.left + "px"; menu.style.top = r.bottom + 4 + "px";
+// The File menu: another image, or another directory's images.
+const IMAGE_ICON = '<rect x="3" y="4" width="14" height="12" rx="1.500"/><circle cx="7.500" cy="8.500" r="1.300"/><path d="M3.500 14.500l4-4 3 3 2.500-2.500 3.500 3.500"/>';
+function showFileMenu() {
+  const menu = $("filemenu");
+  menu.textContent = "";
+  for (const [label, icon, what] of [["Open Image…", IMAGE_ICON, { image: true }], ["Open Directory…", FOLDER_ICON, {}]]) {
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("role", "menuitem");
+    b.innerHTML = lineIcon(icon) + "<span></span>";
+    b.lastChild.textContent = label;
+    b.onclick = () => { openFileMenu(false); openPlace(what); };
+    menu.appendChild(b);
+  }
 }
 
-$("menu-view").onclick = () => openViewMenu($("viewmenu").hidden);
-document.addEventListener("pointerdown", (e) => { if (!$("viewmenu").contains(e.target) && !$("menu-view").contains(e.target)) openViewMenu(false); }, true);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("viewmenu").hidden) { openViewMenu(false); $("menu-view").focus(); } }, true);
-window.addEventListener("blur", () => openViewMenu(false));
-window.addEventListener("resize", () => openViewMenu(false));
+// A menu of the bar: its button `btn` opens `menu` under it, which `fill`
+// fills; with one open, pointing at another's button opens that one instead.
+// Returns the function that opens or closes it.
+const barMenus = [];
+function barMenu(btn, menu, fill) {
+  const open = (on) => {
+    menu.hidden = !on;
+    btn.setAttribute("aria-expanded", on);
+    if (!on) return;
+    for (const o of barMenus) if (o.open !== open) o.open(false);
+    showTip(null);
+    fill();
+    const r = btn.getBoundingClientRect();
+    menu.style.left = r.left + "px"; menu.style.top = r.bottom + 4 + "px";
+  };
+  btn.onclick = () => open(menu.hidden);
+  btn.addEventListener("mouseenter", () => { if (menu.hidden && barMenus.some((o) => !o.menu.hidden)) open(true); });
+  document.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) open(false); }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { open(false); btn.focus(); } }, true);
+  window.addEventListener("blur", () => open(false));
+  window.addEventListener("resize", () => open(false));
+  barMenus.push({ open, menu });
+  return open;
+}
+const openFileMenu = barMenu($("menu-file"), $("filemenu"), showFileMenu);
+const openViewMenu = barMenu($("menu-view"), $("viewmenu"), showViewMenu);
 
 // ---- Previous and next image -------------------------------------------------
 // The images that were edited, in the order they were opened, as a browser
-// keeps its pages: Previous goes back in it and Next forward again (Alt+Left
+// keeps its pages (also those of other directories, which are shown again
+// to go to them): Previous goes back in it and Next forward again (Alt+Left
 // and Alt+Right); an image opened otherwise comes after the one that shows,
 // in place of those after it.
 
 const visited = [];
 let visitAt = -1;
+// name -> the directories that were shown when it was last opened: one of
+// another directory than is shown now is gone to by showing its directory.
+const homeOf = {};
+const placeNow = () => dirs.join("\n");
+const elsewhere = (name) => homeOf[name] !== undefined && homeOf[name] !== placeNow();
 
 function noteVisit(name) {
   if (visited[visitAt] !== name) {
@@ -1589,10 +1890,11 @@ function noteVisit(name) {
   showNav();
 }
 
-// The place in `visited`, `step` (-1 or 1) from here, of an image that is still listed; or -1.
+// The place in `visited`, `step` (-1 or 1) from here, of an image that is
+// still listed, or was in another directory; or -1.
 function visitFrom(step) {
   for (let i = visitAt + step; i >= 0 && i < visited.length; i += step) {
-    if (figures.some((f) => f.name === visited[i])) return i;
+    if (listed(visited[i]) || elsewhere(visited[i])) return i;
   }
   return -1;
 }
@@ -1602,19 +1904,35 @@ function visitFrom(step) {
 function showNav() {
   $("nav-prev").disabled = visitFrom(-1) < 0;
   $("nav-next").disabled = visitFrom(1) < 0;
+  const latest = latestFigure(), btn = $("nav-latest"), there = !!latest && latest.name === current;
+  if (there) newFigures = false;
+  btn.disabled = !latest || there;
+  btn.classList.toggle("fresh", newFigures);
+  btn.dataset.tip = "(Shift+O) " + (!latest ? "The newest image." : there ? "This is the newest image." : `${newFigures ? "A new image is here. " : ""}Open the newest image: ${shortName(latest.name)}`);
   $("nav").hidden = figuresOpen;
 }
 
 function goVisit(step) {
   const i = visitFrom(step);
   if (i < 0) return;
+  const name = visited[i];
   visitAt = i;
   showNav();
-  selectFigure(visited[i], true);
+  if (listed(name)) { selectFigure(name, true); return; }
+  // In another directory: that one is shown again. (An image that is gone
+  // from there meanwhile is not one to go to any more.)
+  openPlace({ name }, true).then((there) => {
+    if (there === name) return;
+    delete homeOf[name];
+    for (let k = visited.length - 1; k >= 0; k--) if (visited[k] === name) { visited.splice(k, 1); if (k <= visitAt) visitAt--; }
+    if (current) noteVisit(current);
+    setStatus(`${name.split("/").pop()} is not there any more`);
+  });
 }
 
 $("nav-prev").onclick = () => goVisit(-1);
 $("nav-next").onclick = () => goVisit(1);
+$("nav-latest").onclick = () => { const f = latestFigure(); if (f && f.name !== current) selectFigure(f.name); };
 document.addEventListener("keydown", (e) => {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
   e.preventDefault();
@@ -1624,23 +1942,39 @@ document.addEventListener("keydown", (e) => {
 for (const c of Object.values(canvases)) c.addEventListener("pointerleave", () => { pointer = null; draw(); });
 
 new ResizeObserver(() => { draw(); drawHist(); }).observe(document.querySelector("main"));
+// (The images' panes can change in size on their own: redrawn at once, so
+// that no frame shows them stretched.)
+{
+  const panes = new ResizeObserver(() => { if (st() && origImg && view) draw(); });
+  for (const c of Object.values(canvases)) panes.observe(c);
+}
 for (const b of $("mode").querySelectorAll("button[data-mode]")) b.onclick = () => setMode(b.dataset.mode);
 document.addEventListener("keydown", (e) => {
-  if ((e.target.matches && e.target.matches("input[type=range], input[type=number], input[type=color], select")) || e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = e.key.toLowerCase();
+  if ((e.target.matches && e.target.matches("input[type=range], input[type=number], input[type=color], input[type=text], select")) || $("ask").open || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = (e.key || "").toLowerCase();
   const up = k === "]", which = brushOf();
   const del = k === "delete" || k === "backspace";
-  if (k === "h" || k === "b") setMode("hl");
-  else if (k === "v") setMode("select");
-  else if (k === "x") setShape("erase", "eraser");
-  else if (k === "g") setMode("pan");
-  else if (k === "k") setMode("keep");
-  else if (k === "e") setMode("erase");
-  else if (k === "m") setMode("move");
-  else if (k === "p") setMode("pen");
-  else if (k === "c") setMode("crop");
-  else if ((k === "[" || k === "]") && which === "pen") setSize("pen", up ? Math.max(sizes.pen * 1.15, sizes.pen + 1) : Math.min(sizes.pen / 1.15, sizes.pen - 1));
-  else if ((k === "[" || k === "]") && which) setSize(which, sizes[which] * (up ? 1.15 : 1 / 1.15));
+  // The arrows go from tool to tool (left, right) and through the shapes of
+  // the one in use (up, down), and stop at the ends. Not where they move
+  // within a list or a menu, or with the list of images open.
+  const arrow = k.startsWith("arrow") && !e.shiftKey && !figuresOpen && !drag
+    && !(e.target.closest && e.target.closest('[role="listbox"], [role="menu"], .dropdown')) ? k.slice(5) : "";
+  const kinds = arrow === "up" || arrow === "down" ? Object.keys(shapeOptions(mode()) || {}) : [];
+  // (With Shift, S and D are of the image: save it as another, delete it.)
+  if (e.shiftKey && k === "s") saveFigure(true);
+  else if (e.shiftKey && k === "d") deleteFigure();
+  // (O: the list of images, open at the one that shows, to go through with
+  // the arrows; with Shift, the latest image.)
+  else if (e.shiftKey && k === "o") $("nav-latest").click();
+  else if (k === "o") { if ($("figure").firstChild && !$("figure").firstChild.disabled) openFigures(!figuresOpen); }
+  else if (TOOL_KEYS[k]) setMode(TOOL_KEYS[k]);
+  else if (k === "s") saveFigure();
+  else if (arrow === "left" || arrow === "right") setMode(MODES[clamp(MODES.indexOf(mode()) + (arrow === "right" ? 1 : -1), 0, MODES.length - 1)]);
+  else if (kinds.length) {
+    const to = kinds[clamp(kinds.indexOf(shapes[mode()]) + (arrow === "down" ? 1 : -1), 0, kinds.length - 1)];
+    if (to !== shapes[mode()]) setShape(mode(), to);
+  }
+  else if ((k === "[" || k === "]") && which) setSize(which, up ? Math.max(sizes[which] * 1.15, sizes[which] + 1) : Math.min(sizes[which] / 1.15, sizes[which] - 1));
   else if (k === "escape" && moving() && (pendingArea || pickedMove >= 0 || pickedLink >= 0 || selItems().length)) { pendingArea = null; setSel([]); showMoves(); showLinks(false); }
   else if (del && st() && selGroup()) deleteSel();
   else if (del && st() && moving() && pickedLink >= 0 && !pendingArea) removeLink(pickedLink);
@@ -1696,7 +2030,7 @@ function drawKeepAreas(ctx, to) {
 const legacyLayer = document.createElement("canvas");
 function drawLegacy(ctx, c, w, h, dpr) {
   if (!st().legacy.length) return;
-  hlLayer(legacyLayer, c, dpr, st().legacy, themeColor("--keep"), -1);
+  hlLayer(legacyLayer, c, dpr, st().legacy, themeColor("--keep"), () => true);
   ctx.globalAlpha = hoverKeep === -2 ? 0.55 : 0.3;
   ctx.drawImage(legacyLayer, 0, 0, w, h);
   ctx.globalAlpha = 1;
@@ -1722,7 +2056,7 @@ const SHAPES = {
 };
 const ERASER_ICON = '<path d="M8.500 16.500l-4.700-4.700a1.200 1.200 0 0 1 0-1.700l6.500-6.500a1.200 1.200 0 0 1 1.700 0l4.200 4.200a1.200 1.200 0 0 1 0 1.700l-7 7z"/><path d="M7 7.500l5.500 5.500"/><path d="M8.500 16.500h8"/>';
 // What tool `k` can draw (see `shapes`).
-const shapeOptions = (k) => (k === "select" ? { rect: SHAPES.rect, lasso: SHAPES.lasso }
+const shapeOptions = (k) => (!Object.hasOwn(shapes, k) ? null : k === "select" ? { rect: SHAPES.rect, lasso: SHAPES.lasso }
   : k === "erase" ? { ...SHAPES, eraser: ["Eraser", ERASER_ICON] } : SHAPES);
 const shapeSet = {};  // tool -> the function that shows a shape in its dropdown
 function setShape(k, v) {
@@ -1744,7 +2078,7 @@ function setupDropdown(el, options, value, what, pick, compact) {
   const btn = el.firstChild, list = el.lastChild;
   const open = (on) => { list.hidden = !on; btn.setAttribute("aria-expanded", on); };
   const show = () => {
-    if (compact) btn.title = `${what}: ${options[value][0]}`;
+    if (compact) btn.dataset.tip = `${what}: ${options[value][0]}`;
     btn.innerHTML = lineIcon(options[value][1]) + (compact ? "" : `<span>${options[value][0]}</span>`) + lineIcon('<path d="M5.5 8l4.5 4.5 4.5-4.5"/>', 12);
     btn.setAttribute("aria-label", `${what}: ${options[value][0]}`);
     for (const li of list.children) li.setAttribute("aria-selected", li.dataset.value === value);
@@ -2568,7 +2902,9 @@ function requestOf(name) {
 // Whether image `name` was changed here since it was committed (or opened).
 function changed(name) {
   const s = perFigure[name];
-  return !!s && JSON.stringify(snapshot(s)) !== JSON.stringify(snapshot(stateFrom(s.saved)));
+  // (Not by the range of the min-area slider, which opening an image sets.)
+  const what = (state) => JSON.stringify({ ...snapshot(state), win: null });
+  return !!s && what(s) !== what(stateFrom(s.saved));
 }
 
 // Get the cleaned image of added image `name` from the server, if what there
@@ -2590,7 +2926,9 @@ async function loadLink(name) {
       if (!res.ok) throw new Error((await res.json()).error);
       const size = res.headers.get("X-Size").split(",").map(Number);
       const first = !e.size;
+      const was = e.img;
       e.img = await createImageBitmap(await res.blob());
+      shut(was);
       e.size = size; e.key = key; e.error = null;
       if (first && name !== current) fitOutput(false);  // it may be out of view
       showLinks(false); draw();
@@ -2637,17 +2975,21 @@ function linksChanged() { showLinks(); showMoves(); draw(); recordHistory(); }
 function showLinks(load = true) {
   const ul = $("links");
   ul.innerHTML = "";
+  // (The card is only there while the image has some.)
+  $("links-card").hidden = !st() || !st().links.length;
   if (!st()) return;
   st().links.forEach((k, i) => {
     const li = document.createElement("li"), e = linkShown[k.name] || {};
     li.innerHTML = "<span></span>";
-    li.firstChild.textContent = shortName(k.name) + (e.error ? " · not shown" : e.size ? ` · ${e.size[0]} × ${e.size[1]} px` : " · loading…");
-    li.title = e.error ? `${k.name}: ${e.error}` : k.name;
+    const orphan = !listed(k.name);
+    li.firstChild.textContent = shortName(k.name) + (e.error ? " · not shown" : e.size ? ` · ${e.size[0]} × ${e.size[1]} px` : " · loading…") + (orphan ? " · deleted" : "");
+    li.dataset.tip = (e.error ? `${k.name}: ${e.error}` : k.name) + (orphan ? "\nIts image was deleted: it still shows here, but cannot be opened or edited any more" : "");
+    if (orphan) li.classList.add("gone");
     li.style.cursor = "pointer";
     if (i === pickedLink) li.classList.add("picked");
     const del = document.createElement("button");
     del.textContent = "×";
-    del.title = "Take this image out";
+    del.dataset.tip = "Take this image out";
     del.onclick = (ev) => { ev.stopPropagation(); removeLink(i); };
     li.appendChild(del);
     li.onclick = () => { pendingArea = null; pickedMove = -1; pickedLink = pickedLink === i ? -1 : i; setMode("move"); showMoves(); showLinks(false); draw(); };
@@ -2655,7 +2997,6 @@ function showLinks(load = true) {
     li.onmouseleave = () => { hoverLink = -1; draw(); };
     ul.appendChild(li);
   });
-  if (!st().links.length) ul.innerHTML = '<li class="none">None: drag one here from the list of images</li>';
   if (load) refreshLinks();
 }
 
@@ -2714,7 +3055,18 @@ $("move-clear").onclick = () => {
 // that `show` says (which gets a stroke and its index), each as soft at its
 // edge as it is in the image if the feather is to show (`glow`).
 function hlLayer(layer, c, dpr, strokes, colour, show, to = toScreen) {
-  if (layer.width !== c.width || layer.height !== c.height) { layer.width = c.width; layer.height = c.height; }
+  // What is to be drawn: of each stroke, how it goes onto the layer, its blur
+  // (a filter's lengths are in the canvas's own pixels), its width (one with a
+  // feather counts fully where it was painted, and fades out around that) and
+  // its points on screen.
+  const todo = [];
+  strokes.forEach((k, i) => {
+    if (!show(k, i)) return;
+    todo.push([k.erase ? "destination-out" : "source-over",
+               glow ? `blur(${(strokeSigma(k) * view.s * dpr).toFixed(2)}px)` : "none",
+               (k.width + (glow && Number.isFinite(k.feather) ? 4 * k.feather : 0)) * view.s, k.points.map(to)]);
+  });
+  if (layerKept(layer, c, [dpr, colour, todo])) return;
   const g = layer.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.globalCompositeOperation = "source-over";
@@ -2722,21 +3074,30 @@ function hlLayer(layer, c, dpr, strokes, colour, show, to = toScreen) {
   g.clearRect(0, 0, c.width, c.height);
   g.lineCap = g.lineJoin = "round";
   g.strokeStyle = colour;
-  strokes.forEach((k, i) => {
-    if (!show(k, i)) return;
-    g.globalCompositeOperation = k.erase ? "destination-out" : "source-over";
-    // (A filter's lengths are in the canvas's own pixels.)
-    g.filter = glow ? `blur(${(strokeSigma(k) * view.s * dpr).toFixed(2)}px)` : "none";
-    // (One with a feather counts fully where it was painted, and fades out around that.)
-    g.lineWidth = (k.width + (glow && Number.isFinite(k.feather) ? 4 * k.feather : 0)) * view.s;
-    const pts = k.points.map(to);
+  for (const [op, filter, width, pts] of todo) {
+    g.globalCompositeOperation = op;
+    g.filter = filter;
+    g.lineWidth = width;
     g.beginPath();
     g.moveTo(...pts[0]);
     for (const p of pts.slice(1)) g.lineTo(...p);
     if (pts.length === 1) g.lineTo(pts[0][0] + 0.01, pts[0][1]);  // a dot
     g.stroke();
-  });
+  }
   g.filter = "none";
+}
+
+// A layer of strokes is drawn again only if it would come out otherwise:
+// most drawings (the mouse moves, with a brush's circle at it) leave the
+// strokes as they are, and those with a soft edge take long to draw. Makes
+// `layer` the size of canvas `c`, and says whether it has what `what` (all
+// that its drawing depends on) describes already.
+function layerKept(layer, c, what) {
+  const key = JSON.stringify(what);
+  if (layer.width !== c.width || layer.height !== c.height) { layer.width = c.width; layer.height = c.height; }
+  else if (layer.drawn === key) return true;
+  layer.drawn = key;
+  return false;
 }
 
 // How far highlight stroke k fades out: the sigma of a Gaussian, in photo
@@ -3101,12 +3462,14 @@ const pickedPen = new Set();    // pen strokes selected, with the Select tool (i
   const isColour = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
   if (Array.isArray(saved.palette) && saved.palette.length === palette.length && saved.palette.every(isColour)) palette = saved.palette;
   if (Number.isInteger(saved.color) && saved.color >= 0 && saved.color < palette.length) penColor = saved.color;
-  // (The highlighter's size is `brush`, as it was before the others were with it.)
-  const size = { pen: saved.sizes && saved.sizes.pen, eraser: saved.sizes && saved.sizes.eraser, hl: saved.brush };
+  // (The highlighter's and the eraser's are `widths`: what was kept of them before, as
+  // `brush` and in `sizes`, was their width on screen.)
+  const size = { pen: saved.sizes && saved.sizes.pen, eraser: saved.widths && saved.widths.eraser, hl: saved.widths && saved.widths.hl };
   for (const k of Object.keys(sizes)) if (Number.isFinite(size[k])) sizes[k] = clamp(Math.round(size[k]), ...SIZES[k]);
   for (const k of Object.keys(feathers)) if (Number.isFinite(saved.feather && saved.feather[k])) feathers[k] = clamp(Math.round(saved.feather[k]), 0, 100);
   if (saved.hl === "sub") hlKind = "sub";
   if (saved.rub === "strokes") rubKind = "strokes";
+  if (saved.sort && Object.hasOwn(SORTS, saved.sort.by)) { sortBy = saved.sort.by; sortReversed = saved.sort.reversed === true; }
   feathers.eraser = 0;
   for (const k of Object.keys(vis)) if (saved.show && typeof saved.show[k] === "boolean") vis[k] = saved.show[k];
   glow = saved.glow === true;
@@ -3116,8 +3479,9 @@ const pickedPen = new Set();    // pen strokes selected, with the Select tool (i
 })();
 
 function savePrefs() {
-  const prefs = { palette, color: penColor, sizes: { pen: sizes.pen, eraser: sizes.eraser }, brush: sizes.hl,
-                  feather: feathers, draw: shapes, bg: viewBg, hl: hlKind, rub: rubKind, glow, show: vis };
+  const prefs = { palette, color: penColor, sizes: { pen: sizes.pen }, widths: { hl: sizes.hl, eraser: sizes.eraser },
+                  feather: feathers, draw: shapes, bg: viewBg, hl: hlKind, rub: rubKind, glow, show: vis,
+                  sort: { by: sortBy, reversed: sortReversed } };
   // (Browsers keep a cookie for about a year at most; each change renews it.)
   try {
     document.cookie = `${PREFS_COOKIE}=${encodeURIComponent(JSON.stringify(prefs))}; max-age=${400 * 86400}; path=/; SameSite=Lax`;
@@ -3129,7 +3493,7 @@ function showPalette() {
   box.innerHTML = "";
   palette.forEach((c, i) => {
     const b = document.createElement("button");
-    b.type = "button"; b.className = "swatch"; b.title = c;
+    b.type = "button"; b.className = "swatch"; b.dataset.tip = c;
     b.style.setProperty("--c", c);
     b.setAttribute("aria-pressed", i === penColor);
     b.setAttribute("aria-label", "Colour " + (i + 1));
@@ -3165,35 +3529,41 @@ function drawPen(ctx, c, w, h, dpr, to, name) {
     ? [...st().pen, { width: drag.width, color: drag.color, erase: drag.erase, points: drag.pts, feather: drag.feather }] : st().pen;
   if (!strokes.length) return;
   const layer = penLayers[name];
-  if (layer.width !== c.width || layer.height !== c.height) { layer.width = c.width; layer.height = c.height; }
-  const g = layer.getContext("2d");
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.globalCompositeOperation = "source-over";
-  g.clearRect(0, 0, c.width, c.height);
-  g.lineCap = g.lineJoin = "round";
-  const path = (target, k) => {
-    const pts = k.points.map(to);
+  const path = (target, pts) => {
     target.beginPath();
     target.moveTo(...pts[0]);
     for (const p of pts.slice(1)) target.lineTo(...p);
     if (pts.length === 1) target.lineTo(pts[0][0] + 0.01, pts[0][1]);  // a dot
   };
-  for (const k of strokes) {
-    g.globalCompositeOperation = k.erase ? "destination-out" : "source-over";
-    g.strokeStyle = k.erase ? themeColor("--page") : k.color;
-    // As soft at its edge as the server draws it (a filter's lengths are in the canvas's own pixels).
-    g.filter = k.feather ? `blur(${(k.feather * view.s * dpr).toFixed(2)}px)` : "none";
-    g.lineWidth = k.width * view.s;
-    path(g, k);
-    g.stroke();
+  // Of each stroke: how it goes onto the layer, its colour, its blur (as soft
+  // at its edge as the server draws it; a filter's lengths are in the canvas's
+  // own pixels), its width and its points on screen.
+  const todo = strokes.map((k) => [k.erase ? "destination-out" : "source-over", k.erase ? themeColor("--page") : k.color,
+                                   k.feather ? `blur(${(k.feather * view.s * dpr).toFixed(2)}px)` : "none",
+                                   k.width * view.s, k.points.map(to)]);
+  if (!layerKept(layer, c, [dpr, todo])) {  // (see there)
+    const g = layer.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.globalCompositeOperation = "source-over";
+    g.filter = "none";
+    g.clearRect(0, 0, c.width, c.height);
+    g.lineCap = g.lineJoin = "round";
+    for (const [op, colour, filter, width, pts] of todo) {
+      g.globalCompositeOperation = op;
+      g.strokeStyle = colour;
+      g.filter = filter;
+      g.lineWidth = width;
+      path(g, pts);
+      g.stroke();
+    }
+    g.filter = "none";
   }
-  g.filter = "none";
   ctx.drawImage(layer, 0, 0, w, h);
   // Selected strokes: a dashed line along them.
   ctx.lineCap = ctx.lineJoin = "round";
   for (const i of pickedPen) {
     if (!st().pen[i]) continue;
-    path(ctx, st().pen[i]);
+    path(ctx, st().pen[i].points.map(to));
     ctx.setLineDash([]); ctx.strokeStyle = themeColor("--page"); ctx.lineWidth = 3.5; ctx.stroke();
     ctx.setLineDash([5, 4]); ctx.strokeStyle = themeColor("--handle"); ctx.lineWidth = 1.5; ctx.stroke();
   }
@@ -3236,7 +3606,7 @@ $("pen-color").addEventListener("input", (e) => {
   palette[penColor] = e.target.value.toLowerCase();
   savePrefs();
   const b = $("palette").children[penColor];
-  if (b) { b.style.setProperty("--c", palette[penColor]); b.title = palette[penColor]; }
+  if (b) { b.style.setProperty("--c", palette[penColor]); b.dataset.tip = palette[penColor]; }
 });
 $("palette-reset").onclick = () => { palette = defaultPalette(); savePrefs(); showPalette(); };
 $("pen-clear").onclick = () => { if (!st()) return; st().pen = []; pickedPen.clear(); penChanged(); };
@@ -3258,7 +3628,7 @@ function setTurn(t, quarter) {
 $("straighten").addEventListener("input", (e) => setStraighten(Number(e.target.value)));
 $("straighten-n").addEventListener("change", (e) => setStraighten(e.target.value === "" ? NaN : Number(e.target.value)));
 $("straighten-n").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") setStraighten(Number(e.target.value));
+  if (e.key === "Enter") setStraighten(e.target.value === "" ? NaN : Number(e.target.value));
   else if (e.key === "Escape") { e.target.blur(); showCrop(); }
 });
 $("rot-left").onclick = () => { if (st()) { setTurn(st().turn - 90, true); fit(); } };
@@ -3333,8 +3703,8 @@ function undoRedo(redo) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-  const k = e.key.toLowerCase();
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || $("ask").open) return;
+  const k = (e.key || "").toLowerCase();
   if (k === "c" || k === "v") {
     // Copy and paste of the Move tool's selection, unless text is meant.
     if (e.shiftKey || drag || (e.target.matches && e.target.matches("input, textarea, select")) || String(window.getSelection())) return;
@@ -3410,8 +3780,8 @@ function showSaved() {
   const saved = st().saved;
   $("revert").disabled = !saved;
   const help = spec.background.help;
-  $("output-info").dataset.tip = help[0].toUpperCase() + help.slice(1) + ".\n" + (!saved ? "Not committed yet."
-    : "Last committed" + (saved.committed ? ` ${new Date(saved.committed).toLocaleString()}.` : "."));
+  $("output-info").dataset.tip = help[0].toUpperCase() + help.slice(1) + ".\n" + (!saved ? "Not saved yet."
+    : "Last saved" + (saved.committed ? ` ${new Date(saved.committed).toLocaleString()}.` : "."));
 }
 
 // ---- The cleaned image ------------------------------------------------------
@@ -3467,7 +3837,9 @@ async function preview() {
     const numbers = (h) => res.headers.get(h) && res.headers.get(h).split(",").map(Number);
     const region = numbers("X-Region"), size = numbers("X-Size");
     const img = await createImageBitmap(await res.blob());
-    if (name === current) {
+    if (name !== current) shut(img);
+    else {
+      shut(cleanImg);
       cleanImg = img; cleanQuad = body.crop_quad;
       cleanSize = size || [img.width, img.height]; cleanRegion = region || [0, 0, img.width, img.height];
       draw();
@@ -3484,6 +3856,7 @@ async function preview() {
 
 function showAll() {
   showSettings(true); showKeeps(); showShapes(); showMoves(); showLinks(); showStrokes(); showPen(); showCrop(); showSaved();
+  showActions();
 }
 
 // The image that is edited stays the same when the page is reloaded
@@ -3511,20 +3884,31 @@ async function selectFigure(name, nav) {
   if (token !== selectToken) return;
   cancelOptimize();
   current = name;
+  homeOf[name] = placeNow();
+  commitNote("");
+  showNav();
   rememberFigure();
   if (!nav) noteVisit(name);
   hover = picked = pickedErase = pickedKeep = hoverHl = hoverKeep = pickedMove = hoverMove = pickedLink = hoverLink = -1;
   pendingArea = null;
   pickedPen.clear();
   multi = [];
+  shut(origImg); shut(cleanImg);
   origImg = cleanImg = cleanQuad = cleanSize = cleanRegion = null;
   showFigures();
   showAll();
   draw(); drawHist();
   setStatus("Loading…", "", true);
-  const res = await api("/api/original/" + encodeURIComponent(name));
-  const img = await createImageBitmap(await res.blob());
-  if (name !== current) return;
+  let img;
+  try {
+    const res = await api("/api/original/" + encodeURIComponent(name));
+    img = await createImageBitmap(await res.blob());
+  } catch (e) {
+    // (Not left at "Loading…": most callers do not wait for this.)
+    if (name === current) setStatus("Error: " + e.message);
+    return;
+  }
+  if (name !== current || origImg) { shut(img); return; }  // another image meanwhile, or this one twice
   origImg = img;
   dimsOf[name] = [img.width, img.height];
   showCrop();
@@ -3579,19 +3963,32 @@ $("crop-ink").onclick = async () => {
 
 // Commit image `name` as its state is, with the images added to it as theirs
 // are. Returns the server's answer.
-async function commitFigure(name) {
+async function commitFigure(name, as) {
   const body = requestOf(name);
   for (const k of body.linked_images) {
     await ensureState(k.name);
     k.state = { ...requestOf(k.name), linked_images: [] };
   }
+  if (as !== undefined) body.save_as = as;
   const data = await (await api("/api/commit", body)).json();
   perFigure[name].saved = data.saved;
+  if (as !== undefined) {
+    // Another version of the image: what was edited is that one's from now
+    // on, and it is the one that shows. The image itself is as it was last
+    // saved (when it is opened again: from what it was saved with).
+    perFigure[data.name] = perFigure[name];
+    delete perFigure[name];
+    if (dimsOf[name]) dimsOf[data.name] = dimsOf[name];
+    figures = data.figures;
+    if (current === name) selectFigure(data.name);
+    else showNav();
+    return data;
+  }
   if (data.name !== name) {
     // A photo that was not a PNG is now its cleaned PNG: the same image, renamed.
     perFigure[data.name] = perFigure[name];
     delete perFigure[name];
-    for (const of of [linkShown, dimsOf]) if (of[name]) { of[data.name] = of[name]; delete of[name]; }
+    for (const of of [linkShown, dimsOf, homeOf]) if (of[name] !== undefined) { of[data.name] = of[name]; delete of[name]; }
     for (const s of Object.values(perFigure)) {
       const all = [s.links, s.saved && s.saved.linked_images, s.history.last.links,
                    ...[...s.history.undo, ...s.history.redo].map((snap) => snap.links)];
@@ -3606,36 +4003,188 @@ async function commitFigure(name) {
   return data;
 }
 
-$("commit").onclick = async () => {
-  const btn = $("commit");
-  if (!st()) return;
-  btn.disabled = true;
-  btn.textContent = "Committing…";
+// What a commit came to, above its button: for a while if it went well, or
+// until the next one or another image if it failed.
+let commitNoteTimer = 0;
+function commitNote(text, more = "", failed = false) {
+  const el = $("commit-note");
+  el.textContent = text; el.dataset.tip = more;
+  el.classList.toggle("failed", failed);
+  el.hidden = !text || figuresOpen;
+  clearTimeout(commitNoteTimer);
+  if (text && !failed) commitNoteTimer = setTimeout(() => commitNote(""), 8000);
+}
+
+// ---- Save, Save As and Delete ---------------------------------------------------
+// The buttons under the panel, and their keys (S, Shift+S, Shift+D). Save
+// commits the image as it is edited; Save As asks for a name and commits it
+// as another version of the image, which is then the one that shows; Delete
+// moves the image to the trash, once it is pressed again (see armDelete).
+
+const SAVE_AS_ICON = '<path d="M9.500 16.500H4.500a.500.500 0 0 1-.500-.500v-12a.500.500 0 0 1 .500-.500h8.500l3.500 3.500v2"/><path d="M7 3.500v4h5.500v-4"/><path d="M15.300 11.200l2 2-4.300 4.300-2.500.500.500-2.500z"/>';
+const FOLDER_ICON = '<path d="M3 15.500V5a1 1 0 0 1 1-1h3.500l2 2H16a1 1 0 0 1 1 1v8.500a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>';
+
+// Ask for a line of text, in a dialog over the page (see .dialog in
+// theme.css): its `title` (with an `icon`), what the text is (`label`), what
+// it starts as (`value`) and what the button that goes on says (`ok`).
+// `check` says what is wrong with a text, if anything: that shows under it,
+// and the button waits. The text, or null if the dialog was closed without one.
+function ask({ title, icon, label, value = "", ok = "OK", check = () => "" }) {
+  const box = $("ask"), input = $("ask-input");
+  if (box.open) return Promise.resolve(null);
+  $("ask-title").innerHTML = (icon ? lineIcon(icon, 18) : "") + "<span></span>";
+  $("ask-title").lastChild.textContent = title;
+  $("ask-label").textContent = label;
+  $("ask-ok").textContent = ok;
+  input.value = value;
+  const look = () => {
+    const v = input.value.trim(), problem = v ? check(v) : "";
+    $("ask-problem").textContent = problem;
+    $("ask-ok").disabled = !v || !!problem;
+  };
+  return new Promise((resolve) => {
+    input.oninput = look;
+    $("ask-cancel").onclick = () => box.close("");
+    box.onclose = () => resolve(box.returnValue === "ok" ? input.value.trim() : null);
+    box.querySelector("form").onsubmit = (e) => { e.preventDefault(); look(); if (!$("ask-ok").disabled) box.close("ok"); };
+    box.returnValue = "";
+    showTip(null); closeMenu(); openViewMenu(false);
+    box.showModal();
+    look();
+    input.focus(); input.select();
+  });
+}
+
+const WARN_ICON = '<path d="M10 3.500l7 12.500H3z"/><path d="M10 8.500v3.500M10 14.200v.010"/>';
+let saving = false;      // a save or a delete is under way
+let deleteArmed = false; // Delete was pressed once: again deletes
+
+function showActions() {
+  for (const id of ["save", "save-as", "delete"]) $(id).disabled = !st() || saving;
+}
+
+// The name that Save As offers: the image's, with the first number after it
+// that no image has yet.
+function versionName() {
+  const stem = (n) => n.split("/").pop().replace(/\.[^.]+$/, "");
+  const taken = new Set(figures.map((f) => stem(f.name))), [, base, n] = stem(current).match(/^(.*?)(?:-(\d+))?$/);
+  let i = n ? Number(n) + 1 : 2;
+  while (taken.has(`${base}-${i}`)) i++;
+  return `${base}-${i}`;
+}
+
+// `as`: under another name, which is asked for.
+async function saveFigure(as) {
+  if (!st() || saving || figuresOpen) return;
+  let name;
+  if (as) {
+    const dir = current.slice(0, current.lastIndexOf("/") + 1), stem = (n) => n.replace(/\.(png|jpe?g|webp)$/i, "");
+    name = await ask({ title: "Save As", icon: SAVE_AS_ICON, label: `Save another version of ${shortName(current)} as`, value: versionName(), ok: "Save",
+                       check: (v) => (/^\.|\//.test(v) ? "A name has no / and does not start with a dot"
+                         : figures.some((f) => f.name.startsWith(dir) && stem(f.name.slice(dir.length)) === stem(v)) ? "There is an image with this name already" : "") });
+    if (name === null || !st() || saving) return;
+  }
+  const label = $(as ? "save-as" : "save").lastChild, said = label.textContent;
+  commitNote("");
+  saving = true; showActions();
+  label.textContent = "Saving…";
   try {
     // The added images that were changed here go first: this one is then
     // made of what they were committed as.
+    // (`mine`: it stays that one if another is opened meanwhile.)
     let also = 0;
-    for (const name of new Set(st().links.map((k) => k.name))) {
-      await ensureState(name);
-      if (changed(name)) { await commitFigure(name); also++; }
+    const mine = st();
+    for (const other of new Set(mine.links.map((k) => k.name))) {
+      await ensureState(other);
+      if (changed(other)) { await commitFigure(other); also++; }
     }
-    const data = await commitFigure(current);
+    const data = await commitFigure(Object.keys(perFigure).find((k) => perFigure[k] === mine), name);
     showFigures(); showLinks(); showSaved();
-    setStatus(data.message.split(". ")[0] + "." + (also ? ` Also committed ${also} added image${also === 1 ? "" : "s"}.` : ""), data.message);
+    commitNote(`Saved ${data.name.split("/").pop()}.` + (also ? ` Also saved ${also} added image${also === 1 ? "" : "s"}.` : ""), data.message);
   } catch (e) {
     showFigures();
-    setStatus("Commit failed: " + e.message, e.message);
+    commitNote("Save failed: " + e.message, e.message, true);
   } finally {
-    btn.disabled = false;
-    btn.textContent = "Commit";
+    saving = false; showActions();
+    label.textContent = said;
   }
-};
+}
+
+// Delete asks to be pressed again: it then says "Confirm", until it is (the
+// image goes) or anything else is pressed or clicked (it is Delete again, and
+// that key or click does what it always does).
+function armDelete(on) {
+  const btn = $("delete");
+  deleteArmed = on;
+  btn.classList.toggle("armed", on);
+  btn.innerHTML = lineIcon(on ? WARN_ICON : TRASH_ICON) + `<span>${on ? "Confirm" : "Delete"}</span>`;
+  btn.dataset.tip = on ? "(Shift+D) Press again to move this image to the trash. Anything else leaves it."
+    : "(Shift+D) Move this image to the trash, with its original and saved settings. Press twice.";
+}
+
+// No image is open (the last one was deleted).
+function closeFigure() {
+  cancelOptimize();
+  current = null;
+  try { sessionStorage.removeItem("edit_image_figure"); } catch (e) {}
+  shut(origImg); shut(cleanImg);
+  origImg = cleanImg = cleanQuad = cleanSize = cleanRegion = null;
+  hover = picked = pickedErase = pickedKeep = hoverHl = hoverKeep = pickedMove = hoverMove = pickedLink = hoverLink = -1;
+  pendingArea = null;
+  pickedPen.clear();
+  multi = [];
+  showFigures(); showNav(); showActions(); showLinks(false); showOptions();
+  draw();
+  setStatus("No images here yet. Any that appear are listed.");
+}
+
+async function deleteFigure() {
+  if (!st() || saving || figuresOpen) return;
+  if (!deleteArmed) { armDelete(true); return; }
+  armDelete(false);
+  const name = current, order = sortedFigures().map((f) => f.name), at = order.indexOf(name);
+  commitNote("");
+  saving = true; showActions();
+  try {
+    // (With the images that are added to any here: one of them that is
+    // deleted is kept for those, out of the list.)
+    const linked = [...new Set(Object.entries(perFigure).flatMap(([n, s]) => (n === name ? [] : s.links.map((k) => k.name))))];
+    const data = await (await api("/api/delete", { name, linked })).json();
+    delete perFigure[name];
+    for (let i = visited.length - 1; i >= 0; i--) if (visited[i] === name) { visited.splice(i, 1); if (i <= visitAt) visitAt--; }
+    figures = data.figures;
+    // The image after it in the list shows next (the one before it, for the last).
+    const next = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0)).reverse()].find((n) => figures.some((f) => f.name === n));
+    if (current !== name) { showFigures(); showNav(); }
+    else if (next) selectFigure(next);
+    else closeFigure();
+    commitNote(`Moved ${name.split("/").pop()} to the trash.` + (data.kept ? " It still shows in the images it is added to." : ""), name);
+    showLinks(false);
+  } catch (e) {
+    commitNote("Delete failed: " + e.message, e.message, true);
+  } finally {
+    saving = false; showActions();
+  }
+}
+
+$("save").onclick = () => saveFigure();
+$("save-as").onclick = () => saveFigure(true);
+$("delete").onclick = deleteFigure;
+// (Before anything else sees the key or the click. Not the keys that only go
+// with others, nor what presses the button itself.)
+document.addEventListener("keydown", (e) => {
+  if (!deleteArmed || ["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+  const again = e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key || "").toLowerCase() === "d";
+  if (!again && !(e.target === $("delete") && (e.key === "Enter" || e.key === " "))) armDelete(false);
+}, true);
+document.addEventListener("pointerdown", (e) => { if (deleteArmed && !$("delete").contains(e.target)) armDelete(false); }, true);
+window.addEventListener("blur", () => { if (deleteArmed) armDelete(false); });
 
 (async function init() {
   try {
     const data = await (await api("/api/state")).json();
     spec = data.settings; figures = data.figures; dirs = data.dirs || [];
-    buildSettings(); buildOptions(); showFigures(); showPalette();
+    buildSettings(); buildOptions(); setupSort(); showFigures(); showPalette();
     for (const k of Object.keys(shapes)) {
       // By the tool's button at the top.
       shapeSet[k] = setupDropdown($(k + "-shape-top"), shapeOptions(k), shapes[k], k === "select" ? "Select with" : `Shape to ${k} with`,
@@ -3643,7 +4192,7 @@ $("commit").onclick = async () => {
     }
     // The tool: Pan in a page that is opened, the same one in a page that is reloaded.
     // So with the image: the one the page is opened for, or the one that was edited.
-    let m = "pan", first = figures.some((f) => f.name === data.start) ? data.start : figures.length ? figures[0].name : null;
+    let m = "pan", first = figures.some((f) => f.name === data.start) ? data.start : figures.length ? sortedFigures()[0].name : null;
     try {
       const nav = performance.getEntriesByType("navigation")[0], was = sessionStorage.getItem("edit_image_mode");
       const shown = sessionStorage.getItem("edit_image_figure");

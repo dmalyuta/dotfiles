@@ -195,6 +195,7 @@ if [ -n "${want_brother:-}" ] && [ -n "$brother_model" ]; then
 fi
 step 3 "Building the kernel modules"
 build_kernel_modules
+reboot_for_new_kernel
 
 step "Adding you to groups and installing Rust"
 add_user_to_groups

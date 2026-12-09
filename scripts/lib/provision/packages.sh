@@ -255,7 +255,7 @@ install_packages() {
 # loads that, which doesn't work with the new driver's libraries. Kernels that have the modules
 # already take no time.
 build_kernel_modules() {
-	local kernels k acpi_call_ver nvidia_ver
+	local kernels k acpi_call_ver nvidia_ver loaded
 	mapfile -t kernels < <(rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort -V)
 	# acpi_call-dkms's uninstall scripts also run on an upgrade to a new build of the same version
 	# (a Fedora upgrade), deleting the new source and its modules-load.d file, so DKMS builds
@@ -292,6 +292,23 @@ build_kernel_modules() {
 			failed "The NVIDIA driver $nvidia_ver failed to build for kernel $k, see /var/cache/akmods/nvidia."
 		fi
 	done
+	# A driver update leaves the previous version's module loaded, which the new libraries refuse
+	# to work with: what starts on the NVIDIA GPU fails until the new module is loaded.
+	loaded=$(cat /sys/module/nvidia/version 2>/dev/null)
+	if [ -n "${nvidia_ver:-}" ] && [ -n "$loaded" ] && [ "$loaded" != "$nvidia_ver" ]; then
+		reboot_for "NVIDIA driver $nvidia_ver: its previous version, $loaded, is still loaded, and" \
+			"programs can't use the NVIDIA GPU until then"
+	fi
+}
+
+# Ask for a reboot if the kernel that the next boot starts isn't the running one, as after a kernel
+# update.
+reboot_for_new_kernel() {
+	local default
+	default=$(sudo grubby --default-kernel 2>/dev/null)
+	default=${default#/boot/vmlinuz-}
+	[ -z "$default" ] || [ "$default" = "$(uname -r)" ] ||
+		reboot_for "Kernel $default (running: $(uname -r))"
 }
 
 add_user_to_groups() {

@@ -30,11 +30,10 @@ dotfiles=$(cd "$here/../.." && pwd)
 
 # Applied in this order.
 patch_files=(
-	"$patches_dir"/nvidia-pci-config-from-kthread.patch
 	"$patches_dir"/nvidia-drm-vblank-timestamps-monotonic.patch
 )
 patch_names=("${patch_files[@]##*/}")
-impact="on Linux 7.3 and later the NVIDIA GPU never sleeps, and KWin skips frames on its screens"
+impact="KWin skips frames on the NVIDIA GPU's screens"
 
 installed akmod-nvidia || exit 0
 version=$(rpm -q --qf '%{VERSION}' akmod-nvidia)
@@ -92,7 +91,8 @@ patch_source() {
 	spec=$tmp/rpm/SPECS/nvidia-kmod.spec
 	# Applied right after the build unpacks the source, before it picks the open or the closed
 	# module. The line added to the source is what `modinfo -F patched_with` prints.
-	# First without what an earlier version of this script added, if the source package has that.
+	# First without what an earlier version of this script added, if the source package has that
+	# (nvidia-pci-config-from-kthread.patch too, which the driver has needed no more since 620.85.02).
 	sed -i -e '/^Source2[0-9][0-9]: /d' -e '/^patch -p1 <%{SOURCE2[0-9][0-9]}$/d' \
 		-e "/^echo 'MODULE_INFO(patched_with, /d" "$spec"
 	rm -f "$tmp"/rpm/SOURCES/nvidia-pci-config-from-kthread*.patch \
@@ -142,7 +142,7 @@ if [ "${1:-}" = --kernel ]; then
 	fi
 	echo "Installed the patched driver for kernel $kernel."
 	[ "$kernel" != "$(uname -r)" ] ||
-		reboot_for "The patched NVIDIA driver, which lets the GPU sleep and gives KWin the vblanks' real times"
+		reboot_for "The patched NVIDIA driver, which gives KWin the vblanks' real times"
 	exit 0
 fi
 [ $# -eq 0 ] || { sed -n '/^# Usage/,/^#$/p' "$0" | sed 's/^# \?//' >&2; exit 1; }

@@ -75,7 +75,6 @@ installed software, and again after an update undoes one.
 | `kidletime-wayland-simulate-activity.patch` | KIdleTime | After waking up by itself, the system stays awake. | It goes back to sleep. |
 | `plasma-taskmanager-launcher-duplicate.patch` | Plasma task manager | A window coming onto this desktop can show beside its pinned icon. | It merges into the pinned icon. |
 | `flameshot-fullscreen-overlay.patch` | Flameshot | The capture overlay leaves the taskbar uncovered. | It covers the whole screen. |
-| `nvidia-pci-config-from-kthread.patch` | NVIDIA kernel module | On Linux 7.3, the GPU never sleeps. | It sleeps when idle. |
 | `nvidia-drm-vblank-timestamps-monotonic.patch` | NVIDIA kernel module | With `nvidia-drm.vblank=1`, KWin gets vblank times on the wrong clock, and skips frames now and then. | The times are on the clock KWin reads them on. |
 | `combase-endpoint.patch` | Wine's COM library | PDF-XChange Editor crashes. | It keeps running. |
 | `libinput-touchpad-lag.patch` | libinput (laptop) | The touchpad cursor and scrolling start late. | They start at once. |

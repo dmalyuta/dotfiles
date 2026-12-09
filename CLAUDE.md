@@ -19,22 +19,34 @@ form controls, tiles, tables, legends and tooltip everywhere.
   fills the window, `<body class="tool">`: the same `.top` line, then `main` with a `.side` panel
   next to a `.work` area that the page lays out. What the tool works on is chosen at the
   panel's top, in a `.picker` (a button as wide as the panel, which names it): its list, a
-  `.browse`, takes the place of the cards while it is open, and its own `.foot`, with a
-  `button.primary.other` (in `--accent-2`), that of the main action. The panel's cards are in `.cards`, which
+  `.browse`, takes the place of the cards and of the main action while it is open, with a row
+  of its own actions above it (a `.foot` too, with a `button.primary.other`, in `--accent-2`). The panel's cards are in `.cards`, which
   scrolls (settings as `.field`s, `.list`s, `.buttons`, colours to pick as `.swatches`); the one
-  main action, a `button.primary`, is in the panel's `.foot` below them, always in view. Modes
+  main action, a `button.primary`, is in the panel's `.foot` below them, always in view; what
+  else is done with the whole thing stands beside it there, each with an icon (save it as
+  another; delete it, a `button.danger`, which asks to be pressed again, `.armed`, before it
+  does). What the page has to ask (a name to save under) it asks in a `dialog.dialog`, opened
+  as a modal one, not with the browser's `prompt`: in the middle of the window, over the page
+  blurred as behind glass, with its title, an `.ask` (a label over a text box, a
+  `.note.problem` under it) and its `.buttons`, the one that goes on a `button.primary`. Modes
   and other either-or choices are a `.seg` of buttons, each with its label again in `data-label`
   (which keeps the group's width the same whichever is pressed), and an icon before the label if
   it is a tool; a choice among things with an
-  icon each (the shape to draw) is a `.dropdown`, which can also follow a button of a `.seg`. The mouse wheel only scrolls and zooms: it does not
-  change sliders or number boxes. A right-click never changes anything: it opens a `.menu` of
+  icon each (the shape to draw) is a `.dropdown`, which can also follow a button of a `.seg`. One can stand
+  beside a `.foot`'s action (how the list is sorted). The mouse wheel only scrolls and zooms: it does not
+  change sliders or number boxes (over the work area, with Ctrl held, it steps the size of the brush in use, with Shift too its
+  feather). A right-click never changes anything (a drag with the right button sizes the brush in use): it opens a `.menu` of
   what can be done with the thing under the mouse, each item with an icon (`.danger` if it takes
   the thing away). A button that is only an icon is a `button.icon`, with a title. What only the
   tool in use needs (its sizes, colours, what it has selected, its "Clear all") is not in the
   panel but in the `.options` of the top line, before the tools: a group for each tool, of
   which the page shows the one in use, with a size or other number as an `.opt` (its name, a
   short slider and a number box); in a window too narrow for one line they are a line of their
-  own. Help is not written out: it is the `data-tip` of an `.info` (a small "i") after the
+  own. What a control does shows when it is pointed at, in the page's own tooltip, the same for
+  all: it is the control's `data-tip`, which the page shows in `#tip` (never a `title`: the
+  browser's own tooltip looks different). A tip is short, and starts with the control's
+  shortcut, if it has one, in parentheses, wherever on the page it is ("(Shift+O) Open the
+  newest image"). Help is not written out: it is the `data-tip` of an `.info` (a small "i") after the
   title or name it is about (kept with it by a `.lbl`), which the page shows in `#tip` when it
   is pointed at. An either-or choice of the panel is one line of `.pairs`: its name, then its
   `.seg`. After the title, a `.menubar` has the tool's menus, as a program's menu bar does:

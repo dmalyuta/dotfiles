@@ -75,7 +75,13 @@ Each setting has a slider and can be typed in. Below the min-area slider, a
 histogram shows the sizes of
 the solid ink blobs in the crop box, up to the 95th percentile (larger blobs
 are always kept); drag on it to set the range the slider covers.
-"Commit" writes the result.
+"Save" writes the result (commits it); "Save As" writes it as another version
+of the image, under a name of its own, which is cleaned from a copy of the
+same photo and edited on its own from then on; "Delete" moves the image, with
+its original and saved settings, to the trash. An image that is added to
+others when it is deleted still shows in them: its photo and settings are
+kept for them (in .edit_image_originals/deleted/), and it only cannot be
+opened any more.
 
 Erase and crop boxes are x0,y0,x1,y1 in pixels of the original photo, so they
 stay the same when an image is processed again from its original. Erase
@@ -167,6 +173,9 @@ GUI_FILES = {
 # Directory, next to the edited images, that keeps their originals and the
 # settings they were committed with.
 ORIGINALS_DIR = ".edit_image_originals"
+# In it: the originals (and saved settings) of images that were deleted while
+# they were added to others, which go on showing them (see keep_for_others).
+DELETED_DIR = "deleted"
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp"}
 IMAGE_SUFFIXES = set(IMAGE_TYPES)
@@ -1508,6 +1517,12 @@ def originals_dir(path):
     return path.parent / ORIGINALS_DIR
 
 
+def deleted_dir(path):
+    """Directory that keeps what is left of image `path` if it was deleted
+    while added to others (see keep_for_others)."""
+    return originals_dir(path) / DELETED_DIR
+
+
 def in_originals(path):
     """Whether `path` is an originals directory or inside one."""
     return ORIGINALS_DIR in path.parts
@@ -1526,15 +1541,18 @@ def find_original(path):
     Matched by name; for a PNG (which a cleaned image always is), whatever the
     extension: a cleaned sketch.png comes from .edit_image_originals/sketch.jpg.
     """
-    originals = originals_dir(path)
-    if (originals / path.name).is_file():
-        return originals / path.name
-    if path.suffix.lower() != ".png":
-        return None
-    matches = sorted(p for p in originals.glob(glob.escape(path.stem) + ".*")
-                     if p.stem == path.stem and p.suffix.lower() in IMAGE_SUFFIXES
-                     and p.is_file())
-    return matches[0] if matches else None
+    def among(originals):
+        if (originals / path.name).is_file():
+            return originals / path.name
+        if path.suffix.lower() != ".png":
+            return None
+        matches = sorted(p for p in originals.glob(glob.escape(path.stem) + ".*")
+                         if p.stem == path.stem and p.suffix.lower() in IMAGE_SUFFIXES
+                         and p.is_file())
+        return matches[0] if matches else None
+    # (An image that was deleted, and is not there itself, may have its
+    # original kept for the images it is added to.)
+    return among(originals_dir(path)) or (None if path.exists() else among(deleted_dir(path)))
 
 
 def resolve(arg):
@@ -1583,6 +1601,25 @@ def scan_images(directory):
     return {directory / n: cleaned(n) for n in sorted(names, key=lambda n: (n.lower(), n))}
 
 
+def figure_dates(path, cleaned):
+    """When image `path` was `modified` and `added`, in seconds since 1970,
+    and its `size` in bytes, for the GUI to sort by. Modified is when its
+    file last changed: for a `cleaned` one, when it was last committed. Added
+    is when the photo itself is from: the same, or for a cleaned one when its
+    original last changed (which a commit leaves as it was). Zeros for what
+    cannot be read."""
+    def stat(p):
+        try:
+            return p.stat() if p else None
+        except OSError:
+            return None
+    original = stat(find_original(path)) if cleaned else None
+    now = stat(path) or original
+    first = original or now
+    return {"modified": now.st_mtime if now else 0, "added": first.st_mtime if first else 0,
+            "size": now.st_size if now else 0}
+
+
 def source_of(path):
     """The photo to clean for image `path`: its original if already moved."""
     return find_original(path) or path
@@ -1623,11 +1660,112 @@ def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=(), k
     return f"Saved new {shown(target)}. {what} {shown(original)}."
 
 
+def version_path(path, name):
+    """Where another version of image `path` called `name` goes ("Save As"):
+    a PNG next to it (an image extension in `name` is left out). ValueError
+    if that is no name for one, or the name of an image that is there."""
+    name = name.strip()
+    if Path(name).suffix.lower() in IMAGE_SUFFIXES:
+        name = Path(name).stem
+    if not name or name.startswith(".") or any(c in name for c in ("/", os.sep, "\0")):
+        raise ValueError("an image's name is not empty, has no / and does not start with a dot")
+    target = path.parent / (name + ".png")
+    taken = any(p.stem == name for p in scan_images(path.parent))
+    if taken or target.exists() or saved_path(target).exists():
+        raise ValueError(f"there is an image {shown(target)} already")
+    return target
+
+
+def start_version(path, target):
+    """Make image `target` (see version_path) one that is cleaned from the
+    same photo as image `path`: a copy of that photo is its original, with a
+    copy of what `path` was last committed with (so that what this version
+    does not know of it is kept), for commit to go on from. Returns the files
+    made, to remove if nothing comes of it."""
+    check_can_save(path)
+    src = source_of(path)
+    made = [originals_dir(target) / (target.stem + src.suffix)]
+    made[0].parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, made[0])  # (with its date: the photo is as old)
+    if saved_path(path).exists():
+        made.append(saved_path(target))
+        shutil.copyfile(saved_path(path), made[1])
+    return made
+
+
+def image_files(path):
+    """The files that image `path` is: itself, its original and what it was
+    committed with, as far as they are there."""
+    files = [path, find_original(path), saved_path(path)]
+    return list(dict.fromkeys(f for f in files if f and f.is_file()))
+
+
+def added_images(directories, but=None):
+    """The images that are added to others, going by what the images of
+    `directories` were last committed with (not image `but`): their paths,
+    each without its extension (a photo and its cleaned PNG are one image)."""
+    found = set()
+    for d in directories:
+        for f in sorted((d / ORIGINALS_DIR).glob("*.json")):
+            owner = d / (f.stem + ".png")
+            if but is not None and owner.with_suffix("") == but.with_suffix(""):
+                continue
+            try:
+                links = json.loads(f.read_text()).get("linked_images")
+            except (OSError, ValueError, AttributeError):
+                continue
+            for k in map(as_link, links if isinstance(links, list) else []):
+                if k:
+                    found.add(link_path(owner, k["name"]).with_suffix(""))
+    return found
+
+
+def keep_for_others(path):
+    """Image `path` is deleted, but is added to other images: its photo and
+    what it was committed with move to a directory of their own in the
+    originals directory, where the images it is added to still find them
+    (see find_original and saved_path) and nothing lists it as an image.
+    Returns the files that were moved."""
+    keep = [f for f in (source_of(path), saved_path(path)) if f.is_file()]
+    deleted_dir(path).mkdir(parents=True, exist_ok=True)
+    for f in keep:
+        shutil.move(f, deleted_dir(path) / f.name)
+    return keep
+
+
+def trash(files):
+    """Move `files` to the desktop's trash. ValueError if that cannot be
+    done: nothing is deleted for good instead."""
+    left = [str(f) for f in files]
+    said = "there is no gio or kioclient to do it with"
+    for tool in ("gio", "kioclient"):
+        if not left:
+            break
+        if not shutil.which(tool):
+            continue
+        command = [tool, "trash", "--", *left] if tool == "gio" else [tool, "move", *left, "trash:/"]
+        try:
+            done = subprocess.run(command, capture_output=True, text=True)
+        except OSError as e:
+            said = str(e)
+            continue
+        left = [f for f in left if os.path.lexists(f)]
+        if left:
+            said = done.stderr.strip() or f"{tool} failed"
+    if left:
+        raise ValueError(f"could not move to the trash: {said}")
+
+
 # Saved settings --------------------------------------------------------------
 #
 # Each commit saves what the cleaned image was made with in
 # .edit_image_originals/<name>.json next to it (<name> without the
-# extension), e.g.
+# extension). Another version of an image ("Save As", see start_version) is
+# an image like any other: it has a copy of the photo as its original and a
+# file of its own, which starts as a copy of the first one's (unknown fields
+# and all). The file of an image that was deleted while it was added to
+# others is kept, with its photo, in .edit_image_originals/deleted/, for
+# those to go on showing it (see keep_for_others). E.g.
 #
 #   {"format": 1, "written_by": "edit_image",
 #    "committed": "2026-10-31T16:20:00+01:00",
@@ -1749,8 +1887,11 @@ SAVED_FORMAT = 1
 
 
 def saved_path(path):
-    """Saved settings file of image `path`."""
-    return originals_dir(path) / (path.stem + ".json")
+    """Saved settings file of image `path` (of one that was deleted while
+    added to others: where that is kept, see keep_for_others)."""
+    usual = originals_dir(path) / (path.stem + ".json")
+    kept = deleted_dir(path) / usual.name
+    return kept if not usual.exists() and not path.exists() and kept.exists() else usual
 
 
 def load_saved(path):
@@ -1790,7 +1931,10 @@ def clamp_setting(key, value):
         if value not in spec["choices"]:
             raise ValueError(f"{key} must be one of {', '.join(spec['choices'])}")
         return value
-    value = max(spec["type"](value), spec["min"])
+    value = spec["type"](value)
+    if isinstance(value, float) and not math.isfinite(value):  # (NaN would pass the clipping as it is)
+        raise ValueError(f"{key} must be a number")
+    value = max(value, spec["min"])
     return value if spec.get("open_max") else min(value, spec["max"])
 
 
@@ -1798,7 +1942,7 @@ def as_box(value):
     """`value` as an x0,y0,x1,y1 box of ints, or None if it is not one."""
     try:
         b = tuple(int(v) for v in value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # (overflow: an infinite or huge number)
         return None
     return b if len(b) == 4 else None
 
@@ -1808,7 +1952,7 @@ def as_points(value, n_min, n_max=None):
     None if it is not one."""
     try:
         pts = [[float(x), float(y)] for x, y in value]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     ok = (len(pts) >= n_min and (n_max is None or len(pts) <= n_max)
           and all(np.isfinite(v) for p in pts for v in p))
@@ -1824,7 +1968,7 @@ def as_stroke(value):
     pts = as_points(value.get("points"), 1)
     try:
         width = float(value.get("width"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if not pts or not np.isfinite(width) or width <= 0:
         return None
@@ -1869,7 +2013,7 @@ def as_local(value):
     strokes = [k for k in map(as_stroke, value["strokes"]) if k]
     try:
         own = {key: clamp_setting(key, value[key]) for key in LOCAL_SETTINGS}
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
     if not any(not k["erase"] for k in strokes) or not all(np.isfinite(v) for v in own.values()):
         return None
@@ -1912,7 +2056,7 @@ def as_area(value):
     copy = {"copy": True} if value.get("copy") is True else {}
     try:
         matrix = [float(v) for v in value.get("matrix")]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if len(matrix) != 6 or not all(np.isfinite(v) for v in matrix):
         return None
@@ -2069,7 +2213,19 @@ class Session:
         self.start = shown(start) if start and shown(start) in self.paths else None
 
     def path(self, name):
-        return self.paths[name]  # KeyError for images not offered
+        """The image called `name`. KeyError for one that is not offered: not
+        listed, nor one that was deleted and is kept for the images it is
+        added to (see keep_for_others)."""
+        try:
+            return self.paths[name]
+        except KeyError:
+            path = Path(os.path.abspath(name))
+            ours = any(path.parent == Path(os.path.abspath(d)) for d in self.dirs)
+            if not ours or path.exists() or find_original(path) is None:
+                raise
+            with self.lock:
+                self.paths[name] = path
+            return path
 
     def photo(self, name, paper_px):
         src = source_of(self.path(name))
@@ -2083,6 +2239,9 @@ class Session:
                     return hit[3]
                 if hit:
                     self.cache[name] = hit
+        photo = kept()  # (one that is kept does not wait for another's flattening)
+        if photo:
+            return photo
         # One request flattens the photo; the others asking for it wait.
         with self.opening:
             photo = kept()
@@ -2100,15 +2259,48 @@ class Session:
         return photo
 
     def figures(self):
-        """The images in the directories now, in order."""
+        """The images in the directories now, by name, each with what the GUI
+        sorts them by (see figure_dates)."""
         found = {}
         for d in self.dirs:
             for p, cleaned in scan_images(d).items():
                 found.setdefault(shown(p), (p, cleaned))
         with self.lock:
             self.paths.update((n, p) for n, (p, _) in found.items())
-        return [{"name": n, "cleaned": cleaned} for n, (_, cleaned) in found.items()]
+        return [{"name": n, "cleaned": cleaned, **figure_dates(p, cleaned)}
+                for n, (p, cleaned) in found.items()]
 
+    def delete(self, name, linked=()):
+        """Move image `name` to the trash, with its original and what it was
+        committed with. If it is added to other images (as they were last
+        committed, or as the page has them: the names `linked` of all that
+        are added to any there), they go on showing it: its photo and what it
+        was committed with are kept for them, out of sight (see
+        keep_for_others). What was kept so for images that have all gone
+        since, or have it no more, goes to the trash too. Returns the images
+        that are left (see figures) and whether the image was kept so."""
+        path = self.path(name)
+        files = image_files(path)
+        if not files or (not path.exists() and deleted_dir(path) in files[0].parents):
+            raise ValueError(f"{shown(path)} is gone already")
+        dirs = list(dict.fromkeys(Path(os.path.abspath(d)) for d in self.dirs))
+        used = added_images(dirs, but=path)
+        for other in linked:
+            try:
+                used.add(self.path(other).with_suffix(""))
+            except KeyError:
+                pass
+        kept = path.with_suffix("") in used
+        if kept:
+            moved = keep_for_others(path)
+            files = [f for f in files if f not in moved]
+        stale = [f for d in dirs if (d / ORIGINALS_DIR / DELETED_DIR).is_dir()
+                 for f in (d / ORIGINALS_DIR / DELETED_DIR).iterdir()
+                 if f.is_file() and d / f.stem not in used]
+        trash(files + stale)
+        with self.lock:
+            self.cache.pop(name, None)
+        return self.figures(), kept
 
     def shown_dirs(self):
         """The directories, as the GUI names them (~ for the home)."""
@@ -2127,6 +2319,25 @@ class Session:
             raise ValueError(f"There are no images in {directory}")
         self.dirs, self.start = [directory], None
         return self.figures()
+
+    def open_image(self, image):
+        """Show the images of the directory that `image` is in instead (a
+        path, or the name of an image that was listed before). Returns them
+        (see change_dir) and the name of that image among them, or None if
+        it is not: gone since. ValueError if it is no image to open."""
+        path = self.paths.get(image) or Path(os.path.abspath(Path(image).expanduser()))
+        if in_originals(path):
+            raise ValueError(f"{path} is the original of an edited image; open the image "
+                             f"itself, in the directory that {ORIGINALS_DIR}/ is in")
+        if path.is_dir():
+            return self.change_dir(path), None
+        if path.suffix.lower() not in IMAGE_SUFFIXES:
+            raise ValueError(f"{path} is not a {'/'.join(sorted(IMAGE_SUFFIXES))} image")
+        figures = self.change_dir(path.parent)
+        names = {f["name"] for f in figures}
+        # (A photo that was cleaned since is listed as its PNG.)
+        return figures, next((n for n in (shown(path), shown(path.with_suffix(".png")))
+                              if n in names), None)
 
 
 def choose_directory(start):
@@ -2147,6 +2358,23 @@ def choose_directory(start):
     return None
 
 
+def choose_image(start):
+    """Ask for an image with the desktop's own dialog, starting in `start`
+    (see choose_directory)."""
+    globs = " ".join("*" + e for e in sorted(IMAGE_SUFFIXES))
+    for command in (["kdialog", "--title", "Image Scanner: image to open",
+                     "--getopenfilename", str(start), f"Images ({globs})"],
+                    ["zenity", "--file-selection", "--title", "Image Scanner: image to open",
+                     "--filename", str(start) + os.sep, "--file-filter", f"Images | {globs}"]):
+        if shutil.which(command[0]):
+            try:
+                done = subprocess.run(command, capture_output=True, text=True)
+            except OSError:
+                continue
+            return done.stdout.strip() if done.returncode == 0 else ""
+    return None
+
+
 def parse_request(body):
     """A GUI request (JSON) as a dict, see parse_state."""
     return parse_state(json.loads(body))
@@ -2158,12 +2386,15 @@ def parse_state(data, nested=False):
     crop box or quad (an
     upright whole-pixel quad becomes a box), the angle the photo is shown turned by,
     the part of the cleaned image that shows (see view_region), GUI
-    state, and the images added to it: each its name, its matrix and, as
+    state, the name to save it as instead (`save_as`, see version_path), and the images added to it: each its name, its matrix and, as
     `state`, what it is rendered with (a request like this one, of which the
     images added to it in turn are left out: `nested`)."""
     if not isinstance(data, dict):
         raise ValueError("a request is a JSON object")
-    settings = {key: clamp_setting(key, data.get("settings", {}).get(key, spec["default"]))
+    given = data.get("settings", {})
+    if not isinstance(given, dict):
+        raise ValueError("the settings are a JSON object")
+    settings = {key: clamp_setting(key, given.get(key, spec["default"]))
                 for key, spec in SETTINGS.items()}
     gui = data.get("gui")
     erase = [as_box(b) for b in data.get("erase", [])]
@@ -2200,6 +2431,8 @@ def parse_state(data, nested=False):
         links.append(link)
     view = data.get("view")
     if view is not None:
+        if not isinstance(view, dict) or "scale" not in view:
+            raise ValueError("the view needs a scale and a box of 4 numbers")
         scale, shows = float(view["scale"]), view.get("box")
         if shows is not None:
             shows = [float(v) for v in shows]
@@ -2216,7 +2449,10 @@ def parse_state(data, nested=False):
             raise ValueError("the crop quad needs 4 x,y points")
         crop, quad = (quad_box(quad), None) if quad_box(quad) else (None, quad)
     angle = float(data.get("angle") or 0)
-    return dict(name=str(data["name"]), settings=settings, erase=erase, lassos=lassos,
+    save_as = data.get("save_as")
+    if save_as is not None and not isinstance(save_as, str):
+        raise ValueError("the name to save as is a string")
+    return dict(name=str(data["name"]), save_as=save_as, settings=settings, erase=erase, lassos=lassos,
                 keep=keep, keep_areas=keep_areas, highlights=highlights, local=local, pen=pen,
                 areas=areas, links=links, view=view, crop=crop, quad=quad,
                 angle=angle if np.isfinite(angle) else 0.0,
@@ -2303,18 +2539,40 @@ def make_handler(session):
                 # Show another directory's images: the one in "path", or
                 # else the one chosen in the desktop's dialog ("ask": there
                 # is none, the page asks for the path; "cancelled": it was
-                # closed).
+                # closed). Or those of the directory of an image, to open
+                # that one ("start" in the reply, if it is there): the
+                # image in "path", the one called "name" (listed before),
+                # or with "image" the one chosen in the dialog.
                 try:
                     asked = json.loads(body or b"{}")
-                    chosen = asked.get("path") if isinstance(asked, dict) else None
+                    asked = asked if isinstance(asked, dict) else {}
+                    chosen = asked.get("name") or asked.get("path")
                     if not isinstance(chosen, str) or not chosen.strip():
-                        chosen = choose_directory(Path(session.dirs[0]).resolve()
-                                                  if session.dirs else Path.cwd())
+                        here = Path(session.dirs[0]).resolve() if session.dirs else Path.cwd()
+                        chosen = (choose_image if asked.get("image") else choose_directory)(here)
                     if not chosen:
                         self.send_json({"ask": True} if chosen is None else {"cancelled": True})
                     else:
-                        figures = session.change_dir(chosen.strip())
-                        self.send_json({"figures": figures, "dirs": session.shown_dirs()})
+                        figures, start = session.open_image(chosen.strip())
+                        self.send_json({"figures": figures, "dirs": session.shown_dirs(),
+                                        "start": start})
+                except (ValueError, OSError) as e:
+                    self.send_json({"error": str(e)}, 400)
+                return
+            if url.path == "/api/delete":
+                # The image goes to the trash; the reply lists those left.
+                try:
+                    asked = json.loads(body or b"{}")
+                    name = asked.get("name") if isinstance(asked, dict) else None
+                    linked = asked.get("linked") if isinstance(asked, dict) else None
+                    figures, kept = session.delete(
+                        name if isinstance(name, str) else "",
+                        [n for n in linked if isinstance(n, str)] if isinstance(linked, list) else [])
+                    print(f"Moved {name} to the trash"
+                          + (" (kept for the images it is added to)" if kept else ""), flush=True)
+                    self.send_json({"figures": figures, "kept": kept})
+                except KeyError:
+                    self.send_json({"error": "unknown image"}, 404)
                 except (ValueError, OSError) as e:
                     self.send_json({"error": str(e)}, 400)
                 return
@@ -2391,16 +2649,32 @@ def make_handler(session):
                         there = session.path(link["name"])
                         with_ = link.get("state") or saved_request(there)
                         return session.photo(link["name"], with_["settings"]["paper_px"]), with_
+                    path = session.path(name)
+                    # "Save As": another version of the image, under a name
+                    # of its own, cleaned from a copy of the same photo. The
+                    # image itself stays as it was last committed.
+                    version = (version_path(path, req["save_as"])
+                               if req["save_as"] is not None else None)
                     image = render_all(photo, req, req["links"], other)
                     crop = (quad_bbox(quad, photo.shape) if quad is not None
                             else clamp_crop(crop, photo.shape))
-                    path = session.path(name)
-                    message = commit(path, image, settings, erase,
-                                     crop, req["gui"], quad, lassos, keep, req["pen"],
-                                     req["areas"], keep_areas, req["highlights"],
-                                     req["local"],
-                                     [{"path": session.path(k["name"]), "matrix": k["matrix"]}
-                                      for k in req["links"]])
+                    made, first = [], path
+                    if version:
+                        made, path = start_version(path, version), version
+                    try:
+                        message = commit(path, image, settings, erase,
+                                         crop, req["gui"], quad, lassos, keep, req["pen"],
+                                         req["areas"], keep_areas, req["highlights"],
+                                         req["local"],
+                                         [{"path": session.path(k["name"]), "matrix": k["matrix"]}
+                                          for k in req["links"]])
+                    except Exception:
+                        for f in made:
+                            f.unlink(missing_ok=True)
+                        raise
+                    if version:
+                        message = (f"Saved {shown(path)}, a new version of {shown(first)}. "
+                                   f"Its original is {shown(made[0])}.")
                     print(message, flush=True)
                     # A photo that is not a PNG is listed as its cleaned PNG
                     # from now on: `name` is what the image is called now.
@@ -2413,7 +2687,7 @@ def make_handler(session):
                     self.send_json({"error": "not found"}, 404)
             except KeyError:
                 self.send_json({"error": "unknown image"}, 404)
-            except (ValueError, TypeError) as e:
+            except (ValueError, TypeError, OverflowError) as e:
                 self.send_json({"error": str(e)}, 400)
             except OSError as e:
                 self.send_json({"error": str(e)}, 500)

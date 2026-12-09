@@ -28,6 +28,9 @@
   --critical: #d03b3b;
   /* What stands out as the thing to press or the part chosen. */
   --accent: var(--cat-1);
+  /* A button filled with it (button.primary) is a shade darker, for the white of its label. */
+  --accent-fill: #2a6fc9;
+  --on-accent: #ffffff;
   /* ... and the thing to press where the page is in another mode (button.primary.other). */
   --accent-2: var(--cat-5);
   /* For a page that shows images: the white and the checkerboard under a transparent image, the
@@ -97,9 +100,15 @@ button:disabled { color: var(--muted); cursor: default; border-color: var(--bord
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--page); font-weight: 600; }
+button.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
 button.primary:disabled { opacity: 0.5; }
-button.primary.other { background: var(--accent-2); border-color: var(--accent-2); }
+button.primary.other { background: var(--accent-2); border-color: var(--accent-2); color: var(--page); }
+/* A button that takes the thing away for good (button.danger) is red, and asks to be pressed
+   again before it does (.armed, while it does: filled). */
+button.danger { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 45%, var(--border)); }
+button.danger:hover { border-color: var(--critical); }
+button.danger:disabled { opacity: 0.5; }
+button.danger.armed { background: var(--critical); border-color: var(--critical); color: var(--on-accent); font-weight: 600; }
 /* A button that is only an icon (what it does is its title). */
 button.icon { display: inline-flex; align-items: center; padding: 5px 6px; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -140,6 +149,29 @@ input[type="color"] {
 .swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 .swatch-edit { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
 
+/* A question that the page asks (a <dialog class="dialog">, opened as a modal one): in the
+   middle of the window, with the page behind it blurred as behind a pane of glass. Its title
+   (h2), what it asks for (a .ask: a label over a text box, and a .note.problem under it if what
+   is typed will not do) and its buttons, the one that goes on a button.primary, at the right. */
+dialog.dialog {
+  width: min(440px, calc(100vw - 32px)); padding: 20px; color: var(--text-1);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(18px);
+}
+dialog.dialog::backdrop { background: rgba(0, 0, 0, 0.35); backdrop-filter: blur(9px) saturate(1.15); }
+dialog.dialog[open] { animation: dialog-in 0.14s ease-out; }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { dialog.dialog[open] { animation: none; } }
+.dialog h2 { display: flex; align-items: center; gap: 8px; }
+.dialog h2 svg { flex: none; color: var(--accent); }
+.dialog .ask { display: grid; gap: 6px; margin-top: 14px; font-size: 13px; color: var(--text-2); }
+.dialog .ask input { width: 100%; padding: 7px 10px; font-size: 14px; }
+.dialog .note.problem { color: var(--critical); min-height: 1.4em; margin-top: 6px; }
+.dialog .buttons { justify-content: flex-end; margin-top: 12px; }
+.dialog .buttons button { min-width: 84px; padding: 6px 14px; }
+
 /* The menu of a right-click, at the mouse: what can be done with the thing there, each with an
    icon (.danger: it takes the thing away). A right-click by itself changes nothing. */
 .menu {
@@ -153,7 +185,7 @@ input[type="color"] {
   border: 0; border-radius: 5px; background: none; color: var(--text-2); text-align: left;
 }
 .menu button:hover, .menu button:focus-visible { background: var(--surface); color: var(--text-1); outline: none; }
-.menu button.danger, .menu button.danger:hover { color: var(--critical); }
+.menu button.danger, .menu button.danger:hover { color: var(--critical); border: 0; }
 .menu svg { flex: none; }
 /* An item to tick has a check mark for its icon, which shows while it is ticked; a line (hr)
    parts groups of items */
@@ -182,6 +214,12 @@ input[type="color"] {
 .dropdown li { padding: 5px 12px 5px 8px; border-radius: 5px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .dropdown li:hover, .dropdown li:focus-visible { background: var(--surface); color: var(--text-1); outline: none; }
 .dropdown li[aria-selected="true"] { color: var(--text-1); font-weight: 600; }
+/* Its button can say what the
+   choice is of, before the one chosen (.lead). A line parts items that are not of the choice
+   (a li with the role separator) from it: one of those to tick has aria-checked. */
+.dropdown > button .lead { color: var(--text-2); }
+.dropdown li[role="separator"] { height: 0; padding: 0; margin: 4px 6px; border-top: 1px solid var(--border); border-radius: 0; cursor: default; }
+.dropdown li[aria-checked="true"] { color: var(--text-1); font-weight: 600; }
 
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
@@ -256,17 +294,26 @@ td.dim { color: var(--muted); }
 
 /* A tool: a page that fills the window (<body class="tool">), with a side panel of cards
    (.side) next to the work area (.work), which the page lays out. The cards (.cards) scroll on
-   their own; the panel's one main action stays in view below them (.foot). What the tool works
+   their own; the panel's one main action stays in view below them (.foot, where what else is
+   done with the whole thing can stand beside it: save it as another, delete it). What the tool works
    on can be chosen at the panel's top (.picker: a button as wide as the panel, which names it);
-   the list to choose from (.browse) then takes the place of the cards, and its own .foot, with a
-   button.primary.other, that of the main action. */
+   the list to choose from (.browse) then takes the place of the cards and of the main action,
+   with a row of its own actions (a .foot too, with a button.primary.other) above it. */
 body.tool { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 body.tool .top, body.tool main { max-width: none; margin: 0; }
 body.tool .top { align-items: center; padding-top: 14px; padding-bottom: 12px; }
 body.tool main { display: grid; grid-template-columns: 348px minmax(0, 1fr); gap: 16px; padding-bottom: 16px; min-height: 0; }
 .side { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .side > [hidden] { display: none; }
-.cards { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 8px 1px 0; }
+/* (The cards are as wide as the panel. While there is more of them than fits, which the page
+   says with .scrolls, their scrollbar stands clear of them.) */
+.cards { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; padding: 0 0 1px 0; }
+.cards.scrolls { padding-right: 8px; }
+/* A faint line (an hr before the cards) parts them from what is above them in the panel (what
+   the tool works on, and going from one to another): that is not of the settings. The cards
+   and their scrollbar stand clear of it. */
+.side > hr { flex: none; width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--border); }
+.side > hr:has(+ .cards[hidden]) { display: none; }
 .picker > button {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px 8px 14px;
   font-size: 14px; font-weight: 600; text-align: left; background: var(--surface); border-radius: 10px;
@@ -297,7 +344,13 @@ body.tool main { display: grid; grid-template-columns: 348px minmax(0, 1fr); gap
 .side .card { flex: none; padding: 14px; }
 .side .card > .note:first-of-type { margin-top: 4px; }
 .foot { display: flex; gap: 8px; }
-.foot button { flex: 1; }
+/* (Its buttons are as wide as each other, whatever they say: the main action, and what else
+   can be done with the thing beside it.) */
+.foot button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; padding-left: 8px; padding-right: 8px; }
+.foot svg { flex: none; }
+/* (A .dropdown after the action is as wide as what it says.) */
+.foot .dropdown { flex: none; }
+.foot .dropdown > button { height: 100%; gap: 6px; }
 .work { display: grid; gap: 16px; min-width: 0; min-height: 0; }
 
 /* A tool's options, in the top line before its tools: one group (a div) for each tool, of which
@@ -308,10 +361,15 @@ body.tool main { display: grid; grid-template-columns: 348px minmax(0, 1fr); gap
 .options > [hidden], .options [hidden], .opt[hidden] { display: none; }
 /* In a window too narrow for one line, the options are a line of their own under the tools,
    which is there whether a tool has any or not (so that nothing moves when the tool changes) */
-@media (max-width: 2300px) {
-  body.tool .top { flex-wrap: wrap; }
-  .options { order: 3; flex: 1 1 100%; min-height: 30px; }
-}
+/* (Where they do not fit on the top line, which the page says with .wrapped, they are a line of
+   their own over the work area: the side panel stays right under the title. The work area
+   makes room for that line, as high as the page says in --options-h, wherever the options of
+   any tool need it (.reserve), also for a tool whose options fit: it stays where it is from
+   tool to tool.) */
+body.tool .top { position: relative; }
+body.tool .top.stack { flex-wrap: wrap; }
+.top.wrapped .options { position: absolute; top: 100%; left: 380px; right: 16px; min-height: 30px; }
+body.tool:has(.top.reserve) .work { padding-top: calc(var(--options-h, 30px) + 12px); }
 .options .swatches, .options .buttons, .options .readout, .options .check { margin: 0; }
 .options .readout { white-space: nowrap; }
 .options .swatches { flex-wrap: nowrap; }

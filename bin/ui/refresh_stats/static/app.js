@@ -918,17 +918,17 @@ function showTip(ev) {
   const overMode = hy != null && !overEvents && hy < modeY + L.modeLane + L.laneGap / 2;
   for (const e of here) {
     const ev2 = EVENTS[e.kind] || { name: e.kind, color: '--ev-screen_off' };
-    html += `<div class="r${overEvents ? ' near' : ''}"><span><span class="key-band" style="--c: var(${ev2.color})"></span>${ev2.name}</span><span>${e.on ? 'for ' + dur(e.b - e.a) + ' so far' : dur(e.b - e.a)}</span></div>`;
+    html += `<div class="r${overEvents ? ' near' : ''}" style="--c: var(${ev2.color})"><span><span class="key-band" style="--c: var(${ev2.color})"></span>${ev2.name}</span><span>${e.on ? 'for ' + dur(e.b - e.a) + ' so far' : dur(e.b - e.a)}</span></div>`;
   }
   const mode = modeSpans().find(m => t >= m[0] && t < m[1]);
-  if (mode) html += `<div class="r${overMode ? ' near' : ''}"><span><span class="key-band" style="--c: var(${MODES[mode[2]].color})"></span>Recording mode</span><span>${MODES[mode[2]].name}</span></div>`;
+  if (mode) html += `<div class="r${overMode ? ' near' : ''}" style="--c: var(${MODES[mode[2]].color})"><span><span class="key-band" style="--c: var(${MODES[mode[2]].color})"></span>Recording mode</span><span>${MODES[mode[2]].name}</span></div>`;
   if (row) {
     const near = nearestSeries(row, state.hoverY);
     for (const p of view.panels) {
       for (const s of p.def.series) {
         const v = (s.tipGet || s.get)(row);
         if (isNaN(v)) continue;
-        html += `<div class="r${s === near ? ' near' : ''}"><span><span class="key-dot" style="--c: var(${s.color})"></span>${s.tip || s.name}</span><span>${s.fmt(v, row)}</span></div>`;
+        html += `<div class="r${s === near ? ' near' : ''}" style="--c: var(${s.color})"><span><span class="key-dot" style="--c: var(${s.color})"></span>${s.tip || s.name}</span><span>${s.fmt(v, row)}</span></div>`;
       }
     }
     const c = state.cols;
@@ -942,8 +942,12 @@ function showTip(ev) {
   let x = ev.clientX + 16, y = ev.clientY + 16;
   if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 16;
   if (y + r.height > innerHeight - 8) y = innerHeight - r.height - 8;
-  tip.style.left = Math.max(8, x) + 'px';
-  tip.style.top = Math.max(8, y) + 'px';
+  // On whole pixels of the screen. The mouse is at fractions of them (on a scaled screen also
+  // of a CSS pixel), and at such a place each row of text is drawn on the pixel nearest to it,
+  // one up and the next down: the rows would jitter against each other as the mouse moves.
+  const dpr = devicePixelRatio || 1, snap = v => Math.round(v * dpr) / dpr;
+  tip.style.left = snap(Math.max(8, x)) + 'px';
+  tip.style.top = snap(Math.max(8, y)) + 'px';
 }
 
 function wirePointer() {
@@ -1179,9 +1183,50 @@ function render() {
   renderGaps();
   renderBoots();
   holdHeights();
+  keepView();
 }
 
 // ---- Loading ----
+
+// The view is kept for the tab (sessionStorage), so that loading the page again in it (Ctrl+R)
+// shows what it showed: the boot, the span picked or zoomed in on, and whether that span
+// reached the latest rows, in which case it does again, as long as it was. A new tab starts
+// with the usual view. So is how far down the page is scrolled (noted when the page is left):
+// the browser's own way of putting that back is off, as it does so before the page has its
+// charts, at their full height, and ends up elsewhere.
+const VIEW = 'refresh_stats.view', SCROLL = 'refresh_stats.scroll';
+history.scrollRestoration = 'manual';
+addEventListener('pagehide', () => {
+  try { sessionStorage.setItem(SCROLL, String(scrollY)); } catch (e) { /* Not needed */ }
+});
+let restore = null;  // The view to show again, until the first rows of its boot are here.
+
+function keepView() {
+  if (!state.info || restore) return;
+  const z = state.zoom, end = fullSpan()[1];
+  const view = { boot: state.boot, preset: state.preset, zoom: z, follow: !!z && end - z[1] <= Math.max(2, (z[1] - z[0]) / 500) };
+  try { sessionStorage.setItem(VIEW, JSON.stringify(view)); } catch (e) { /* Not needed */ }
+}
+
+function keptView() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(VIEW));
+    if (!v || typeof v.boot !== 'string' || !isFinite(v.preset)) return null;
+    const z = v.zoom;
+    if (!(Array.isArray(z) && z.length === 2 && isFinite(z[0]) && isFinite(z[1]) && z[0] < z[1])) v.zoom = null;
+    return v;
+  } catch (e) { return null; }
+}
+
+// Called once the rows of the boot are here: the span of the view to show again.
+function restoreView(boot) {
+  const v = restore;
+  restore = null;
+  if (!v || v.boot !== boot || !v.zoom) return;
+  const [first, end] = fullSpan(), len = v.zoom[1] - v.zoom[0];
+  const z = v.follow ? [end - len, end] : v.zoom;
+  if (z[1] > first && z[0] < end) state.zoom = z;
+}
 
 function fail(e) {
   const box = $('#error');
@@ -1229,6 +1274,7 @@ async function load(fresh) {
   delete info.rows;
   delete info.gaps;
   state.info = info;
+  if (restore) restoreView(boot);
   if (follow && state.zoom) {
     const moved = fullSpan()[1] - state.zoom[1];
     if (moved > 0) state.zoom = [state.zoom[0] + moved, state.zoom[1] + moved];
@@ -1254,16 +1300,44 @@ async function loadBoots() {
   }
 }
 
+// Whether the page is in use: its tab shows, in the window that has the keyboard. While it is
+// not, nothing is asked and nothing is drawn (the server then stops). Back in use, it catches up
+// (see resume): the view is the one it was left with, with what came since, as it would be now
+// had the page been in use all along.
+const watched = () => !document.hidden && document.hasFocus();
+
 function schedule() {
   clearTimeout(state.timer);
-  if (!state.every) return;
+  if (!state.every || !watched()) return;
   state.timer = setTimeout(async () => {
-    // Only the running boot changes, and only a page that is looked at needs it.
-    if (state.info && state.info.current && !document.hidden) {
+    // Only the running boot changes.
+    if (state.info && state.info.current && watched()) {
       try { await update(false); } catch (e) { fail(e); }
     }
     schedule();
   }, state.every * 1000);
+}
+
+// The list of boots again now and then: a new boot's first minute, an earlier boot's totals.
+const BOOTS_EVERY = 60000;
+let bootsAt = 0, bootsTimer = 0;
+function scheduleBoots() {
+  clearTimeout(bootsTimer);
+  if (!watched()) return;
+  bootsTimer = setTimeout(async () => {
+    bootsAt = Date.now();
+    try { await loadBoots(); renderBoots(); } catch (e) { /* The next round tries again. */ }
+    scheduleBoots();
+  }, Math.max(0, bootsAt + BOOTS_EVERY - Date.now()));
+}
+
+// The page is in use again, or no more: the rows that came meanwhile (update takes them from
+// where the ones here end, and moves a span that followed them along), the boots if their turn
+// has passed, and the timers on or off.
+function resume() {
+  if (watched() && state.info && state.info.current && state.every) update(false).catch(fail);
+  schedule();
+  scheduleBoots();
 }
 
 async function pick(boot, preset) {
@@ -1335,17 +1409,23 @@ async function main() {
   });
   let resizing = null;
   window.addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(() => { held.clear(); render(); }, 80); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && state.info && state.info.current && state.every) update(false).catch(fail); });
-  // The list of boots again now and then: a new boot's first minute, an earlier boot's totals.
-  setInterval(() => { if (!document.hidden) loadBoots().then(renderBoots).catch(() => {}); }, 60000);
+  document.addEventListener('visibilitychange', resume);
+  window.addEventListener('focus', resume);
+  window.addEventListener('blur', resume);
   try {
     // ?boot=ID opens on that boot.
     const asked = new URLSearchParams(location.search).get('boot');
     if (asked) Object.assign(state, { boot: asked, preset: 0 });
+    else if ((restore = keptView())) Object.assign(state, { boot: restore.boot, preset: +restore.preset });
     await loadBoots();
+    if (restore && restore.boot !== state.boot) restore = null;  // That boot is gone.
+    const again = !!restore;
+    bootsAt = Date.now();
     if (state.boot) await update(true);
+    if (again) scrollTo(0, +sessionStorage.getItem(SCROLL) || 0);
   } catch (e) { fail(e); }
   schedule();
+  scheduleBoots();
 }
 
 main();

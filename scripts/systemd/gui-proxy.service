@@ -1,0 +1,16 @@
+[Unit]
+Description=Forward http://NAME.localhost to the pages of that name (the gui tools, Syncthing)
+Requires=gui-proxy.socket
+After=gui-proxy.socket
+
+[Service]
+# To the user unit gui-router.socket (the dotfiles' config/systemd-user), which tells the pages
+# apart by the name asked for: only root may listen on port 80.
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=5min 127.0.0.1:8380
+# No root powers, as systemd hands it the socket. Nothing may imply NoNewPrivileges (DynamicUser=
+# and most sandboxing do): SELinux would then keep it out of systemd_socket_proxyd_t, which may
+# connect to 8380.
+CapabilityBoundingSet=
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

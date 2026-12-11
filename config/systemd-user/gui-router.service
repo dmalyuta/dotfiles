@@ -1,0 +1,7 @@
+# Passes each request for http://NAME.localhost on to the page of that name, see the dotfiles'
+# bin/ui/router.py. Started by gui-router.socket; stops by itself when idle.
+[Unit]
+Description=Pass http://NAME.localhost on to the gui tool NAME
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.bin/ui/router.py

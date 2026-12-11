@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # gui: Battery drain of the laptop's sleeps and hibernations, with what the next ones will cost
-"""Local web page of the laptop's sleep and hibernation battery drain, started by gui sleep_stats.
+# gui-if: /sys/class/power_supply/BAT*
+"""Local web page of the laptop's sleep and hibernation battery drain, at
+http://sleep_stats.localhost: gui sleep_stats opens it.
 
-Serves the page in static/ on 127.0.0.1 and opens it in the browser. The page gets its data from
+Serves the page in static/ (see ../serve.py for how and when). The page gets its data from
 /api/data, which re-reads everything on each load, so reloading the page picks up new sleeps:
 - /var/log/sleep-stats.csv, one row per sleep step, written by scripts/sleep-hooks/sleep-stats (its
   header documents the columns).
@@ -24,15 +26,16 @@ import os
 import re
 import subprocess
 import sys
-import threading
-import webbrowser
 from datetime import datetime
 from functools import lru_cache
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-from fit import robust_line
+from http.server import BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))  # for serve.py, which the tools share
+
+import serve
+from fit import robust_line
+
 STATIC = os.path.join(HERE, "static")
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -359,8 +362,10 @@ def main():
     p = argparse.ArgumentParser(
         prog="gui sleep_stats",
         description="Show the laptop's sleep and hibernation battery drain in the browser.")
-    p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)")
-    p.add_argument("--csv", default="/var/log/sleep-stats.csv", help="the sleep stats log")
+    p.add_argument("--local", action="store_true",
+                   help="serve the page from this command until Ctrl+C, not at http://sleep_stats.localhost")
+    p.add_argument("--port", type=int, default=0, help="with --local: port on 127.0.0.1 (default: any free one)")
+    p.add_argument("--csv", default="/var/log/sleep-stats.csv", help="the sleep stats log (implies --local)")
     p.add_argument("--no-browser", action="store_true", help="only print the address")
     p.add_argument("--dump", action="store_true", help="print the page's data as JSON and exit")
     args = p.parse_args()
@@ -370,18 +375,11 @@ def main():
         print()
         return
     Handler.csv_path = args.csv
-    try:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    except OSError as e:
-        sys.exit(f"gui sleep_stats: can't listen on port {args.port}: {e.strerror}")
-    url = f"http://127.0.0.1:{server.server_port}/"
-    print(f"Sleep stats at {url} (Ctrl+C to stop)", flush=True)
-    if not args.no_browser:
-        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print()
+    local = args.local or args.port or args.csv != p.get_default("csv")
+    if not local and serve.hosted():
+        serve.open_page("sleep_stats", "Sleep stats", not args.no_browser)
+        return
+    serve.start("sleep_stats", Handler, args.port).run("Sleep stats", not args.no_browser)
 
 
 if __name__ == "__main__":

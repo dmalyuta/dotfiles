@@ -52,8 +52,12 @@
 .timeline #over { position: absolute; inset: 0; cursor: crosshair; }
 .timeline #over.pans { cursor: grab; }
 .timeline #over.panning { cursor: grabbing; }
-/* In the tooltip, the series nearest to the pointer. */
-#tip .r.near { font-weight: 600; }
+/* In the tooltip, the series nearest to the pointer: in bold, on a faint band of its colour
+   (--c of the row), as wide as the tooltip. */
+#tip .r.near {
+  font-weight: 600; margin: 0 -6px; padding: 0 6px; border-radius: 4px;
+  background: color-mix(in srgb, var(--c) 24%, transparent);
+}
 #tip .r.near span:first-child { color: var(--text-1); }
 .hist { height: 240px; }
 .hist canvas { display: block; width: 100%; height: 100%; }

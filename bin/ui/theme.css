@@ -1,5 +1,5 @@
 /* The default theme of the web pages that the dotfiles' scripts show (gui sleep_stats,
-   gui refresh_stats, gui scan_image): dark, with cards on a near-black page. A page links this
+   gui refresh_stats, gui scan_image, and the list of them at http://gui.localhost): dark, with cards on a near-black page. A page links this
    file first, then its own style.css with what only it needs. See "Web pages" in the repo's
    CLAUDE.md. */
 :root {

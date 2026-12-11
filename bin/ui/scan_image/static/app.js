@@ -1087,7 +1087,10 @@ function endFigureDrag() {
 
 {
   const stage = $("clean-stage"), ours = (e) => dragName && [...e.dataTransfer.types].includes(DRAG_TYPE);
+  // (Files from elsewhere: pictures to paste in, see addPastes.)
+  const files = (e) => !dragName && [...e.dataTransfer.types].includes("Files");
   stage.addEventListener("dragover", (e) => {
+    if (files(e) && st()) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; return; }
     if (!ours(e)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
@@ -1095,6 +1098,13 @@ function endFigureDrag() {
   });
   stage.addEventListener("dragleave", (e) => { if (!stage.contains(e.relatedTarget)) $("drop-hint").classList.remove("over"); });
   stage.addEventListener("drop", (e) => {
+    if (files(e)) {
+      e.preventDefault();
+      const pictures = picturesIn(e.dataTransfer);
+      if (pictures.length) addPastes(pictures, screenPos(canvases.clean, e), "clean");
+      else setStatus("Only pictures can be dropped into the image");
+      return;
+    }
     if (!ours(e)) return;
     e.preventDefault();
     const name = dragName;
@@ -1127,8 +1137,9 @@ function updateFigures(list, announce) {
   if (!current && figures.length) selectFigure(sortedFigures()[0].name);
 }
 
+// (Only while the page is in use: its tab shows, in the window that has the keyboard.)
 async function pollFigures() {
-  if (document.hidden) return;
+  if (document.hidden || !document.hasFocus()) return;
   try {
     updateFigures((await (await api("/api/figures")).json()).figures, true);
   } catch (e) {}  // the server is busy or gone: the next round tries again
@@ -1142,6 +1153,39 @@ function sizeCanvas(c) {
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   return { w: r.width, h: r.height, dpr };
 }
+
+// The view of an image (how far it is zoomed, and where it is) is the user's:
+// only they change it, by panning and zooming (or with Fit to Window, in the
+// View menu). The page sets it only when an image is opened for the first
+// time, to all of it (fit). From then on each image keeps the view it was
+// left with: through undo and redo, a turn, images added to it, going to
+// another image and back, and a reload of the page (sessionStorage: of this
+// tab only).
+const VIEWS_KEY = "edit_image_views";
+let views = {};  // image name -> {s, tx, ty}, as `view`
+try {
+  const kept = JSON.parse(sessionStorage.getItem(VIEWS_KEY)) || {};
+  for (const [name, v] of Object.entries(kept)) {
+    if (v && [v.s, v.tx, v.ty].every(Number.isFinite) && v.s > 0) views[name] = { s: v.s, tx: v.tx, ty: v.ty };
+  }
+} catch (e) {}  // none kept, or no storage
+let viewsTimer = 0;
+
+// Take note of the view of the image that shows.
+function keepView() {
+  if (!current || !origImg || !view) return;
+  const was = views[current];
+  if (was && was.s === view.s && was.tx === view.tx && was.ty === view.ty) return;
+  views[current] = { s: view.s, tx: view.tx, ty: view.ty };
+  clearTimeout(viewsTimer);
+  viewsTimer = setTimeout(storeViews, 300);
+}
+
+function storeViews() {
+  clearTimeout(viewsTimer);
+  try { sessionStorage.setItem(VIEWS_KEY, JSON.stringify(views)); } catch (e) {}
+}
+window.addEventListener("pagehide", storeViews);
 
 function fit() {
   if (!origImg) return;
@@ -1343,6 +1387,7 @@ function pointerLabel(ctx, w, h, text, r = 0) {
 const edgeMids = (sq) => sq.map((p, i) => [(p[0] + sq[(i + 1) % 4][0]) / 2, (p[1] + sq[(i + 1) % 4][1]) / 2]);
 
 function draw() {
+  keepView();
   drawPane(canvases.orig, true);
   drawPane(canvases.clean, false);
   // Once the view has settled: more of the cleaned image, if it now shows.
@@ -1435,13 +1480,15 @@ for (const [name, c] of Object.entries(canvases)) {
   c.addEventListener("pointerdown", (e) => {
     if (!view || !origImg) return;
     if (e.button === 2) {
-      // A drag with the right button sizes the brush: its circle stays where
-      // the drag began, and its edge goes with the mouse. (Without a drag it
-      // is a right-click: see `end`.)
+      // A drag with the right button sizes the brush, from the size it has:
+      // its circle stays where the drag began, and grows by as much as the
+      // mouse goes to the right of there, or shrinks by as much as it goes to
+      // the left. (Without a drag it is a right-click: see `end`.)
       if (drag || !st() || !brushOf()) return;
       c.setPointerCapture(e.pointerId);
       closeMenu();
-      drag = { kind: "size", pane: name, which: brushOf(), m: screenPos(c, e), at: [e.clientX, e.clientY], moved: false };
+      drag = { kind: "size", pane: name, which: brushOf(), m: screenPos(c, e), at: [e.clientX, e.clientY], moved: false,
+               r: sizes[brushOf()] * view.s / 2 };  // (its radius on screen as the drag begins)
       return;
     }
     c.setPointerCapture(e.pointerId);
@@ -1515,9 +1562,8 @@ for (const [name, c] of Object.entries(canvases)) {
       return;
     }
     if (drag.kind === "size") {
-      const r = Math.hypot(m[0] - drag.m[0], m[1] - drag.m[1]);
-      if (r >= 4) drag.moved = true;
-      if (drag.moved) setSize(drag.which, 2 * r / view.s);
+      if (Math.hypot(m[0] - drag.m[0], m[1] - drag.m[1]) >= 4) drag.moved = true;
+      if (drag.moved) setSize(drag.which, 2 * Math.max(0, drag.r + m[0] - drag.m[0]) / view.s);
       return;
     }
     // (A crop gesture is in the output's frame, as its start is.)
@@ -1670,7 +1716,7 @@ function menuFor(p, name) {
   }
   const moved = moveAt(p, name);
   if (moved >= 0) {
-    return { items: [s.moves[moved].copy ? del(() => deleteMove(moved)) : { label: "Put back", icon: BACK_ICON, run: () => deleteMove(moved) }],
+    return { items: [s.moves[moved].copy || s.moves[moved].paste ? del(() => deleteMove(moved)) : { label: "Put back", icon: BACK_ICON, run: () => deleteMove(moved) }],
              lit: () => { hoverMove = moved; return () => { hoverMove = -1; }; } };
   }
   const hit = thingAt(p, name, ["erase", "hl", "keep"]);
@@ -1822,6 +1868,8 @@ function showViewMenu() {
   const all = (on) => () => { for (const k of Object.keys(vis)) vis[k] = on; };
   entry("Show All", all(true));
   entry("Hide All", all(false));
+  menu.appendChild(document.createElement("hr"));
+  entry("Fit to Window (F)", () => { if (st() && origImg) fit(); });
 }
 
 // The File menu: another image, or another directory's images.
@@ -1968,6 +2016,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.shiftKey && k === "o") $("nav-latest").click();
   else if (k === "o") { if ($("figure").firstChild && !$("figure").firstChild.disabled) openFigures(!figuresOpen); }
   else if (TOOL_KEYS[k]) setMode(TOOL_KEYS[k]);
+  else if (k === "f" && !e.shiftKey && st() && origImg) fit();  // (the View menu's Fit to Window)
   else if (k === "s") saveFigure();
   else if (arrow === "left" || arrow === "right") setMode(MODES[clamp(MODES.indexOf(mode()) + (arrow === "right" ? 1 : -1), 0, MODES.length - 1)]);
   else if (kinds.length) {
@@ -2137,7 +2186,8 @@ function polysOverlap(a, b) {
 
 // Whether erase area `pts` has to do with moved area `o`: it is over where
 // that came from or where it is now.
-const eraseMeets = (pts, o) => polysOverlap(pts, o.points) || polysOverlap(pts, o.points.map((p) => applyM(o.matrix, p)));
+// (A pasted image comes from nowhere in the photo.)
+const eraseMeets = (pts, o) => (!o.paste && polysOverlap(pts, o.points)) || polysOverlap(pts, o.points.map((p) => applyM(o.matrix, p)));
 
 // A new erase area around photo points `pts`, drawn in pane `pane`. It takes
 // out what is there when it is drawn, and nothing that is moved there (or
@@ -2172,6 +2222,14 @@ function addErase(pts, pane) {
 // each side by itself), its edges to stretch it, and the round handle above
 // it (or just outside a corner) to turn it. Pen strokes that are wholly
 // inside it go along.
+//
+// A pasted image is among them too: {paste, size, points, matrix}, the name
+// the server keeps its picture under, its size [w, h], its corners in its
+// own pixels and the matrix that takes those to photo points. The server
+// puts the picture down there as it is, uncleaned, over what the areas
+// before it left; what comes after it (erase areas, moved areas, the pen,
+// the crop) works on it as on the rest of the image. It is selected, moved,
+// scaled and turned like a moved area (see addPaste).
 
 const IDENT = [1, 0, 0, 0, 1, 0];
 const applyM = ([a, b, c, d, e, f], [x, y]) => [a * x + b * y + c, d * x + e * y + f];
@@ -2288,6 +2346,7 @@ function activateAt(m, name) {
 // photo is shown, as four photo points (top-left, top-right, bottom-right,
 // bottom-left). The area's matrix takes it to where its handles are.
 function areaFrame(area) {
+  if (area.paste) return area.points.map((p) => p.slice());  // its own corners
   if (area.out) {  // an added image, in the output's pixels: upright there as it is
     const xs = area.points.map((p) => p[0]), ys = area.points.map((p) => p[1]);
     return boxQuad([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
@@ -2315,7 +2374,7 @@ function areaHandles(area, to) {
 // new shape is drawn then).
 function moveTarget(m, name) {
   const area = activeArea();
-  if (!area || (area.link !== undefined && name !== "clean")) return null;
+  if (!area || ((area.link !== undefined || area.paste) && name !== "clean")) return null;
   const h = areaHandles(area, paneTo(name)), near = (p, r = 9) => Math.hypot(p[0] - m[0], p[1] - m[1]) <= r;
   if (near(h.rot)) return { what: "rotate" };
   const corner = h.corners.findIndex((p) => near(p));
@@ -2335,7 +2394,8 @@ function moveTarget(m, name) {
 function moveAt(p, name) {
   const moves = st().moves;
   for (let i = moves.length - 1; i >= 0; i--) {
-    if (!moves[i].erase && inPolygon(p, name === "orig" ? moves[i].points : moves[i].points.map((q) => applyM(moves[i].matrix, q)))) return i;
+    if (moves[i].erase || (moves[i].paste && name === "orig")) continue;  // (a pasted image is not of the photo)
+    if (inPolygon(p, name === "orig" ? moves[i].points : moves[i].points.map((q) => applyM(moves[i].matrix, q)))) return i;
   }
   return -1;
 }
@@ -2495,10 +2555,10 @@ function endMoveShape(d, pts) {
 }
 
 // Put moved area i back where it was, with the pen strokes inside it (a copy
-// just goes).
+// just goes, and so does a pasted image).
 function deleteMove(i) {
   const o = st().moves[i];
-  if (!o.copy) movePens(pensInside(o.points.map((p) => applyM(o.matrix, p))), invertM(o.matrix), true);
+  if (!o.copy && !o.paste) movePens(pensInside(o.points.map((p) => applyM(o.matrix, p))), invertM(o.matrix), true);
   st().moves.splice(i, 1);
   pickedMove = hoverMove = -1;
   multi = [];
@@ -2517,7 +2577,13 @@ function movesChanged() {
 
 // How far a moved area has gone, been turned and scaled, in words.
 function describeMove(o) {
-  const [a, b, , d, e] = o.matrix, F = areaFrame(o);
+  // (A pasted image: as it is in the output, where it was put upright.)
+  const [a, b, , d, e] = o.paste ? linkOut(o.matrix) : o.matrix, F = areaFrame(o);
+  if (o.paste) {
+    const turn = normAngle(Math.atan2(d, a) * 180 / Math.PI), sx = Math.hypot(a, d), sy = Math.hypot(b, e), pc = (v) => Math.round(v * 100) + "%";
+    return `pasted image, ${o.size[0]} × ${o.size[1]} px` + (Math.abs(turn) >= 0.05 ? ` · turned ${turn.toFixed(1)}°` : "")
+      + (Math.abs(sx - 1) >= 0.005 || Math.abs(sy - 1) >= 0.005 ? " · scaled " + (Math.abs(sx - sy) < 0.005 ? pc(sx) : `${pc(sx)} × ${pc(sy)}`) : "");
+  }
   const c0 = [(F[0][0] + F[2][0]) / 2, (F[0][1] + F[2][1]) / 2], c1 = applyM(o.matrix, c0);
   const parts = [], dx = Math.round(c1[0] - c0[0]), dy = Math.round(c1[1] - c0[1]);
   if (dx || dy) parts.push(`moved ${dx}, ${dy} px`);
@@ -2547,7 +2613,7 @@ function showMoves() {
 function drawMoves(ctx, to, always, origin) {
   ctx.strokeStyle = ctx.fillStyle = themeColor("--move");
   st().moves.forEach((o, i) => {
-    if (o.erase || (!origin && (i === pickedMove || (!always && !moving() && i !== hoverMove)))) return;
+    if (o.erase || (origin && o.paste) || (!origin && (i === pickedMove || (!always && !moving() && i !== hoverMove)))) return;
     polyPath(ctx, o.points.map((p) => to(origin ? p : applyM(o.matrix, p))));
     if (i === hoverMove) {
       ctx.globalAlpha = 0.25; ctx.fill(); ctx.globalAlpha = 1;
@@ -2564,12 +2630,12 @@ function drawMoves(ctx, to, always, origin) {
 // and its frame with the handles.
 function drawActiveArea(ctx, to, name) {
   const area = activeArea();
-  if (!area || (!area.thing && !moving()) || (area.link !== undefined && name !== "clean")) return;
+  if (!area || (!area.thing && !moving()) || ((area.link !== undefined || area.paste) && name !== "clean")) return;
   if (area.thing === "hl" && name === "clean" && mode() !== "hl" && !moving()) return;
   const col = themeColor, h = areaHandles(area, to);
   if (area.out) to = outTo();
   ctx.strokeStyle = col({ hl: "--highlight-picked", erase: "--erase", keep: "--keep" }[area.thing] || "--move");
-  if (area.link === undefined && !sameM(area.matrix, IDENT)) {
+  if (area.link === undefined && !area.paste && !sameM(area.matrix, IDENT)) {
     ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
     polyPath(ctx, area.points.map(to)); ctx.stroke();
   }
@@ -2634,7 +2700,7 @@ function hitAt(p, name) {
 // corners in the output's pixels, see linkArea).
 function selPoints(t, name) {
   const s = st();
-  if (t.kind === "move" && name === "orig") return s.moves[t.i].points;
+  if (t.kind === "move" && name === "orig") return s.moves[t.i].paste ? [] : s.moves[t.i].points;
   if (t.kind === "pen") return s.pen[t.i].points;
   if (t.kind === "hl") return s.hl[t.i].points;
   if (t.kind === "keep") return s.keepAreas[t.i];
@@ -2918,7 +2984,8 @@ async function loadLink(name) {
     const body = requestOf(name), dpr = window.devicePixelRatio || 1;
     const scale = Math.max(...st().links.filter((k) => k.name === name).map((k) => scaleOfM(k.matrix)), 0.01) * (view ? view.s : 1) * dpr;
     body.settings = { ...body.settings, background: "transparent" };
-    body.view = { scale: 1 / clamp(Math.floor(1 / scale), 1, 64), box: null };
+    // (With its pen strokes, which here only show.)
+    body.view = { scale: 1 / clamp(Math.floor(1 / scale), 1, 64), box: null, pen: true };
     body.linked_images = [];
     const key = JSON.stringify(body);
     if (key !== e.key) {
@@ -2930,7 +2997,6 @@ async function loadLink(name) {
       e.img = await createImageBitmap(await res.blob());
       shut(was);
       e.size = size; e.key = key; e.error = null;
-      if (first && name !== current) fitOutput(false);  // it may be out of view
       showLinks(false); draw();
     }
   } catch (err) {
@@ -3016,6 +3082,14 @@ function pasteArea() {
   if (!copied || !st() || !origImg || !view) return false;
   if (copied.name !== current) { setStatus("Nothing is copied from this image"); return true; }
   const from = copied.area, live = from === pendingArea || st().moves.includes(from);
+  if (from.paste) {  // a pasted image: another one of it
+    const F = from.points.map((p) => applyM(from.matrix, p)), mid = [(F[0][0] + F[2][0]) / 2, (F[0][1] + F[2][1]) / 2];
+    const at = pointer ? paneFrom(pointerPane)(...pointer) : paneFrom("clean")(...paneTo("clean")(mid).map((v) => v + 24));
+    const M = from.matrix.slice(), r6 = (v) => Math.round(v * 1e6) / 1e6;
+    M[2] = r6(M[2] + at[0] - mid[0]); M[5] = r6(M[5] + at[1] - mid[1]);
+    putPaste({ paste: from.paste, size: from.size.slice(), points: from.points.map((p) => p.slice()), matrix: M });
+    return true;
+  }
   const points = (live ? from.points.map((p) => applyM(from.matrix, p)) : copied.points)
     .map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
   const F = areaFrame({ points }), mid = [(F[0][0] + F[2][0]) / 2, (F[0][1] + F[2][1]) / 2];
@@ -3031,6 +3105,63 @@ function pasteArea() {
   setStatus("Pasted: drag it, or its handles");
   return true;
 }
+
+// A pasted image `o` (see Move areas) joins the image, selected, to be put in
+// its place.
+function putPaste(o) {
+  st().moves.push(o);
+  pendingArea = null;
+  pickedLink = -1;
+  pickedMove = st().moves.length - 1;
+  setMode("move");
+  movesChanged();
+  setStatus("Pasted: drag it, or its handles");
+}
+
+// Pictures (image files or blobs) are pasted or dropped into the image: each
+// goes to the server, which keeps it, and is put down as it is (see Move
+// areas), upright in the output and at its scale (smaller, if it is larger
+// than the output), with its middle at screen point m of pane `pane` (none:
+// in the middle of what shows of the scanned image).
+async function addPastes(files, m, pane) {
+  if (!st() || !origImg || !view) return;
+  const name = current;
+  for (const [n, file] of files.entries()) {
+    setStatus("Pasting…");
+    let got;
+    try {
+      const res = await fetch("/api/paste", { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+      got = await res.json();
+      if (!res.ok) throw new Error(got.error);
+    } catch (err) { setStatus("Could not paste: " + err.message); return; }
+    if (current !== name || !st() || !view) return;  // another image is edited by now
+    const g = cleanGeom(), [w, h] = got.size, c = canvases.clean;
+    const at = m ? paneFrom(pane)(...m) : paneFrom("clean")(c.clientWidth / 2, c.clientHeight / 2);
+    const o = mapPoint(g.to, at), k = Math.min(1, 0.9 * g.rect[2] / view.s / w, 0.9 * g.rect[3] / view.s / h);
+    const r6 = (v) => Math.round(v * 1e6) / 1e6, off = 24 * n / view.s;
+    putPaste({ paste: got.file, size: [w, h], points: [[0, 0], [w, 0], [w, h], [0, h]],
+               matrix: linkFromOut([k, 0, o[0] - k * w / 2 + off, 0, k, o[1] - k * h / 2 + off]).map(r6) });
+  }
+}
+
+// The pictures among what is pasted or dropped (a DataTransfer).
+const picturesIn = (data) => [...((data && data.files) || [])].filter((f) => /^image\//.test(f.type));
+
+// Copy and paste of the Move tool's selection, and paste of pictures from
+// the clipboard, unless text is meant. (The clipboard's own events, not the
+// keys: what was copied last, here or elsewhere, is what is pasted.)
+const forText = (e) => $("ask").open || drag || (e.target.matches && e.target.matches("input, textarea, select")) || String(window.getSelection());
+document.addEventListener("copy", (e) => {
+  if (forText(e) || mode() !== "move" || !copyArea()) return;
+  e.clipboardData.setData("text/plain", "Area of " + current);  // (so that no picture copied before is pasted instead)
+  e.preventDefault();
+});
+document.addEventListener("paste", (e) => {
+  if (forText(e)) return;
+  const pictures = picturesIn(e.clipboardData);
+  if (pictures.length) { e.preventDefault(); addPastes(pictures, pointer, pointerPane); }
+  else if (pasteArea()) e.preventDefault();
+});
 
 $("move-delete").onclick = () => { if (st() && pickedMove >= 0) deleteMove(pickedMove); };
 $("move-clear").onclick = () => {
@@ -3607,7 +3738,13 @@ $("pen-color").addEventListener("input", (e) => {
   savePrefs();
   const b = $("palette").children[penColor];
   if (b) { b.style.setProperty("--c", palette[penColor]); b.dataset.tip = palette[penColor]; }
+  // Selected strokes take the colour, as they do a swatch's that is clicked.
+  if (st() && pickedPen.size) {
+    for (const k of pickedPen) if (st().pen[k] && !st().pen[k].erase) st().pen[k].color = palette[penColor];
+    draw();
+  }
 });
+$("pen-color").addEventListener("change", () => { if (st() && pickedPen.size) penChanged(); });  // one step to undo
 $("palette-reset").onclick = () => { palette = defaultPalette(); savePrefs(); showPalette(); };
 $("pen-clear").onclick = () => { if (!st()) return; st().pen = []; pickedPen.clear(); penChanged(); };
 $("sel-delete").onclick = () => { if (st() && selItems().length) deleteSel(); };
@@ -3631,8 +3768,8 @@ $("straighten-n").addEventListener("keydown", (e) => {
   if (e.key === "Enter") setStraighten(e.target.value === "" ? NaN : Number(e.target.value));
   else if (e.key === "Escape") { e.target.blur(); showCrop(); }
 });
-$("rot-left").onclick = () => { if (st()) { setTurn(st().turn - 90, true); fit(); } };
-$("rot-right").onclick = () => { if (st()) { setTurn(st().turn + 90, true); fit(); } };
+$("rot-left").onclick = () => { if (st()) { setTurn(st().turn - 90, true); draw(); } };
+$("rot-right").onclick = () => { if (st()) { setTurn(st().turn + 90, true); draw(); } };
 
 // ---- Undo and redo --------------------------------------------------------
 // Each figure keeps snapshots of what the user edits: settings, min-area
@@ -3673,7 +3810,7 @@ function recordHistory() {
 }
 
 function applySnapshot(snap) {
-  const s = st(), turned = s.angle !== snap.angle || s.turn !== snap.turn;
+  const s = st();
   Object.assign(s, JSON.parse(JSON.stringify(snap)));
   s.todo.clear();
   hover = picked = pickedErase = pickedKeep = hoverHl = hoverKeep = pickedMove = hoverMove = pickedLink = hoverLink = -1;
@@ -3683,7 +3820,7 @@ function applySnapshot(snap) {
   quietHistory = true;
   try {
     showSettings(true); showKeeps(); showShapes(); showMoves(); showLinks(); showStrokes(); showPen(); showCrop();
-    if (turned) fit(); else draw();
+    draw();  // (in the view as it is, also if the image is turned again: see fit)
     drawHist(); schedulePreview(); scheduleHist();
   } finally {
     quietHistory = false;
@@ -3705,12 +3842,6 @@ function undoRedo(redo) {
 document.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || $("ask").open) return;
   const k = (e.key || "").toLowerCase();
-  if (k === "c" || k === "v") {
-    // Copy and paste of the Move tool's selection, unless text is meant.
-    if (e.shiftKey || drag || (e.target.matches && e.target.matches("input, textarea, select")) || String(window.getSelection())) return;
-    if (k === "c" ? mode() === "move" && copyArea() : pasteArea()) e.preventDefault();
-    return;
-  }
   if (k !== "z" && k !== "y") return;
   if (e.target.matches && e.target.matches("input[type=number]")) return;  // the box's own text undo
   e.preventDefault();
@@ -3727,7 +3858,9 @@ function request() {
     erase_lassos: s.erase.filter((x) => x.lasso).map((x) => x.lasso),
     keep_strokes: s.legacy, keep_areas: s.keepAreas, highlight_strokes: s.hl,
     highlight_areas: hlParts(s).filter((p) => s.own[p.key]).map((p) => ({ strokes: p.idx.map((i) => s.hl[i]), ...s.own[p.key], ...(p.sub ? { subtract: true } : {}) })),
-    pen_strokes: s.pen, move_areas: s.moves,
+    pen_strokes: s.pen, move_areas: s.moves.filter((o) => !o.paste),
+    // (Each with how many of the moved areas come before it.)
+    pasted_images: s.moves.flatMap((o, i) => (o.paste ? [{ file: o.paste, size: o.size, matrix: o.matrix, after: s.moves.slice(0, i).filter((k) => !k.paste).length }] : [])),
     linked_images: s.links.map((k) => ({ name: k.name, matrix: k.matrix })),
     crop_quad: effectiveQuad(), angle: s.angle,
     gui: { min_area_window: s.win, crop_angle: s.angle, view_angle: s.turn },
@@ -3738,6 +3871,19 @@ function request() {
 // server, already made valid for this version), or the defaults if null.
 const strokeCopy = (k) => ({ width: k.width, erase: !!k.erase, points: k.points.map((p) => p.slice()),
                              ...(Number.isFinite(k.feather) ? { feather: k.feather } : {}), ...(k.subtract && !k.erase ? { subtract: true } : {}) });
+
+// The moved areas of what was committed, with the pasted images among them,
+// each where it comes (see Move areas).
+function movesFrom(saved) {
+  const moves = (saved.move_areas || []).map((o) => ({ points: o.points.map((p) => p.slice()), ...(o.erase ? { erase: true } : { matrix: o.matrix.slice(), ...(o.copy ? { copy: true } : {}) }) }));
+  const n = moves.length, at = (k) => Math.min(k.after, n);
+  // (From the last one: those before it keep their places.)
+  [...(saved.pasted_images || [])].map((k, i) => [k, i]).sort((a, b) => at(b[0]) - at(a[0]) || b[1] - a[1]).forEach(([k]) => {
+    const [w, h] = k.size;
+    moves.splice(at(k), 0, { paste: k.file, size: [w, h], points: [[0, 0], [w, 0], [w, h], [0, h]], matrix: k.matrix.slice() });
+  });
+  return moves;
+}
 
 function stateFrom(saved) {
   const settings = {};
@@ -3770,7 +3916,7 @@ function stateFrom(saved) {
     legacy: saved ? (saved.keep_strokes || []).map(strokeCopy) : [],
     keepAreas: saved ? (saved.keep_areas || []).map((p) => p.map((q) => q.slice())) : [],
     links: saved ? (saved.linked_images || []).map((k) => ({ name: k.name, matrix: k.matrix.slice() })) : [],
-    moves: saved ? (saved.move_areas || []).map((o) => ({ points: o.points.map((p) => p.slice()), ...(o.erase ? { erase: true } : { matrix: o.matrix.slice(), ...(o.copy ? { copy: true } : {}) }) })) : [],
+    moves: saved ? movesFrom(saved) : [],
     pen: saved ? (saved.pen_strokes || []).map((k) => ({ ...strokeCopy(k), ...(k.erase ? {} : { color: k.color }) })) : [],
   };
 }
@@ -3912,7 +4058,8 @@ async function selectFigure(name, nav) {
   origImg = img;
   dimsOf[name] = [img.width, img.height];
   showCrop();
-  fit();
+  // All of it the first time, and from then on as it was left (see fit).
+  if (views[name]) { view = { ...views[name] }; draw(); } else fit();
   schedulePreview(false);
   loadHist();
 }
@@ -3933,7 +4080,7 @@ $("revert").onclick = () => {
   pendingArea = null;
   pickedPen.clear();
   multi = [];
-  showAll(); fit(); drawHist(); schedulePreview(); scheduleHist();
+  showAll(); draw(); drawHist(); schedulePreview(); scheduleHist();
 };
 
 $("clear").onclick = () => {
@@ -3945,7 +4092,7 @@ $("clear").onclick = () => {
 };
 
 $("crop-clear").onclick = () => { if (!st()) return; st().crop = null; cropChanged(); };
-$("turn-clear").onclick = () => { if (!st()) return; setTurn(0); fit(); };
+$("turn-clear").onclick = () => { if (!st()) return; setTurn(0); draw(); };
 
 $("crop-ink").onclick = async () => {
   const name = current;
@@ -3979,6 +4126,7 @@ async function commitFigure(name, as) {
     perFigure[data.name] = perFigure[name];
     delete perFigure[name];
     if (dimsOf[name]) dimsOf[data.name] = dimsOf[name];
+    if (views[name]) views[data.name] = { ...views[name] };  // (the same photo, as it shows)
     figures = data.figures;
     if (current === name) selectFigure(data.name);
     else showNav();
@@ -3988,7 +4136,7 @@ async function commitFigure(name, as) {
     // A photo that was not a PNG is now its cleaned PNG: the same image, renamed.
     perFigure[data.name] = perFigure[name];
     delete perFigure[name];
-    for (const of of [linkShown, dimsOf, homeOf]) if (of[name] !== undefined) { of[data.name] = of[name]; delete of[name]; }
+    for (const of of [linkShown, dimsOf, homeOf, views]) if (of[name] !== undefined) { of[data.name] = of[name]; delete of[name]; }
     for (const s of Object.values(perFigure)) {
       const all = [s.links, s.saved && s.saved.linked_images, s.history.last.links,
                    ...[...s.history.undo, ...s.history.redo].map((snap) => snap.links)];
@@ -4151,6 +4299,7 @@ async function deleteFigure() {
     const linked = [...new Set(Object.entries(perFigure).flatMap(([n, s]) => (n === name ? [] : s.links.map((k) => k.name))))];
     const data = await (await api("/api/delete", { name, linked })).json();
     delete perFigure[name];
+    delete views[name];
     for (let i = visited.length - 1; i >= 0; i--) if (visited[i] === name) { visited.splice(i, 1); if (i <= visitAt) visitAt--; }
     figures = data.figures;
     // The image after it in the list shows next (the one before it, for the last).
@@ -4200,7 +4349,20 @@ window.addEventListener("blur", () => { if (deleteArmed) armDelete(false); });
       if (nav && nav.type === "reload" && figures.some((f) => f.name === shown)) first = shown;
     } catch (e) {}
     setMode(m);
-    setInterval(pollFigures, 2000);
+    // (Only while the page is in use, see pollFigures: nothing is asked of the server
+    // otherwise, which then stops. At once when it is in use again.)
+    let polling = 0;
+    const watch = (now) => {
+      clearInterval(polling);
+      polling = 0;
+      if (document.hidden || !document.hasFocus()) return;
+      if (now) pollFigures();
+      polling = setInterval(pollFigures, 2000);
+    };
+    watch(false);
+    document.addEventListener("visibilitychange", () => watch(true));
+    window.addEventListener("focus", () => watch(true));
+    window.addEventListener("blur", () => watch(true));
     if (!figures.length) { setStatus("No images here yet. Any that appear are listed."); return; }
     await selectFigure(first);
   } catch (e) {

@@ -259,6 +259,9 @@ sudo systemctl enable --now "${services[@]}"
 step "Setting up Syncthing"
 set_up_syncthing
 
+step "Setting up the pages at http://gui.localhost"
+set_up_gui_pages
+
 step "Setting up the screen refresh recording"
 set_up_refresh_monitor
 
@@ -311,4 +314,5 @@ systemctl --user try-restart app-org.kde.discover.notifier@autostart.service 2>/
 steps_done
 echo "Done."
 [ -n "${syncthing_changed:-}" ] && note "Syncthing is at http://syncthing.localhost/"
+[ -n "${gui_pages_changed:-}" ] && note "The gui tools' pages are listed at http://gui.localhost/"
 report_and_offer_reboot

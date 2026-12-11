@@ -1,0 +1,8 @@
+# The gui tool %i, serving its page on the socket of gui@%i.socket. It stops by itself when
+# nothing has asked it anything for a while (the dotfiles' bin/ui/serve.py), and is started
+# again by the next request.
+[Unit]
+Description=gui %i
+
+[Service]
+ExecStart=%h/.bin/gui %i

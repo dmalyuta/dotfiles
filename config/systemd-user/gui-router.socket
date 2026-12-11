@@ -1,0 +1,12 @@
+# The pages of the gui tools at http://NAME.localhost, and their list at http://gui.localhost:
+# starts gui-router.service, the dotfiles' bin/ui/router.py, when one is asked for. The system
+# unit gui-proxy.socket (scripts/systemd) listens on port 80 for it and passes connections on
+# to this port. Set up by provision, set_up_gui_pages in scripts/lib/provision/services.sh.
+[Unit]
+Description=The gui tools' pages at http://NAME.localhost
+
+[Socket]
+ListenStream=127.0.0.1:8380
+
+[Install]
+WantedBy=sockets.target

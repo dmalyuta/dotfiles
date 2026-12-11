@@ -484,15 +484,18 @@ function renderAll() {
   renderTable();
 }
 
+let loaded = 0;  // when the data was read last
+
 async function load(first) {
   try {
     const res = await fetch('api/data', { cache: 'no-store' });
     D = await res.json();
   } catch (e) {
     $('#error').hidden = false;
-    $('#error').textContent = `Can't reach the gui sleep_stats server (${e.message}). Is it still running?`;
+    $('#error').textContent = `Can't reach the gui sleep_stats server (${e.message}).`;
     return;
   }
+  loaded = Date.now();
   if (first) {
     // Start the slider at the delay the system uses now.
     if (D.hibernate_delay) state.delay = D.hibernate_delay.seconds / 3600;
@@ -521,6 +524,14 @@ $('#delay').addEventListener('input', ev => setDelay(ev.target.value / 60));
 $('#opt').addEventListener('click', () => { const d = optimalDelay(); if (d != null) setDelay(d); });
 $('#sys').addEventListener('click', () => { if (D.hibernate_delay) setDelay(D.hibernate_delay.seconds / 3600); });
 $('#reload').addEventListener('click', () => load(false));
+// The page asks for nothing by itself, so one left open costs nothing. When it is in use again
+// after a while (its tab shows, in the window that has the keyboard), it shows the sleeps
+// since, with the horizon and the delay as they were set.
+function resume() {
+  if (!document.hidden && document.hasFocus() && D && Date.now() - loaded > 60000) load(false);
+}
+document.addEventListener('visibilitychange', resume);
+addEventListener('focus', resume);
 
 let resizeTimer;
 addEventListener('resize', () => {

@@ -3,6 +3,7 @@
 gui refresh_stats \- show how regularly the screen is refreshed, and set when that is recorded
 .SH SYNOPSIS
 .B gui refresh_stats
+.RB [ \-\-local ]
 .RB [ \-\-port
 .IR N ]
 .RB [ \-\-dir
@@ -17,12 +18,26 @@ gui refresh_stats \- show how regularly the screen is refreshed, and set when th
 .SH DESCRIPTION
 Without a mode,
 .B gui refresh_stats
-starts a small server on 127.0.0.1 and opens its page in the browser. The page says whether a
+opens the page
+.I http://refresh_stats.localhost
+in the browser. The page says whether a
 new frame reaches the screen at every refresh, and shows it over time: smoothness, frames per
 second, skipped refreshes, the longest gaps between frames, how far frames are off the refresh
 grid, and the clock that frame times are on. Sleeps, hibernations, screen\-off and logged\-out
 stretches and provision runs are marked over the charts, and so is the mode that was recorded
-in. It runs until Ctrl+C.
+in.
+.PP
+The page is there at any time, also without this command: its server is started when the page is
+asked for, and stops when it has not been for 10 minutes. The page asks for new data only while
+its tab shows. The pages of all the
+.B gui
+tools are listed at
+.IR http://gui.localhost .
+Where
+.BR provision (1)
+has not set this up, or with
+.BR \-\-local ,
+the command serves the page itself, on a port of 127.0.0.1, until Ctrl+C.
 .PP
 With a mode, it sets when the recording is made on this machine, and exits.
 .PP
@@ -61,12 +76,19 @@ The recording follows a change within a second. The page shows the mode in a lan
 charts.
 .SH OPTIONS
 .TP
+.B \-\-local
+Serve the page from this command until Ctrl+C, instead of opening
+.IR http://refresh_stats.localhost .
+.TP
 .BI \-\-port " N"
-Port on 127.0.0.1 for the page (default: any free one).
+Port on 127.0.0.1 for the page (default: any free one). Implies
+.BR \-\-local .
 .TP
 .BI \-\-dir " PATH"
 Where the recordings are (default:
 .IR ~/.cache/refresh_stats ).
+Another place implies
+.BR \-\-local .
 .TP
 .B \-\-no\-browser
 Only print the page's address.

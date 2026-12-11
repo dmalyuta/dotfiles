@@ -210,6 +210,10 @@ if [ -n "${want_superluminal:-}" ]; then
 	step "Installing Superluminal"
 	install_superluminal
 fi
+if [ -n "${want_matlab:-}" ]; then
+	step 6 "Installing MATLAB"
+	install_matlab
+fi
 step "Installing Oh My Posh, Bazelisk and the SN Pro font"
 install_oh_my_posh
 install_bazelisk

@@ -16,6 +16,7 @@ Usage:
     gui scan_image figures/sketch.jpg  # ... in figures/, starting on sketch.jpg
                                    # (the page can change to another directory)
     gui scan_image a.jpg notes/        # several files and directories at once
+    gui scan_image --local figures/    # served by this command, until Ctrl+C
     gui scan_image --batch euler-rotation-y.png \
         --erase 720,810,760,841 --crop 100,50,1900,1400
     gui scan_image --batch sketch \
@@ -23,6 +24,12 @@ Usage:
     gui scan_image --batch sketch --keep-area 80,300,900,300,900,700,80,700
     gui scan_image --batch sketch --pen-stroke 6,d03b3b,300,400,900,420
     gui scan_image --batch sketch --move-area 1,0,250,0,1,-40,100,100,400,100,400,300,100,300
+
+The GUI is the page at http://scan_image.localhost, which is there at any
+time (see ../serve.py): the command has it show the images and opens it. It
+goes on showing them, also when it is opened by its address later. Where
+that address is not set up, or with --local, the command serves the page
+itself.
 
 A directory lists its PNG, JPEG and WebP images (not those in subdirectories);
 a file lists the images in its directory, and images that appear there while
@@ -141,6 +148,7 @@ import argparse
 import concurrent.futures
 import datetime
 import glob
+import hashlib
 import io
 import json
 import math
@@ -151,18 +159,25 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 from scipy import ndimage as ndi
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # for serve.py, which the tools share
+
+import serve
 
 # The GUI's page: bin/ui/scan_image/static/, in the theme shared by the
 # dotfiles' pages, bin/ui/theme.css.
 UI_DIR = Path(__file__).resolve().parent.parent
+# The directories that the page at http://scan_image.localhost showed last, for its server to
+# show again when it is started the next time (it stops while the page is not used, see
+# ../serve.py): {"dirs": [...]}.
+SHOWN_FILE = Path.home() / ".local" / "state" / "scan_image" / "shown.json"
 GUI_FILES = {
     "/": ("scan_image/static/index.html", "text/html; charset=utf-8"),
     "/index.html": ("scan_image/static/index.html", "text/html; charset=utf-8"),
@@ -694,7 +709,8 @@ def saved_request(path):
             "erase": state.get("erase", []), "lassos": state.get("erase_lassos", []),
             "keep": state.get("keep_strokes", []), "keep_areas": state.get("keep_areas", []),
             "local": state.get("highlight_areas", []), "pen": state.get("pen_strokes", []),
-            "areas": state.get("move_areas", []), "crop": None if quad else crop, "quad": quad}
+            "areas": with_pastes(state.get("move_areas", []), state.get("pasted_images", []), path),
+            "crop": None if quad else crop, "quad": quad}
 
 
 def link_path(path, name):
@@ -744,7 +760,7 @@ def source_box(box, areas, shape):
     moved into it comes from."""
     need = tuple(box)
     for area in reversed(areas):
-        if area.get("erase"):
+        if area.get("erase") or "paste" in area:  # (a pasted image is not of the photo)
             continue
         x0, y0, x1, y1 = points_box(affine_points(area["matrix"], area["points"]), shape, 2)
         if max(x0, need[0]) < min(x1, need[2]) and max(y0, need[1]) < min(y1, need[3]):
@@ -766,39 +782,28 @@ def move_areas(alpha, color, origin, areas):
     over the ink that is there; what lands outside the part is lost. One with
     `copy` set leaves the ink where it was, too. One with `erase` set has no
     matrix: its ink is only taken out. Each works on the
-    image as the ones before it left it.
+    image as the ones before it left it. One with `paste` is a pasted image
+    (see pasted_planes): the picture in the file `image` is put down, as it
+    is, where the matrix takes its pixels, over the ink that is there then;
+    the areas after it move and erase it like the rest.
     """
     shape, (ox, oy) = alpha.shape, origin
-    for area in areas:
-        pts = np.asarray(area["points"], float) - (ox, oy)
-        x0, y0, x1, y1 = points_box(pts, shape)
-        if x1 <= x0 or y1 <= y0:
-            continue
-        win = (slice(y0, y1), slice(x0, x1))
-        inside = polygon_mask((y1 - y0, x1 - x0), pts - (x0, y0))
-        piece = np.where(inside, alpha[win], 0).astype(np.float32)
-        if not area.get("copy"):
-            alpha[win][inside] = 0
-        if area.get("erase") or not piece.any():
-            continue
-        # The matrix for points counted from the part's corner.
-        a, b, c, d, e, f = area["matrix"]
-        m = (a, b, a * ox + b * oy + c - ox, d, e, d * ox + e * oy + f - oy)
+
+    def put(planes, m, x0, y0, pts):
+        """Put the `planes` (opacity, and the colours multiplied by it) of a
+        piece whose corner is at x0,y0 down where matrix `m` (for points
+        counted from the part's corner) takes its outline `pts`."""
         dx0, dy0, dx1, dy1 = points_box(affine_points(m, pts), shape, 2)
         if dx1 <= dx0 or dy1 <= dy0:
-            continue
+            return
         # Each pixel of where it goes, counted from that box's corner, comes
         # from this point of the piece, counted from its corner.
         ia, ib, ic, id_, ie, if_ = affine_inverse(m)
         coeffs = (ia, ib, ia * dx0 + ib * dy0 + ic - x0,
                   id_, ie, id_ * dx0 + ie * dy0 + if_ - y0)
-        # Colour multiplied by opacity, so that clear pixels do not bleed in.
-        planes = [piece]
-        if color is not None:
-            planes += [color[win][..., ch] * piece for ch in range(3)]
         # Scaled down a lot, it is smoothed first, for the detail that the
         # resampling would otherwise turn into noise.
-        scale = float(np.sqrt(abs(a * e - b * d)))
+        scale = float(np.sqrt(abs(m[0] * m[4] - m[1] * m[3])))
         sigma = 0.5 * (1 / scale - 1) if scale < 0.75 else 0
 
         def warp(plane):
@@ -820,6 +825,158 @@ def move_areas(alpha, color, origin, areas):
                 there[..., ch] = np.where(top > 0, np.clip(mixed.round(), 0, 255),
                                           there[..., ch])
         alpha[dst] = out
+
+    for area in areas:
+        if "paste" in area:
+            planes = pasted_planes(area.get("image"))
+            if planes is None:
+                continue
+            a, b, c, d, e, f = area["matrix"]
+            ph, pw = planes[0].shape
+            put(planes if color is not None else planes[:1], (a, b, c - ox, d, e, f - oy),
+                0, 0, corners((pw, ph)))
+            continue
+        pts = np.asarray(area["points"], float) - (ox, oy)
+        x0, y0, x1, y1 = points_box(pts, shape)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        win = (slice(y0, y1), slice(x0, x1))
+        inside = polygon_mask((y1 - y0, x1 - x0), pts - (x0, y0))
+        piece = np.where(inside, alpha[win], 0).astype(np.float32)
+        if not area.get("copy"):
+            alpha[win][inside] = 0
+        if area.get("erase") or not piece.any():
+            continue
+        # The matrix for points counted from the part's corner.
+        a, b, c, d, e, f = area["matrix"]
+        m = (a, b, a * ox + b * oy + c - ox, d, e, d * ox + e * oy + f - oy)
+        # Colour multiplied by opacity, so that clear pixels do not bleed in.
+        planes = [piece]
+        if color is not None:
+            planes += [color[win][..., ch] * piece for ch in range(3)]
+        put(planes, m, x0, y0, pts)
+
+
+# Pasted images -------------------------------------------------------------------
+#
+# A picture that is pasted (or dropped) into an image goes into it as it is:
+# nothing cleans it. It is put down among the moved areas (see move_areas),
+# so what is done to the image after it is done to it too. Its file, a PNG
+# named by what is in it, is in ~/.cache until the image is committed with
+# it, and from then on next to the image, in .edit_image_originals/pasted/.
+
+PASTED_DIR = "pasted"
+PASTED_CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "scan_image" / PASTED_DIR
+PASTED_NAME = re.compile(r"[0-9a-f]{16,64}\.png")
+
+
+def pasted_path(path, file):
+    """Where the pasted image called `file` of image `path` is: next to the
+    image, or not committed yet. None if `file` is no name of one."""
+    if not isinstance(file, str) or not PASTED_NAME.fullmatch(file):
+        return None
+    kept = originals_dir(path) / PASTED_DIR / file
+    return kept if kept.exists() else PASTED_CACHE / file
+
+
+def keep_pasted(data):
+    """Take a picture (the bytes of an image file) in as a pasted image:
+    returns the name of its file and its size (w, h). ValueError if it is
+    no picture."""
+    try:
+        image = Image.open(io.BytesIO(data))
+        image = ImageOps.exif_transpose(image).convert("RGBA")
+    except Exception as e:  # (PIL raises all sorts for what it cannot read)
+        raise ValueError(f"that is not a picture: {e}") from None
+    if max(image.size) > MAX_SIDE:
+        raise ValueError(f"the picture is {image.width} x {image.height} pixels, more than "
+                         f"{MAX_SIDE} on a side")
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    file = hashlib.sha256(buf.getvalue()).hexdigest()[:24] + ".png"
+    PASTED_CACHE.mkdir(parents=True, exist_ok=True)
+    if not (PASTED_CACHE / file).exists():
+        tmp = PASTED_CACHE / (file + ".tmp")
+        tmp.write_bytes(buf.getvalue())
+        tmp.replace(PASTED_CACHE / file)
+    return file, image.size
+
+
+_pasted = {}  # file -> (its date, its planes): the few that were last used
+
+
+def pasted_planes(file):
+    """The picture in `file` (a path) as float planes: its opacity (0-1) and
+    its red, green and blue (0-255) multiplied by that. None if it cannot be
+    read (it is then left out of the image)."""
+    try:
+        key = (str(file), os.stat(file).st_mtime_ns)
+        if _pasted.get(key[0], (None,))[0] != key[1]:
+            rgba = np.asarray(Image.open(file).convert("RGBA"), np.float32)
+            a = rgba[..., 3] / 255
+            while len(_pasted) >= 8:
+                del _pasted[next(iter(_pasted))]
+            _pasted[key[0]] = (key[1], [a] + [rgba[..., ch] * a for ch in range(3)])
+        return _pasted[key[0]][1]
+    except (OSError, TypeError, ValueError) as e:
+        print(f"warning: pasted image {file} is left out: {e}", file=sys.stderr)
+        return None
+
+
+def as_paste(value):
+    """`value` as a pasted image (a dict with its `file`, its `size`, the
+    `matrix` that puts it down and how many of the moved areas it comes
+    `after`), or None if it is not one."""
+    if not isinstance(value, dict) or not isinstance(value.get("file"), str) \
+            or not PASTED_NAME.fullmatch(value["file"]):
+        return None
+    try:
+        w, h = (int(v) for v in value.get("size"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    try:
+        after = max(int(value.get("after")), 0)
+    except (TypeError, ValueError, OverflowError):
+        after = 1 << 30  # (after them all)
+    matrix = as_area({"points": [[0, 0], [1, 0], [0, 1]], "matrix": value.get("matrix")})
+    if not matrix or not 0 < w <= MAX_SIDE or not 0 < h <= MAX_SIDE:
+        return None
+    return {"file": value["file"], "size": [w, h], "matrix": matrix["matrix"], "after": after}
+
+
+def with_pastes(areas, pastes, path=None):
+    """The moved `areas` with the pasted images `pastes` (see as_paste)
+    among them, each where it comes (as move_areas takes them; for image
+    `path`, with where its file is)."""
+    out, pastes = [], sorted(pastes, key=lambda k: min(k["after"], len(areas)))  # (stable)
+    for n in range(len(areas) + 1):
+        while pastes and min(pastes[0]["after"], len(areas)) == n:
+            k = pastes.pop(0)
+            w, h = k["size"]
+            out.append({"paste": k["file"], "size": [w, h], "matrix": k["matrix"],
+                        "points": [[0, 0], [w, 0], [w, h], [0, h]],
+                        **({"image": pasted_path(path, k["file"])} if path else {})})
+        out.extend(areas[n:n + 1])
+    return out
+
+
+def found_pastes(areas, path):
+    """`areas` (see with_pastes) with where the files of the pasted images
+    among them are, for image `path`."""
+    return [{**k, "image": pasted_path(path, k["paste"])} if "paste" in k else k for k in areas]
+
+
+def without_pastes(areas):
+    """What with_pastes put together, apart again: the moved areas, and the
+    pasted images."""
+    moved, pastes = [], []
+    for k in areas:
+        if "paste" in k:
+            pastes.append({"file": k["paste"], "size": list(k["size"]),
+                           "matrix": list(k["matrix"]), "after": len(moved)})
+        else:
+            moved.append(k)
+    return moved, pastes
 
 
 # Pen strokes --------------------------------------------------------------------
@@ -1472,7 +1629,8 @@ class Photo:
 
         For the GUI, `view` (see view_region) asks for only the part that
         shows, no finer than the screen, and without the pen strokes (which
-        the GUI draws itself). Returns the image, the part x0,y0,x1,y1 of the
+        the GUI draws itself; with them if its `pen` is set, as for an image
+        that is added to another, where they only show). Returns the image, the part x0,y0,x1,y1 of the
         whole output that it shows, and the whole output's size (w, h).
         """
         if quad is not None and quad_box(quad):
@@ -1503,6 +1661,13 @@ class Photo:
         image = on_background(image, settings["background"])
         if view is None and pen:
             image = draw_pen(image, pen, output_map(crop, quad, size))
+        elif pen and view.get("pen"):
+            # (As they show at that size: a stroke's width is in the output's pixels.)
+            to = output_map(crop, quad, size)
+            image = draw_pen(image, [{**s, "width": s["width"] / k,
+                                      **({"feather": s["feather"] / k} if s.get("feather") else {})}
+                                     for s in pen],
+                             lambda points: (to(points) - region[:2]) / k)
         return image, region, size
 
 
@@ -1649,6 +1814,13 @@ def commit(path, image, settings, erase, crop, gui=None, quad=None, lassos=(), k
                              "another image; rename one of them first")
     tmp = target.with_name(target.name + ".tmp")
     image.save(tmp, format="PNG", optimize=True)
+    # The pasted images are kept next to the image from now on.
+    for k in areas:
+        kept = originals_dir(path) / PASTED_DIR / k["paste"] if "paste" in k else None
+        if kept and not kept.exists() and k.get("image") and Path(k["image"]).is_file():
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(k["image"], kept.with_name(kept.name + ".tmp"))
+            kept.with_name(kept.name + ".tmp").replace(kept)
     if not recleaning:
         original.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(path, original)
@@ -1786,6 +1958,8 @@ def trash(files):
 #                    "matrix": [1, 0, 250, 0, 1, -40]},
 #                   {"points": [[500, 80], [560, 80], [530, 130]], "erase": true}],
 #    "linked_images": [{"name": "other.png", "matrix": [1, 0, 2100, 0, 1, 50]}],
+#    "pasted_images": [{"file": "0f3a9c2b7d1e4f5a6b7c8d9e.png", "size": [640, 480],
+#                       "matrix": [0.5, 0, 300, 0, 0.5, 900], "after": 1}],
 #    "crop": [90, 50, 1900, 1400],
 #    "crop_quad": {"corners": [[100, 50], [1900, 80], [1880, 1400], [90, 1390]],
 #                  "crop": [90, 50, 1900, 1400]},
@@ -1851,7 +2025,17 @@ def trash(files):
 # areas before it left it (an erase area drawn on the cleaned image after
 # something was moved; those drawn before are in "erase_lassos"). A version
 # that does not know them commits the image without them and leaves them in
-# the file. A crop quad (added after "crop") lists the photo positions
+# the file. "pasted_images" (added after the added images) are pictures
+# that were pasted or dropped into the image, which go into it as they are,
+# uncleaned (see move_areas): each its "file" (a PNG named by what is in it,
+# in .edit_image_originals/pasted/ next to the image; one that is not there
+# is left out of the image and stays in the list), the "size" (w, h) of
+# that picture, the "matrix" that takes a pixel of it to a photo point, and
+# "after": how many of the moved areas are done before it is put down (more
+# than there are: after them all), so that those made since move and erase
+# it too. A version that does not know them commits the image without them
+# and leaves them in the file; if it changed the moved areas, "after" still
+# counts them as they are then. A crop quad (added after "crop") lists the photo positions
 # of the output's top-left, top-right, bottom-right and bottom-left corners.
 # Versions that know quads write the box around it as "crop", for versions
 # that do not, and repeat that box inside "crop_quad": if the two differ, an
@@ -2109,6 +2293,8 @@ def saved_state(path):
             k["feather"] = lost[stroke_sign(k)]
     areas = data.get("move_areas")
     areas = [k for k in map(as_area, areas if isinstance(areas, list) else []) if k]
+    pastes = data.get("pasted_images")
+    pastes = [k for k in map(as_paste, pastes if isinstance(pastes, list) else []) if k]
     links = data.get("linked_images")
     links = [{**k, "name": shown(link_path(path, k["name"]))}
              for k in map(as_link, links if isinstance(links, list) else []) if k]
@@ -2120,7 +2306,8 @@ def saved_state(path):
     return {"settings": settings, "erase": erase, "erase_lassos": lassos,
             "keep_strokes": keep, "keep_areas": keep_areas, "highlight_strokes": marks,
             "highlight_areas": local,
-            "pen_strokes": pen, "move_areas": areas, "linked_images": links, "crop": crop,
+            "pen_strokes": pen, "move_areas": areas, "pasted_images": pastes,
+            "linked_images": links, "crop": crop,
             "crop_quad": quad, "gui": gui if isinstance(gui, dict) else {},
             "committed": data.get("committed")}
 
@@ -2135,8 +2322,10 @@ def save_state(path, settings, erase, crop, gui=None, quad=None, lassos=(), keep
                pen=(), areas=(), keep_areas=(), highlights=(), local=(), links=()):
     """Save what image `path` was committed with, keeping fields of an
     existing record that this version does not know. With a crop `quad`,
-    `crop` is the box around it."""
+    `crop` is the box around it. The pasted images are among `areas` (see
+    with_pastes)."""
     old = load_saved(path) or {}
+    areas, pastes = without_pastes(areas)
     data = {"format": SAVED_FORMAT}  # first in the file
     data.update((k, v) for k, v in old.items() if k != "format")
     data["written_by"] = "edit_image"
@@ -2166,6 +2355,11 @@ def save_state(path, settings, erase, crop, gui=None, quad=None, lassos=(), keep
     six = lambda v: int(v) if (v := round(float(v), 6)).is_integer() else v
     data["linked_images"] = [{"name": os.path.relpath(k["path"], path.parent),
                               "matrix": [six(v) for v in k["matrix"]]} for k in links]
+    data["pasted_images"] = [{"file": k["file"], "size": k["size"],
+                              "matrix": [six(v) for v in k["matrix"]], "after": k["after"]}
+                             for k in pastes]
+    if not pastes and "pasted_images" not in old:
+        del data["pasted_images"]
     data["move_areas"] = [
         {"points": [[json_number(v) for v in p] for p in k["points"]],
          **({"erase": True} if k.get("erase") else
@@ -2203,8 +2397,10 @@ class Session:
 
     CACHED = 4  # flattened photos kept, the most recently used
 
-    def __init__(self, dirs, start=None):
+    def __init__(self, dirs, start=None, remember=None):
         self.dirs = list(dirs)
+        self.remember = remember  # the file to note the directories in, see SHOWN_FILE
+        self.noted()
         self.cache = {}  # name -> (source path, mtime, paper_px, Photo)
         self.lock = threading.Lock()
         self.opening = threading.Lock()  # held while a photo is flattened
@@ -2302,6 +2498,33 @@ class Session:
             self.cache.pop(name, None)
         return self.figures(), kept
 
+    def noted(self):
+        """Note the directories in the file that remembers them, if there is one."""
+        if not self.remember:
+            return
+        try:
+            self.remember.parent.mkdir(parents=True, exist_ok=True)
+            new = self.remember.with_name(self.remember.name + ".new")
+            new.write_text(json.dumps({"dirs": [str(Path(d).resolve()) for d in self.dirs]}) + "\n")
+            new.replace(self.remember)
+        except OSError:
+            pass  # then the next start shows the ones noted before
+
+    def show(self, dirs, start=None):
+        """Show the images of the directories `dirs` instead, starting on image `start` if it
+        is among them: what `gui scan_image PATH...` asks of the server that runs already.
+        ValueError if one is not a directory."""
+        dirs = [Path(d) for d in dirs]
+        for d in dirs:
+            if not d.is_absolute() or not d.is_dir():
+                raise ValueError(f"{d} is not a directory")
+            if in_originals(d):
+                raise ValueError(f"{d} keeps the originals of edited images")
+        self.dirs = dirs or self.dirs
+        self.figures()
+        self.start = shown(start) if start and shown(start) in self.paths else None
+        self.noted()
+
     def shown_dirs(self):
         """The directories, as the GUI names them (~ for the home)."""
         home = str(Path.home())
@@ -2318,6 +2541,7 @@ class Session:
         if not scan_images(directory):
             raise ValueError(f"There are no images in {directory}")
         self.dirs, self.start = [directory], None
+        self.noted()
         return self.figures()
 
     def open_image(self, image):
@@ -2421,6 +2645,10 @@ def parse_state(data, nested=False):
     areas = [as_area(k) for k in data.get("move_areas", [])]
     if not all(areas):
         raise ValueError("moved areas need at least 3 x,y points and a matrix of 6 numbers")
+    pastes = [as_paste(k) for k in data.get("pasted_images", [])]
+    if not all(pastes):
+        raise ValueError("pasted images need a file, a size and a matrix of 6 numbers")
+    areas = with_pastes(areas, pastes)
     links = []
     for value in [] if nested else data.get("linked_images", []):
         link = as_link(value)
@@ -2439,7 +2667,7 @@ def parse_state(data, nested=False):
         if not (np.isfinite(scale) and scale > 0 and (shows is None or (
                 len(shows) == 4 and all(np.isfinite(v) for v in shows)))):
             raise ValueError("the view needs a scale and a box of 4 numbers")
-        view = {"scale": scale, "box": shows}
+        view = {"scale": scale, "box": shows, "pen": view.get("pen") is True}
     crop = data.get("crop")
     if crop is not None and not (crop := as_box(crop)):
         raise ValueError("the crop box needs 4 numbers")
@@ -2559,6 +2787,30 @@ def make_handler(session):
                 except (ValueError, OSError) as e:
                     self.send_json({"error": str(e)}, 400)
                 return
+            if url.path == "/api/paste":
+                # A picture to paste into an image (the body is its file):
+                # it is kept, and the reply says under what name.
+                try:
+                    file, size = keep_pasted(body)
+                    self.send_json({"file": file, "size": list(size)})
+                except (ValueError, OSError) as e:
+                    self.send_json({"error": str(e)}, 400)
+                return
+            if url.path == "/api/show":
+                # Show the images of the directories "dirs" (absolute paths) instead,
+                # starting on the image at path "start": `gui scan_image PATH...` asks
+                # this, of the server whose page is at http://scan_image.localhost.
+                try:
+                    asked = json.loads(body or b"{}")
+                    dirs = asked.get("dirs") if isinstance(asked, dict) else None
+                    if not isinstance(dirs, list) or not all(isinstance(d, str) for d in dirs):
+                        raise ValueError("dirs is a list of paths")
+                    start = asked.get("start")
+                    session.show(dirs, Path(start) if isinstance(start, str) and start else None)
+                    self.send_json({"dirs": session.shown_dirs(), "start": session.start})
+                except (ValueError, OSError) as e:
+                    self.send_json({"error": str(e)}, 400)
+                return
             if url.path == "/api/delete":
                 # The image goes to the trash; the reply lists those left.
                 try:
@@ -2582,6 +2834,7 @@ def make_handler(session):
                     req[k] for k in ("name", "settings", "erase", "lassos", "crop", "quad",
                                      "keep"))
                 keep_areas = req["keep_areas"]
+                req["areas"] = found_pastes(req["areas"], session.path(name))
                 photo = session.photo(name, settings["paper_px"])
                 if url.path == "/api/blobs":
                     # Sizes of all solid blobs, ignoring min_area, for the
@@ -2634,7 +2887,7 @@ def make_handler(session):
                     # Only what shows of the image, no finer than the
                     # screen; the reply says which part of the whole it is.
                     image, region, size = photo.render(settings, erase, lassos, keep, crop,
-                                                       quad, view=req["view"],
+                                                       quad, req["pen"], view=req["view"],
                                                        areas=req["areas"],
                                                        keep_areas=keep_areas,
                                                        local=req["local"])
@@ -2648,6 +2901,7 @@ def make_handler(session):
                         # An added image: as the page has it, or as saved.
                         there = session.path(link["name"])
                         with_ = link.get("state") or saved_request(there)
+                        with_ = {**with_, "areas": found_pastes(with_["areas"], there)}
                         return session.photo(link["name"], with_["settings"]["paper_px"]), with_
                     path = session.path(name)
                     # "Save As": another version of the image, under a name
@@ -2704,7 +2958,8 @@ SETTINGS_FOR_GUI = {k: {f: v for f, v in s.items() if f != "type"}
 
 def restart_when_changed(session, port):
     """Start this script again, in place of this server, when its file has
-    changed (and still compiles): on the same port, with the directories it
+    changed (and still compiles): on the same port (None: on the socket that
+    systemd handed over, which the new one inherits), with the directories it
     shows now, so that the page that is open goes on with the new one. The
     page keeps what is edited; reload it for changes to the page itself,
     whose files are read each time they are asked for."""
@@ -2727,29 +2982,30 @@ def restart_when_changed(session, port):
         except (SyntaxError, ValueError, OSError):
             continue  # half written, or wrong: go on as it is until it changes again
         print("gui scan_image has changed: starting it again", flush=True)
-        os.execv(sys.executable, [sys.executable, str(script), "--no-browser", "--port", str(port),
+        where = [] if port is None else ["--no-browser", "--local", "--port", str(port)]
+        os.execv(sys.executable, [sys.executable, str(script), *where,
                                   *(str(Path(d).resolve()) for d in session.dirs)])
 
 
 def run_gui(dirs, port, start=None, open_browser=True):
-    session = Session(dirs, start)
-    for p in (port, 0):  # fall back to any free port
+    """Serve the GUI's page for the images of `dirs`: on the socket that
+    systemd handed over if it started this (see ../serve.py; with no `dirs`
+    then, those shown last, or else the home directory's), or on `port` of
+    127.0.0.1 (any free one if it is taken) until Ctrl+C."""
+    hosted = serve.activated() is not None
+    if hosted and not dirs:
         try:
-            server = ThreadingHTTPServer(("127.0.0.1", p), make_handler(session))
-            break
-        except OSError:
-            continue
-    url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"gui scan_image running at {url} (Ctrl+C to stop)",
-          flush=True)
-    if open_browser:
-        webbrowser.open(url)
-    threading.Thread(target=restart_when_changed, args=(session, server.server_address[1]),
+            dirs = [Path(d) for d in json.loads(SHOWN_FILE.read_text())["dirs"]]
+            dirs = [d for d in dirs if d.is_absolute() and d.is_dir()]
+        except (OSError, ValueError, KeyError, TypeError):
+            dirs = []
+        dirs = dirs or [Path.home()]
+    session = Session(dirs, start, SHOWN_FILE if hosted else None)
+    server = serve.start("scan_image", make_handler(session), port, or_any=True)
+    threading.Thread(target=restart_when_changed,
+                     args=(session, None if hosted else server.server_address[1]),
                      daemon=True).start()
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+    server.run("Image Scanner", open_browser)
     server.server_close()
 
 
@@ -2959,8 +3215,11 @@ def main():
                         help="photo positions of the output's top-left, top-right, "
                              "bottom-right and bottom-left corners; the region is "
                              "resampled into a rectangle (overrides --crop)")
-    parser.add_argument("--port", type=int, default=8765,
-                        help="GUI port (default: %(default)s; any free port if taken)")
+    parser.add_argument("--local", action="store_true",
+                        help="GUI: serve the page from this command until Ctrl+C, instead of "
+                             "showing the images in the page at http://scan_image.localhost")
+    parser.add_argument("--port", type=int,
+                        help="GUI, with --local: its port (default: 8765; any free port if taken)")
     parser.add_argument("--no-browser", action="store_true",
                         help="GUI: do not open a browser window")
     args = parser.parse_args()
@@ -2999,8 +3258,22 @@ def main():
                 sys.exit(f"error: {arg}: {e}")
         return
 
+    if serve.activated() and not args.paths:
+        run_gui([], None)  # started by systemd for http://scan_image.localhost
+        return
     dirs, start = gui_dirs(args.paths)
-    run_gui(dirs, args.port, start, open_browser=not args.no_browser)
+    if not (args.local or args.port) and serve.hosted():
+        # The page is served already: have it show these images.
+        try:
+            status, reply = serve.ask("scan_image", "POST", "/api/show", json.dumps(
+                {"dirs": [str(d) for d in dirs], "start": str(start) if start else None}), timeout=60)
+            if status != 200:
+                raise OSError(json.loads(reply).get("error", f"HTTP status {status}"))
+        except (OSError, ValueError, AttributeError) as e:
+            sys.exit(f"gui scan_image: http://scan_image.localhost can't show that: {e}")
+        serve.open_page("scan_image", "Image Scanner", not args.no_browser)
+        return
+    run_gui(dirs, args.port or 8765, start, open_browser=not args.no_browser)
 
 
 if __name__ == "__main__":

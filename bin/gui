@@ -5,8 +5,16 @@
 # what `gui NAME` runs, with the arguments after the name. A tool's description is the line
 # "# gui: ..." near the top of that file.
 #
-# Usage: gui NAME [ARGS...]   Start tool NAME (gui NAME --help says what it takes).
-#        gui list             List the tools, each with a short description.
+# The page of tool NAME is at http://NAME.localhost at any time, and the list of them at
+# http://gui.localhost: ui/router.py passes a request on to the tool, which the user unit
+# gui@NAME.socket starts with this command (provision sets it up, see set_up_gui_pages). So
+# `gui NAME` from a shell only opens that page. A tool stops by itself while its page isn't
+# used, see ui/serve.py. Where that isn't set up, or with --local, `gui NAME` serves the page
+# itself until Ctrl+C.
+#
+# Usage: gui                  Open the list of the tools, http://gui.localhost.
+#        gui NAME [ARGS...]   Open tool NAME (gui NAME --help says what it takes).
+#        gui list            List the tools, each with a short description.
 #        gui help             This help, with the tools.
 #
 # Author: Danylo Malyuta, 2026.
@@ -32,6 +40,15 @@ entry() {
 	done
 }
 
+# What tool $1 needs and this machine lacks, or nothing: the pattern of the line
+# "# gui-if: PATTERN" of its file, if no file matches it (a tool about the battery, on a machine
+# without one). Such a tool is not listed and not started, and ui/router.py refuses its page.
+missing() {
+	local needs
+	needs=$(sed -n '1,40s/^# gui-if: *//p' "$(entry "$1")" | head -n 1)
+	[ -z "$needs" ] || compgen -G "$needs" >/dev/null || echo "$needs"
+}
+
 # The tools, one to a line, each with its description.
 list() {
 	local dir tool about width=0
@@ -39,6 +56,7 @@ list() {
 	for dir in "$here"/ui/*/; do
 		tool=$(basename "$dir")
 		[ -n "$(entry "$tool")" ] || continue
+		[ -z "$(missing "$tool")" ] || continue
 		tools+=("$tool")
 		[ ${#tool} -gt $width ] && width=${#tool}
 	done
@@ -53,7 +71,8 @@ usage() {
 		${bold}gui${off}: the tools that show a web page in the browser
 
 		Usage:
-		  gui NAME [ARGS...]   Start tool NAME (gui NAME --help says what it takes)
+		  gui                  Open the list of the tools, http://gui.localhost
+		  gui NAME [ARGS...]   Open tool NAME (gui NAME --help says what it takes)
 		  gui list             List the tools
 		  gui help             This help
 
@@ -61,11 +80,19 @@ usage() {
 	END
 	list
 	echo
-	echo "${dim}Each one starts a small local server and opens its page. It runs until Ctrl+C.${off}"
+	echo "${dim}Each one's page is at http://NAME.localhost at any time, which gui NAME opens. With"
+	echo "--local, or where provision hasn't set that up, it serves the page itself until Ctrl+C.${off}"
 }
 
 case "${1:-}" in
 	"")
+		# The list of the tools as a page, if the pages are set up: only then does the router
+		# (ui/router.py) answer there.
+		if [ "$(curl -s -m 3 -H 'Host: gui.localhost' http://127.0.0.1/ping 2>/dev/null)" = gui ]; then
+			echo "The tools are at http://gui.localhost/"
+			xdg-open http://gui.localhost/ >/dev/null 2>&1 &
+			exit
+		fi
 		usage >&2
 		exit 2
 		;;
@@ -73,7 +100,7 @@ case "${1:-}" in
 		usage
 		;;
 	list)
-		echo "${bold}Tools with a web page${off} ${dim}(gui NAME starts one)${off}"
+		echo "${bold}Tools with a web page${off} ${dim}(gui NAME opens one)${off}"
 		echo
 		list
 		;;
@@ -87,6 +114,11 @@ case "${1:-}" in
 			echo "gui: no tool called '$tool'. The tools are:" >&2
 			list >&2
 			exit 2
+		fi
+		lacks=$(missing "$tool")
+		if [ -n "$lacks" ]; then
+			echo "gui: $tool has nothing to show on this machine: there is no $lacks" >&2
+			exit 1
 		fi
 		exec python3 "$file" "$@"
 		;;

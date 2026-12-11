@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # gui: How regularly the screen is refreshed, over time, and when that is recorded
-"""Local web page of how regularly the screen is refreshed, started by gui refresh_stats.
+"""Local web page of how regularly the screen is refreshed, at http://refresh_stats.localhost:
+gui refresh_stats opens it.
 
-Serves the page in static/ on 127.0.0.1 and opens it in the browser. The page shows what
+Serves the page in static/ (see ../serve.py for how and when). The page shows what
 collector.py (the user unit refresh-monitor.service) recorded into ~/.cache/refresh_stats, see
 there for the files: a boot's last 10 hours of frames by the second (not for a boot of over a
 month ago), or a whole boot by the minute,
@@ -27,13 +28,15 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import time
-import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))  # for serve.py, which the tools share
+
+import serve
+
 STATIC = os.path.join(HERE, "static")
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -310,8 +313,10 @@ def main():
                "More in `man gui-refresh_stats`.")
     p.add_argument("mode", nargs="?", choices=list(MODES), metavar="always|efficient|off",
                    help="set when the recording is made, and exit (see below)")
-    p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)")
-    p.add_argument("--dir", default=DATA, help="the recordings (default: ~/.cache/refresh_stats)")
+    p.add_argument("--local", action="store_true",
+                   help="serve the page from this command until Ctrl+C, not at http://refresh_stats.localhost")
+    p.add_argument("--port", type=int, default=0, help="with --local: port on 127.0.0.1 (default: any free one)")
+    p.add_argument("--dir", default=DATA, help="the recordings (default: ~/.cache/refresh_stats; another implies --local)")
     p.add_argument("--no-browser", action="store_true", help="only print the address")
     p.add_argument("--dump", action="store_true", help="print the boots and their totals as JSON and exit")
     args = p.parse_args()
@@ -324,18 +329,11 @@ def main():
         print()
         return
     Handler.data = args.dir
-    try:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    except OSError as e:
-        sys.exit(f"gui refresh_stats: can't listen on port {args.port}: {e.strerror}")
-    url = f"http://127.0.0.1:{server.server_port}/"
-    print(f"Refresh stats at {url} (Ctrl+C to stop)", flush=True)
-    if not args.no_browser:
-        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print()
+    local = args.local or args.port or args.dir != DATA
+    if not local and serve.hosted():
+        serve.open_page("refresh_stats", "Refresh stats", not args.no_browser)
+        return
+    serve.start("refresh_stats", Handler, args.port).run("Refresh stats", not args.no_browser)
 
 
 if __name__ == "__main__":

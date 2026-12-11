@@ -1,5 +1,5 @@
 [Unit]
-Description=Syncthing web UI at http://syncthing.localhost, see provision
+Description=The pages at http://NAME.localhost (the gui tools, Syncthing), see provision
 
 [Socket]
 ListenStream=127.0.0.1:80

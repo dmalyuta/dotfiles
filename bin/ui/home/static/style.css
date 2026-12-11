@@ -1,0 +1,43 @@
+/* What only the list of the tools (http://gui.localhost) needs, on top of ../../theme.css: the
+   title at the top and the buttons in the middle of the window, one under the other. */
+:root {
+  /* The colours that go round a button that is pointed at. */
+  --glow: var(--critical), var(--cat-5), var(--good), var(--cat-1), var(--cat-3), var(--critical);
+}
+/* (The middle of the whole window, not of what the title leaves of it: the title stands over
+   the page, and the buttons keep as far from the bottom as they do from the top, clear of it.) */
+.top { position: absolute; left: 0; right: 0; justify-content: center; padding-top: 32px; }
+main { min-height: 100vh; padding: 96px 16px; align-items: center; justify-content: center; }
+/* (As wide as the widest of them.) */
+nav { display: inline-flex; flex-direction: column; gap: 16px; }
+
+/* A button: a link, whose label (a span) is its face. Pointed at, the colours of --glow light
+   up around it where the mouse is, and follow it: a ring at its edge (::before) and their glow
+   (::after), both behind the face, of which only the part near the mouse shows (the mask, at
+   --x --y: the page sets them, see app.js; any opaque colour shows, so the page's). Reached
+   with Tab, that is its middle. */
+.go {
+  --x: 50%; --y: 50%;
+  position: relative; isolation: isolate; display: block; border-radius: 999px; color: var(--text-1); text-decoration: none; outline: 0;
+}
+.go span {
+  display: block; padding: 12px 36px; border-radius: inherit; text-align: center; white-space: nowrap;
+  font-size: 17px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--border);
+}
+.go::before, .go::after {
+  content: ""; position: absolute; z-index: -1; inset: -1px; border-radius: inherit; pointer-events: none;
+  background: conic-gradient(var(--glow)); opacity: 0; transition: opacity 0.2s;
+  mask-image: radial-gradient(circle 120px at calc(var(--x) + 1px) calc(var(--y) + 1px), var(--page) 40%, transparent);
+}
+/* (The glow spreads beyond the button, and a mask cuts off what is outside its box: so the box
+   is that much larger all around, with the colours only in its middle, the button's shape.) */
+.go::after {
+  --room: 40px;
+  inset: calc(-3px - var(--room)); padding: var(--room); background-clip: content-box; filter: blur(12px);
+  mask-image: radial-gradient(circle 150px at calc(var(--x) + 3px + var(--room)) calc(var(--y) + 3px + var(--room)), var(--page) 45%, transparent);
+}
+.go:hover::before, .go:focus-visible::before { opacity: 1; }
+.go:hover::after, .go:focus-visible::after { opacity: 0.75; }
+
+/* What a button leads to, beside it: only the text. */
+#tip { background: none; border: 0; box-shadow: none; padding: 0; max-width: 300px; font-size: 14px; color: var(--text-2); }

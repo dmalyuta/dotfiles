@@ -2,7 +2,8 @@
 
 ## Web pages: one theme
 
-A script that shows a web page (`gui sleep_stats`, `gui refresh_stats`, `gui scan_image`) uses the
+A script that shows a web page (`gui sleep_stats`, `gui refresh_stats`, `gui scan_image`, and the
+list of them at http://gui.localhost) uses the
 default theme, `bin/ui/theme.css`: dark, cards on a near-black page, the same type sizes, buttons,
 form controls, tiles, tables, legends and tooltip everywhere.
 
@@ -55,6 +56,11 @@ form controls, tiles, tables, legends and tooltip everywhere.
 - A tool's options that are not about one image (sizes, shapes, a palette) are the same for
   every image and remembered in a cookie, not in localStorage: that is kept per port, and a
   page is on another port when its usual one is taken.
+- The view of what a tool works on (how far it is zoomed, and where it is panned to) is the
+  user's: only they change it. The page sets it once, when the thing is opened for the first
+  time in a session (to all of it); after that undo and redo, a change to it, going to another
+  one and back, and a reload of the page all leave the view as it was (kept in sessionStorage).
+  To see all of it again is a command of the user's (`gui scan_image`: Fit to Window, F).
 - A canvas takes its colours from the same variables (read with `getComputedStyle`), also what it
   draws over an image (`--paper`, `--shade`, `--handle`, and the pens to draw on it with,
   `--pen-1` to `--pen-8`).
@@ -63,10 +69,33 @@ form controls, tiles, tables, legends and tooltip everywhere.
 - One command, `bin/gui`, starts them all: `gui NAME` runs the tool in `bin/ui/NAME/` with the
   arguments after it, `gui list` lists the tools and `gui help` says so. A new tool needs no
   change to `bin/gui`, only its directory, and no command of its own in `bin/`.
+- A tool's page is at `http://NAME.localhost` at any time, with no command left running, and
+  the list of the pages at `http://gui.localhost` (`bin/ui/home/static/`: only the title and, in the
+  middle of the window, a button for each, an `a.go`, what it is in its `data-tip`, which
+  shows beside it as plain text; another program's page is listed in `PAGES` of
+  `bin/ui/router.py`, and the order is its `ORDER`). `bin/ui/router.py` passes a request on by its name, and starts the
+  tool for it (the user units `gui-router.socket` and `gui@NAME.socket` in
+  `config/systemd-user`, behind `scripts/systemd/gui-proxy.socket` on port 80; provision's
+  `set_up_gui_pages`). A new tool needs none of this changed, only its directory. `gui NAME`
+  from a shell opens that page; with `--local` (or where this is not set up) it serves the
+  page itself on a port of 127.0.0.1 until Ctrl+C, as the tests do.
+- Nothing runs or asks for anything while no page is looked at. A tool's server gets its
+  socket and its main loop from `bin/ui/serve.py` (`serve.start(NAME, Handler).run(TITLE)`),
+  which stops it after 10 minutes without a request (the next one starts it again), and
+  refuses requests that are not its own page's. So a server keeps nothing in memory that it
+  can't read again when it starts (`gui scan_image` notes the directories it shows in
+  `~/.local/state/scan_image/shown.json`), and a page asks its server for something over and
+  over only while it is in use: its tab shows, in the window that has the keyboard (not
+  `document.hidden`, and `document.hasFocus()`). Back in use, it catches up at once, to what
+  it would show had it been in use all along, in the view it was left with.
 - The layout follows the existing pages: `gui NAME` runs `bin/ui/NAME/server.py`, which serves
-  `bin/ui/NAME/static/` (`index.html`, `style.css`, `app.js`) on 127.0.0.1 and opens the browser.
+  `bin/ui/NAME/static/` (`index.html`, `style.css`, `app.js`).
   It has a line `# gui: ...` near its top that says in a few words what it shows (`gui list`
-  prints these), and names itself `gui NAME` in its help and messages.
+  prints these, and the list at `http://gui.localhost` shows them as the tips, under the
+  page's `<title>`), and names itself `gui NAME` in its help and messages. A tool that has
+  nothing to show on some machines has a line `# gui-if: PATTERN` after it: where no
+  file matches the pattern (`gui sleep_stats`, without a battery), the tool is in neither
+  list, `gui NAME` does not start it and its page is refused.
   `gui scan_image` is the exception: it is `bin/ui/scan_image/scan_image.py` (a `NAME.py` goes
   before `server.py`), one Python script, which also works without the page (`--batch`), and
   serves `bin/ui/scan_image/static/` itself.

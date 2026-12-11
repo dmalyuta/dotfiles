@@ -1,0 +1,9 @@
+# The socket that the gui tool %i serves its page on, http://%i.localhost: starts the tool
+# (gui@%i.service) when its page is asked for. Not enabled: the dotfiles' bin/ui/router.py
+# starts this the first time that page is asked for, so a new tool needs no setting up.
+[Unit]
+Description=Page of gui %i, at http://%i.localhost
+
+[Socket]
+ListenStream=%t/gui/%i.sock
+SocketMode=0600

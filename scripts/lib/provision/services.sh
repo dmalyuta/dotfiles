@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034,SC2154 # shares variables with provision and its other libraries
 #
 # provision's configuration of apps and services: OpenRGB, OBS and its webcam microphone,
-# Grafana, Syncthing, Flameshot and the system journal.
+# Grafana, Syncthing, the pages at http://NAME.localhost, Flameshot and the system journal.
 
 configure_openrgb() {
 	sudo modprobe -a i2c-dev i2c-piix4
@@ -109,28 +109,52 @@ EOF
 }
 
 # Syncthing, as a user service. Its web UI is on 127.0.0.1:8384, and also at
-# http://syncthing.localhost through a loopback-only proxy from port 80, see
-# scripts/systemd/syncthing-gui-proxy.* (Syncthing takes *.localhost as local, so its check
-# against DNS rebinding stays on). Sets $syncthing_changed if this run set any of it up.
+# http://syncthing.localhost, see set_up_gui_pages (Syncthing takes *.localhost as local, so its
+# check against DNS rebinding stays on). Sets $syncthing_changed if this run set it up.
 set_up_syncthing() {
-	local b unit proxy_changed=
 	systemctl --user -q is-enabled syncthing.service 2>/dev/null || syncthing_changed=1
 	systemctl --user enable --now syncthing.service
-	for unit in syncthing-gui-proxy.socket syncthing-gui-proxy.service; do
+}
+
+# The pages at http://NAME.localhost: those of the gui tools (bin/ui), the list of them at
+# http://gui.localhost, and Syncthing's. A browser asks this machine's port 80 for them. There a
+# loopback-only proxy listens, scripts/systemd/gui-proxy.*, and passes everything on to the user
+# unit gui-router.socket (config/systemd-user), bin/ui/router.py: that tells the pages apart by
+# name, and starts a tool when its page is asked for (gui@NAME.socket). Nothing of it runs while
+# no page is used. Sets $gui_pages_changed if this run set any of it up.
+set_up_gui_pages() {
+	local b unit proxy_changed=
+	mkdir -p ~/.config/systemd/user
+	for unit in gui-router.socket gui-router.service gui@.socket gui@.service; do
+		[ "$(readlink ~/.config/systemd/user/$unit)" = "$dotfiles/config/systemd-user/$unit" ] && continue
+		ln -sf "$dotfiles/config/systemd-user/$unit" ~/.config/systemd/user/
+		gui_pages_changed=1
+	done
+	systemctl --user daemon-reload
+	systemctl --user enable -q --now gui-router.socket
+	# The proxy was Syncthing's alone before, under another name: that one gives up the port.
+	for unit in syncthing-gui-proxy.service syncthing-gui-proxy.socket; do
+		[ -e /etc/systemd/system/$unit ] || continue
+		sudo systemctl disable -q --now $unit 2>/dev/null
+		sudo rm -f /etc/systemd/system/$unit
+		proxy_changed=1
+	done
+	for unit in gui-proxy.socket gui-proxy.service; do
 		install_script_file "systemd/$unit" "/etc/systemd/system/$unit" && proxy_changed=1
 	done
 	# SELinux lets the proxy use only a few ports: these booleans let it listen on 80 and connect
-	# to 8384.
+	# to the router's.
 	for b in systemd_socket_proxyd_bind_any systemd_socket_proxyd_connect_any; do
 		[ "$(getsebool "$b" 2>/dev/null)" = "$b --> on" ] ||
 			{ sudo setsebool -P "$b" 1 && proxy_changed=1; }
 	done
 	if [ -n "$proxy_changed" ]; then
 		sudo systemctl daemon-reload
-		sudo systemctl restart syncthing-gui-proxy.socket
-		syncthing_changed=1
+		sudo systemctl stop gui-proxy.service 2>/dev/null
+		sudo systemctl restart gui-proxy.socket
+		gui_pages_changed=1
 	fi
-	sudo systemctl enable --now syncthing-gui-proxy.socket
+	sudo systemctl enable --now gui-proxy.socket
 }
 
 # Record how regularly the screen is refreshed, in the background, for gui refresh_stats to show:

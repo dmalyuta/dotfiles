@@ -64,6 +64,33 @@ ask_fedora_upgrade() {
 	fi
 }
 
+# Ask whether to install MATLAB, unless it is installed: the release of packages.toml's [matlab]
+# table, with the toolboxes there. With a newer release out than that, offer it, as for a held
+# package: a yes writes it into packages.toml, as a change to commit, and a no is remembered for
+# that release, in $answers under matlab_skip, and not asked again (unless with -u) until another
+# is out. Sets $want_matlab, and $matlab_install and $matlab_toolboxes for install_matlab, which
+# replaces an installed MATLAB of another release.
+ask_matlab() {
+	local newest a
+	read_matlab_table
+	[ -n "$(matlab_release)" ] ||
+		ask matlab "Install MATLAB ${matlab_install%U*}? It needs a MathWorks license to run." || return 0
+	want_matlab=1
+	newest=$(newest_matlab_release)
+	[[ $newest > ${matlab_install%U*} ]] || return 0
+	[ -z "$ask_again" ] && [ "${answers[matlab_skip]:-}" = "$newest" ] && return
+	read -p "MATLAB $newest is out, packages.toml has ${matlab_install%U*}. Upgrade to it? Your license has to cover it. [yN] " -r a
+	if ! [[ $a =~ ^[Yy]$ ]]; then
+		answers[matlab_skip]=$newest
+		return
+	fi
+	unset 'answers[matlab_skip]'
+	# Only the line in [matlab], up to the next table.
+	sed -i -E "/^\[matlab\]/,/^\[/ s/^(release = \")[^\"]*\"/\1$newest\"/" "$packages_toml"
+	matlab_install=$newest
+	note "MATLAB is now $newest in packages.toml: commit the change."
+}
+
 # Ask for a one-time password for enrolling the module signing key. Asked every run until the key
 # is enrolled, and only its hash is kept, for this run only.
 ask_mok_password() {
@@ -93,6 +120,8 @@ ask_questions() {
 
 	[ -x "$superluminal_dir"/Superluminal ] ||
 		{ ask superluminal "Install Superluminal profiler?" && want_superluminal=1; }
+
+	ask_matlab
 
 	# By hardware, without asking: the desktop's fan chip driver (nct6775) and OpenRGB, the ASUS
 	# laptop's tools, and cardwire for a laptop's hybrid GPU.

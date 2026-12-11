@@ -41,8 +41,10 @@ ask_held_upgrades() {
 		installed "$name" || continue
 		ver=${held_packages[$name]}
 		key=held:$name
-		# repoquery ignores versionlock, so it sees the versions that are held back.
-		newest=$(dnf -q repoquery --arch="$(uname -m)" --latest-limit=1 --qf '%{version}\n' \
+		# repoquery ignores versionlock, so it sees the versions that are held back. Given a
+		# minute: it prints nothing while it refreshes the repositories, and a name lookup of
+		# its that never returns would leave the questions waiting with nothing to see.
+		newest=$(timeout 60 dnf -q repoquery --arch="$(uname -m)" --latest-limit=1 --qf '%{version}\n' \
 			"$name" </dev/null 2>/dev/null | tail -n 1)
 		[ -n "$newest" ] && [ "$newest" != "$ver" ] &&
 			[ "$(printf '%s\n' "$ver" "$newest" | sort -V | tail -n 1)" = "$newest" ] || continue

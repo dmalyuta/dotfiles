@@ -128,6 +128,98 @@ Categories=Development;Profiling;
 EOF
 }
 
+# MATLAB, installed by MathWorks' package manager, mpm, user-owned so that toolboxes can be added
+# without sudo. Which release and which toolboxes is in packages.toml's [matlab] table. Each release is in a folder of its own, ~/.local/matlab/R2026b, as mpm can't change
+# the release of an installed one: an upgrade installs the new release next to the old one, which
+# is removed once the new one is in. mpm needs no MathWorks account: MATLAB asks to sign in to one
+# with a license when it first starts, and again after an upgrade.
+matlab_root=~/.local/matlab
+matlab_input_files=mathworks-ref-arch/matlab-dockerfile/contents/mpm-input-files
+
+# Set the release to have, $matlab_install, and its toolboxes, $matlab_toolboxes, from
+# packages.toml's [matlab] table.
+read_matlab_table() {
+	local list
+	list=$(/usr/bin/python3 -I "$dotfiles"/scripts/lib/provision/packages.py \
+		"$packages_toml" matlab) || exit
+	read -r matlab_install list <<<"$list"
+	read -ra matlab_toolboxes <<<"$list"
+}
+
+# The release of the installed MATLAB, like R2026b: the newest, should there be two. Empty if
+# there is none.
+matlab_release() {
+	local dir
+	for dir in "$matlab_root"/R20[0-9][0-9][ab]; do
+		[ -x "$dir"/bin/matlab ] && echo "${dir##*/}"
+	done | sort | tail -n 1
+}
+
+# The newest MATLAB release, from the releases that MathWorks publishes mpm's input files for.
+# Empty if offline.
+newest_matlab_release() {
+	curl -fsSL -m 15 "https://api.github.com/repos/$matlab_input_files" 2>/dev/null |
+		grep -oE '"name": *"R20[0-9]{2}[ab]"' | grep -oE 'R20[0-9]{2}[ab]' | sort | tail -n 1
+}
+
+# Install MATLAB release $matlab_install with $matlab_toolboxes (see read_matlab_table), or add the
+# toolboxes that the installed one lacks: mpm skips what is there, and is only run when the
+# toolboxes listed aren't the ones it last installed. With it in, the other releases are removed:
+# that is how a change of the release in packages.toml upgrades. An update of a release, like
+# R2026bU1, is only gone by for a new install: mpm can't update an installed one.
+install_matlab() {
+	local release=${matlab_install%U*} dir stamp products tmp fresh='' old
+	dir=$matlab_root/$release
+	stamp=$dir/.provision_products
+	products=(MATLAB "${matlab_toolboxes[@]}")
+	if [ ! -x "$dir"/bin/matlab ] || [ "$(cat "$stamp" 2>/dev/null)" != "${products[*]}" ]; then
+		[ -e "$dir" ] || fresh=1
+		tmp=$(mktemp -d)
+		# Always the latest mpm, as MathWorks says to.
+		if fetch https://www.mathworks.com/mpm/glnxa64/mpm "$tmp"/mpm 755 &&
+			"$tmp"/mpm install --release="$matlab_install" --destination="$dir" \
+				--products "${products[@]}"; then
+			echo "${products[*]}" >"$stamp"
+		else
+			failed "Could not install MATLAB $release (${products[*]}), see /tmp/mathworks_$USER.log."
+			# Not half of a new release, which would count as installed.
+			[ -z "$fresh" ] || rm -rf "$dir"
+		fi
+		rm -rf "$tmp"
+	fi
+	[ -x "$dir"/bin/matlab ] || return
+	# The libcrypt.so.1 that many of MATLAB's libraries load, Simulink's among them, and that
+	# Fedora has left out since it moved on to libcrypt.so.2.
+	installed libxcrypt-compat || sudo dnf install -y libxcrypt-compat
+	for old in "$matlab_root"/R20[0-9][0-9][ab]; do
+		[ "$old" = "$dir" ] || [ ! -d "$old" ] || rm -rf "$old"
+	done
+	# Started through a launcher of ours, which keeps the desktop's colors out of it. Simulink's
+	# windows are made with MATLAB's own Qt, which in a Plasma session takes its colors from
+	# kdeglobals: with a dark color scheme, dark panels and white text among Simulink's light
+	# ones. With the generic theme it has Qt's own light colors. Not written through the link to
+	# MATLAB's script that an earlier version put there.
+	rm -f ~/.local/bin/matlab
+	cat >~/.local/bin/matlab <<EOF
+#!/bin/sh
+QT_QPA_PLATFORMTHEME=generic exec "$dir/bin/matlab" "\$@"
+EOF
+	chmod 755 ~/.local/bin/matlab
+	cat >~/.local/share/applications/matlab.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=MATLAB
+Comment=Numerical computing
+Exec=$HOME/.local/bin/matlab -desktop
+Icon=$dir/bin/glnxa64/cef_resources/matlab_icon.png
+Terminal=false
+Categories=Development;Science;Math;
+EOF
+	[ -e "$dir"/licenses/license_info.xml ] || compgen -G "$dir/licenses/*.lic" >/dev/null ||
+		compgen -G "$HOME/.matlab/${release}_licenses/*" >/dev/null ||
+		note "MATLAB $release is installed without a license: start it and sign in to your MathWorks account."
+}
+
 # Oh My Posh, which updates itself with `oh-my-posh upgrade`.
 install_oh_my_posh() {
 	[ -x ~/.local/bin/oh-my-posh ] ||

@@ -59,8 +59,10 @@ In order:
 Asks the setup questions: whether to upgrade to a newer Fedora release, if there is one (yes by
 default, and asked every run while one is available, even without
 .BR \-u ),
-which optional apps to install (Superluminal, PDF-XChange Editor, and the drivers of a Brother
-printer if one is found on the network),
+which optional apps to install (Superluminal, MATLAB, PDF-XChange Editor, and the drivers of a
+Brother printer if one is found on the network; with a newer MATLAB release out than the one in
+.IR packages.toml ,
+whether to upgrade to that, which a yes writes into the file and a no is remembered for),
 whether to restore a CoolerControl backup (only when
 .I config/coolercontrol
 has no settings for this kind of machine yet), the custom OBS configuration on the desktop, the sleep
@@ -87,8 +89,14 @@ Installs and updates the Flatpak apps of
 .IR packages.toml ,
 and installs apps from upstream to
 .IR ~/.local :
-Oh My Posh, Bazelisk, the SN Pro font, PdfCraft, RAD Debugger, and Superluminal and PureRef if
-chosen.
+Oh My Posh, Bazelisk, the SN Pro font, PdfCraft, RAD Debugger, and Superluminal, PureRef and
+MATLAB if chosen. MATLAB is the release, with the toolboxes, of the [matlab] table of
+.IR packages.toml ,
+installed to
+.I ~/.local/matlab/RELEASE
+by MathWorks' package manager, mpm, without a license: it asks to sign in to a MathWorks account
+when it first starts. With another release installed than the file's, as after a change to it, the
+file's is installed and then the other one removed.
 .IP 6. 4
 Sets up the SSH key, and links the dotfiles into
 .I ~
@@ -194,7 +202,8 @@ The dotfiles repository, cloned there on a new machine.
 .I ~/Projects/dotfiles/packages.toml
 The dnf packages and Flatpak apps to install, with the services to start and the groups to join
 for them. Add a name to a list to install it at the next run. The lists of the [all] table go on
-every machine, those of the other tables only on the machines they are for.
+every machine, those of the other tables only on the machines they are for. Its [matlab] table has
+the MATLAB release to install and its toolboxes.
 .TP
 .I ~/Projects/dotfiles/.provision_answers
 The answers from the last run. Git ignores it, so what is private, like project paths, stays out

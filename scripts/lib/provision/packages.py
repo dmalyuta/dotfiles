@@ -3,6 +3,7 @@
 
 Usage: packages.py FILE KEY TABLE=FLAG...
        packages.py FILE held
+       packages.py FILE matlab
 
   FILE   packages.toml, which says what its tables and keys are.
   KEY    The list to print: dnf, flatpak, services or groups.
@@ -11,9 +12,11 @@ Usage: packages.py FILE KEY TABLE=FLAG...
 Prints the KEY lists of the tables that apply, in the file's order. Fails, saying where, if the
 file has a table that isn't among the arguments, a key that isn't a list's, or a list of anything
 but names: all are mistakes in the file that would otherwise go unnoticed. With held, prints the
-[held] table instead, as NAME=VERSION pairs, failing if a version isn't one like 3.8.0.
+[held] table instead, as NAME=VERSION pairs, failing if a version isn't one like 3.8.0. With
+matlab, prints the [matlab] table: its release, then its toolboxes, failing if the release isn't
+one like R2026b or R2026bU1, or a toolbox isn't a name as mpm takes it.
 
-Run by choose_packages and read_held_packages in packages.sh.
+Run by choose_packages and read_held_packages in packages.sh, and by read_matlab_table in apps.sh.
 """
 
 import re
@@ -41,6 +44,22 @@ def main():
         ):
             sys.exit(f'{path}: [held] must map package names to versions like "3.8.0"')
         print(" ".join(f"{name}={version}" for name, version in held.items()))
+        return
+
+    # Nor this one: the MATLAB release to install and its toolboxes.
+    matlab = tables.pop("matlab", {})
+    if key == "matlab":
+        release = matlab.get("release") if isinstance(matlab, dict) else None
+        toolboxes = matlab.get("toolboxes", []) if isinstance(matlab, dict) else None
+        if not (isinstance(release, str) and re.fullmatch(r"R20[0-9]{2}[ab](U[0-9]+)?", release)):
+            sys.exit(f'{path}: [matlab] release must be one like "R2026b"')
+        if not (
+            isinstance(toolboxes, list)
+            and all(isinstance(t, str) and re.fullmatch(r"[A-Za-z0-9_.+()-]+", t) for t in toolboxes)
+            and set(matlab) <= {"release", "toolboxes"}
+        ):
+            sys.exit(f'{path}: [matlab] toolboxes must be a list of names like "Curve_Fitting_Toolbox"')
+        print(" ".join([release, *toolboxes]))
         return
 
     names, mistakes = [], []

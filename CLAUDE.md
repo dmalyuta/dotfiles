@@ -19,7 +19,8 @@ form controls, tiles, tables, legends and tooltip everywhere.
   the title, a `.meta` line and `.controls`, then `main` with `.card`s. A tool (`gui scan_image`)
   fills the window, `<body class="tool">`: the same `.top` line, then `main` with a `.side` panel
   next to a `.work` area that the page lays out. What the tool works on is chosen at the
-  panel's top, in a `.picker` (a button as wide as the panel, which names it): its list, a
+  panel's top, in a `.picker` (a button as wide as the panel, which names it, with a `.state` circle before
+  the name: filled while it is as it was last saved, a ring, `.changed`, once it is changed): its list, a
   `.browse`, takes the place of the cards and of the main action while it is open, with a row
   of its own actions above it (a `.foot` too, with a `button.primary.other`, in `--accent-2`). The panel's cards are in `.cards`, which
   scrolls (settings as `.field`s, `.list`s, `.buttons`, colours to pick as `.swatches`); the one
@@ -29,7 +30,14 @@ form controls, tiles, tables, legends and tooltip everywhere.
   does). What the page has to ask (a name to save under) it asks in a `dialog.dialog`, opened
   as a modal one, not with the browser's `prompt`: in the middle of the window, over the page
   blurred as behind glass, with its title, an `.ask` (a label over a text box, a
-  `.note.problem` under it) and its `.buttons`, the one that goes on a `button.primary`. Modes
+  `.note.problem` under it) and its `.buttons`, the one that goes on a `button.primary`. A dialog
+  that only asks which way to go on (leaving an image with changes that are not saved) has
+  what it says, a `.say`, for the `.ask`, and a button for each way, those that
+  save something filled, with an icon (`.primary`, `.primary.other`), one that loses
+  something a `button.danger`; the keys of those ways work in it
+  too, and several things it is about are a `.list` in it. A page cannot ask in a dialog of its own when its tab is closed: with
+  something not saved it has the browser ask whether to leave (`beforeunload`), and asks in
+  its dialog if the answer is to stay. Modes
   and other either-or choices are a `.seg` of buttons, each with its label again in `data-label`
   (which keeps the group's width the same whichever is pressed), and an icon before the label if
   it is a tool; a choice among things with an
@@ -47,7 +55,8 @@ form controls, tiles, tables, legends and tooltip everywhere.
   all: it is the control's `data-tip`, which the page shows in `#tip` (never a `title`: the
   browser's own tooltip looks different). A tip is short, and starts with the control's
   shortcut, if it has one, in parentheses, wherever on the page it is ("(Shift+O) Open the
-  newest image"). Help is not written out: it is the `data-tip` of an `.info` (a small "i") after the
+  newest image"); several shortcuts are all there, with commas between ("(P, Esc) Drag to
+  move the view"). Help is not written out: it is the `data-tip` of an `.info` (a small "i") after the
   title or name it is about (kept with it by a `.lbl`), which the page shows in `#tip` when it
   is pointed at. An either-or choice of the panel is one line of `.pairs`: its name, then its
   `.seg`. After the title, a `.menubar` has the tool's menus, as a program's menu bar does:

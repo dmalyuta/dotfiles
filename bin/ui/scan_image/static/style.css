@@ -45,6 +45,7 @@
 /* A pen at the right of the ones that were edited */
 #files .mark { flex: none; width: 14px; height: 14px; color: var(--muted); opacity: 0.75; }
 #files li[aria-selected="true"] .mark { color: var(--accent); opacity: 1; }
+#files li .mark.unsaved { color: var(--warn); opacity: 1; }
 /* What is dragged out of the list */
 .drag-chip {
   position: fixed; top: -400px; left: 0; padding: 6px; border-radius: 7px; font-size: 13px;

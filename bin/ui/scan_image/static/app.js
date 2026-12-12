@@ -42,7 +42,8 @@ let hover = -1;           // erase area highlighted from the list
 // It starts as "pan" in a new page, and stays what it is when the page is
 // reloaded (sessionStorage: of this tab only).
 const MODES = ["pan", "select", "crop", "hl", "pen", "erase", "keep", "move"];
-const TOOL_KEYS = { p: "pan", x: "select", c: "crop", h: "hl", d: "pen", e: "erase", k: "keep", m: "move" };  // the key of each
+// The key of each. (Escape is Pan's too, from any other tool: see the keys.)
+const TOOL_KEYS = { p: "pan", x: "select", c: "crop", h: "hl", d: "pen", e: "erase", k: "keep", m: "move" };
 let modeNow = "pan";     // what dragging on the images does: "pan", "select", "crop", "hl" (highlight), "pen", "erase", "keep" or "move"
 // The Select and Move tools both have the frame that moves, scales and turns what is selected.
 const moving = (m = modeNow) => m === "move" || m === "select";
@@ -136,12 +137,17 @@ const infoHtml = (tip, id) => `<button type="button" class="info"${id ? ` id="${
 // or has focus; so does what anything else says of itself (its data-tip too:
 // nothing on the page has a `title`, whose tooltip is the browser's own and
 // looks otherwise), after the mouse has been on it for a moment. A tip
-// starts with the shortcut of what it is on, if that has one, in parentheses.
+// starts with the shortcut of what it is on, if that has one, in parentheses;
+// with several, all of them, with commas between: "(P, Esc) ...".
+// (#tip is a popover: in the top layer, where an open dialog is, and shown
+// again each time, so over the dialog too.)
 function showTip(el) {
   const tip = $("tip");
+  if (tip.matches(":popover-open")) tip.hidePopover();
   if (!el || !el.isConnected) { tip.hidden = true; return; }
   tip.textContent = el.dataset.tip;
   tip.hidden = false;
+  tip.showPopover();
   const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
   if (el.matches("li") && r.right + 8 + w <= window.innerWidth - 8) {
     // (Of an entry of a list: beside it, clear of the entries after it.)
@@ -940,8 +946,8 @@ function showFigures() {
   const mark = (on) => (on ? lineIcon(PEN_ICON, 14).replace("<svg", '<svg class="mark"') : "");
   el.innerHTML = '<button type="button" aria-haspopup="listbox" aria-expanded="false" data-tip="(O) The image to edit: click for the list of them; ↑ ↓ and Enter choose. Drag one from the list onto the scanned image to add it to this one."></button>';
   const btn = el.firstChild;
-  btn.innerHTML = "<span></span>" + lineIcon('<path d="M5.5 8l4.5 4.5 4.5-4.5"/>', 14);
-  btn.firstChild.textContent = current ? shortName(current) : all.length ? "Choose an image" : "No images yet";
+  btn.innerHTML = '<i class="state" hidden></i><span></span>' + lineIcon('<path d="M5.5 8l4.5 4.5 4.5-4.5"/>', 14);
+  btn.querySelector("span").textContent = current ? shortName(current) : all.length ? "Choose an image" : "No images yet";
   btn.disabled = !all.length;
   btn.onclick = () => openFigures(!figuresOpen);
   $("files-dir").textContent = dirs.join(", ");
@@ -952,9 +958,11 @@ function showFigures() {
     const li = document.createElement("li");
     li.setAttribute("role", "option"); li.tabIndex = -1; li.dataset.name = f.name;
     li.setAttribute("aria-selected", f.name === current);
-    li.dataset.tip = f.name + (f.gone ? " (the file is gone)" : f.cleaned ? " (edited)" : "") + (f.name === current || f.gone ? "" : "\nDrag it onto the scanned image to add it to this one");
+    li.tipParts = [f.name + (f.gone ? " (the file is gone)" : f.cleaned ? " (edited)" : ""), f.name === current || f.gone ? "" : "\nDrag it onto the scanned image to add it to this one"];
     if (f.gone) li.classList.add("gone");
-    li.innerHTML = "<span></span>" + mark(f.cleaned);
+    // (A column for each icon, also without it: they stand under one another.)
+    li.innerHTML = '<span></span><i class="mark"></i>' + (mark(f.cleaned) || '<i class="mark"></i>');
+    markUnsaved(li, changed(f.name));
     li.firstChild.textContent = shortName(f.name);
     li.onclick = () => { openFigures(false); if (f.name !== current) selectFigure(f.name); };
     li.onmouseenter = () => { if (!dragName) peek(f.name); };
@@ -967,6 +975,27 @@ function showFigures() {
   }
   list.scrollTop = top;
   btn.setAttribute("aria-expanded", figuresOpen);
+  showState();
+}
+
+// The entry of an image with changes that are not saved has an icon that
+// says so (a crossed-out Save), before the pen of those that were edited.
+const UNSAVED_ICON = '<path d="M7.500 3.500h5.500l3.500 3.500v5.500M16.500 16.500h-12a.500.500 0 0 1-.500-.500v-12"/><path d="M6.500 16.500v-5.500h4.500"/><path d="M3 3l14 14"/>';
+function markUnsaved(li, on) {
+  li.children[1].outerHTML = on ? lineIcon(UNSAVED_ICON, 14).replace("<svg", '<svg class="mark unsaved"') : '<i class="mark"></i>';
+  li.dataset.tip = li.tipParts[0] + (on ? " (changes not saved)" : "") + li.tipParts[1];
+}
+
+// The circle before the image's name (a .state, see theme.css): filled while
+// the image is as it was last saved (or opened), a ring once it is changed.
+function showState() {
+  const el = $("figure").querySelector(".state");
+  if (!el) return;
+  const is = !!st() && changed(current);
+  el.hidden = !st();
+  el.classList.toggle("changed", is);
+  el.dataset.tip = is ? "Changed since it was last saved" : st() && st().saved ? "As it was last saved" : "Not changed since it was opened";
+  for (const li of $("files-list").children) if (li.dataset.name === current && li.tipParts) markUnsaved(li, is);
 }
 
 // A list longer than its box has no scrollbar: it follows the mouse, from its
@@ -1016,12 +1045,14 @@ document.addEventListener("pointerdown", (e) => { if (figuresOpen && !$("side").
 // the directory or image itself, and {name} an image that was listed
 // before. `nav`: by Previous or Next (see selectFigure). Returns the image
 // that was asked for, if it is the one opened; else null.
-async function openPlace(what, nav) {
+async function openPlace(what, nav, asked) {
+  // (Before the directory is another one: see mayLeave.)
+  if (!asked && !(await mayLeave())) return null;
   try {
     let data = await (await api("/api/chdir", what)).json();
     if (data.ask) {
       const path = await ask(what.image ? { title: "Open Image", icon: IMAGE_ICON, label: "Path of the image", value: (dirs[0] || "") + "/", ok: "Open" }
-        : { title: "Open Directory", icon: FOLDER_ICON, label: "Directory of images", value: dirs[0] || "", ok: "Open" });
+        : { title: "Open Folder", icon: FOLDER_ICON, label: "Directory of images", value: dirs[0] || "", ok: "Open" });
       if (!path) return null;
       data = await (await api("/api/chdir", { path })).json();
     }
@@ -1031,7 +1062,7 @@ async function openPlace(what, nav) {
     openFigures(false);
     const there = data.start && listed(data.start) ? data.start : null;
     setStatus(`${figures.length} image${figures.length === 1 ? "" : "s"} in ${dirs[0]}`);
-    await selectFigure(there || sortedFigures()[0].name, nav && !!there);
+    await selectFigure(there || sortedFigures()[0].name, nav && !!there, true);
     return there;
   } catch (e) {
     setStatus("Error: " + e.message);
@@ -1747,6 +1778,7 @@ function openMenu(x, y, items, lit) {
   if (lit) { menuLit = lit(); draw(); }
 }
 
+let escTaken = null;  // the Escape keydown that closed a menu: not also one for the tool
 function closeMenu() {
   if ($("menu").hidden) return;
   $("menu").hidden = true;
@@ -1754,7 +1786,11 @@ function closeMenu() {
 }
 
 document.addEventListener("pointerdown", (e) => { if (!$("menu").contains(e.target)) closeMenu(); }, true);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" || !$("menu").contains(e.target)) closeMenu(); }, true);
+// (An Escape that closes a menu does only that: see escTaken.)
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("menu").hidden) escTaken = e;
+  if (e.key === "Escape" || !$("menu").contains(e.target)) closeMenu();
+}, true);
 window.addEventListener("blur", closeMenu);
 window.addEventListener("resize", closeMenu);
 document.addEventListener("wheel", closeMenu, { capture: true, passive: true });
@@ -1877,7 +1913,7 @@ const IMAGE_ICON = '<rect x="3" y="4" width="14" height="12" rx="1.500"/><circle
 function showFileMenu() {
   const menu = $("filemenu");
   menu.textContent = "";
-  for (const [label, icon, what] of [["Open Image…", IMAGE_ICON, { image: true }], ["Open Directory…", FOLDER_ICON, {}]]) {
+  for (const [label, icon, what] of [["Open Image", IMAGE_ICON, { image: true }], ["Open Folder", FOLDER_ICON, {}]]) {
     const b = document.createElement("button");
     b.type = "button"; b.setAttribute("role", "menuitem");
     b.innerHTML = lineIcon(icon) + "<span></span>";
@@ -1905,7 +1941,7 @@ function barMenu(btn, menu, fill) {
   btn.onclick = () => open(menu.hidden);
   btn.addEventListener("mouseenter", () => { if (menu.hidden && barMenus.some((o) => !o.menu.hidden)) open(true); });
   document.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) open(false); }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { open(false); btn.focus(); } }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { open(false); btn.focus(); escTaken = e; } }, true);
   window.addEventListener("blur", () => open(false));
   window.addEventListener("resize", () => open(false));
   barMenus.push({ open, menu });
@@ -1960,16 +1996,21 @@ function showNav() {
   $("nav").hidden = figuresOpen;
 }
 
-function goVisit(step) {
-  const i = visitFrom(step);
+async function goVisit(step) {
+  let i = visitFrom(step);
   if (i < 0) return;
   const name = visited[i];
+  if (!(await mayLeave())) return;
+  // (Saved as another version meanwhile, that one was gone to: the place of
+  // `name` is then another, or, after it, gone.)
+  i = step < 0 ? visited.lastIndexOf(name, visitAt) : visited.indexOf(name, Math.max(visitAt, 0));
+  if (i < 0) return;
   visitAt = i;
   showNav();
-  if (listed(name)) { selectFigure(name, true); return; }
+  if (listed(name)) { selectFigure(name, true, true); return; }
   // In another directory: that one is shown again. (An image that is gone
   // from there meanwhile is not one to go to any more.)
-  openPlace({ name }, true).then((there) => {
+  openPlace({ name }, true, true).then((there) => {
     if (there === name) return;
     delete homeOf[name];
     for (let k = visited.length - 1; k >= 0; k--) if (visited[k] === name) { visited.splice(k, 1); if (k <= visitAt) visitAt--; }
@@ -1984,7 +2025,7 @@ $("nav-latest").onclick = () => { const f = latestFigure(); if (f && f.name !== 
 document.addEventListener("keydown", (e) => {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
   e.preventDefault();
-  goVisit(e.key === "ArrowLeft" ? -1 : 1);
+  if (!asking()) goVisit(e.key === "ArrowLeft" ? -1 : 1);
 });
 
 for (const c of Object.values(canvases)) c.addEventListener("pointerleave", () => { pointer = null; draw(); });
@@ -1998,7 +2039,7 @@ new ResizeObserver(() => { draw(); drawHist(); }).observe(document.querySelector
 }
 for (const b of $("mode").querySelectorAll("button[data-mode]")) b.onclick = () => setMode(b.dataset.mode);
 document.addEventListener("keydown", (e) => {
-  if ((e.target.matches && e.target.matches("input[type=range], input[type=number], input[type=color], input[type=text], select")) || $("ask").open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((e.target.matches && e.target.matches("input[type=range], input[type=number], input[type=color], input[type=text], select")) || asking() || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = (e.key || "").toLowerCase();
   const up = k === "]", which = brushOf();
   const del = k === "delete" || k === "backspace";
@@ -2024,6 +2065,9 @@ document.addEventListener("keydown", (e) => {
     if (to !== shapes[mode()]) setShape(mode(), to);
   }
   else if ((k === "[" || k === "]") && which) setSize(which, up ? Math.max(sizes[which] * 1.15, sizes[which] + 1) : Math.min(sizes[which] / 1.15, sizes[which] - 1));
+  // (Escape goes to the Pan tool, with nothing selected any more. In the
+  // Pan tool it only unselects, as below.)
+  else if (k === "escape" && mode() !== "pan" && !drag && escTaken !== e) { setSel([]); setMode("pan"); }
   else if (k === "escape" && moving() && (pendingArea || pickedMove >= 0 || pickedLink >= 0 || selItems().length)) { pendingArea = null; setSel([]); showMoves(); showLinks(false); }
   else if (del && st() && selGroup()) deleteSel();
   else if (del && st() && moving() && pickedLink >= 0 && !pendingArea) removeLink(pickedLink);
@@ -2953,6 +2997,7 @@ async function ensureState(name) {
   if (perFigure[name]) return;
   perFigure[name] = stateFrom(saved);
   perFigure[name].history = { undo: [], redo: [], last: snapshot(perFigure[name]) };
+  perFigure[name].base = perFigure[name].history.last;
 }
 
 // What the server is asked to make of image `name` (see request), which need
@@ -2965,12 +3010,15 @@ function requestOf(name) {
   try { return request(); } finally { [current, origImg] = was; }
 }
 
-// Whether image `name` was changed here since it was committed (or opened).
+// Whether image `name` was changed here since it was committed (or opened):
+// whether it is another than its `base`, the snapshot of it as it was opened,
+// committed or reverted to. (Not what its saved settings come to when they
+// are read again: a turned image without a crop box is saved with one.)
 function changed(name) {
   const s = perFigure[name];
   // (Not by the range of the min-area slider, which opening an image sets.)
-  const what = (state) => JSON.stringify({ ...snapshot(state), win: null });
-  return !!s && what(s) !== what(stateFrom(s.saved));
+  const what = (snap) => JSON.stringify({ ...snap, win: null });
+  return !!s && what(snapshot(s)) !== what(s.base);
 }
 
 // Get the cleaned image of added image `name` from the server, if what there
@@ -3150,7 +3198,7 @@ const picturesIn = (data) => [...((data && data.files) || [])].filter((f) => /^i
 // Copy and paste of the Move tool's selection, and paste of pictures from
 // the clipboard, unless text is meant. (The clipboard's own events, not the
 // keys: what was copied last, here or elsewhere, is what is pasted.)
-const forText = (e) => $("ask").open || drag || (e.target.matches && e.target.matches("input, textarea, select")) || String(window.getSelection());
+const forText = (e) => asking() || drag || (e.target.matches && e.target.matches("input, textarea, select")) || String(window.getSelection());
 document.addEventListener("copy", (e) => {
   if (forText(e) || mode() !== "move" || !copyArea()) return;
   e.clipboardData.setData("text/plain", "Area of " + current);  // (so that no picture copied before is pasted instead)
@@ -3807,6 +3855,7 @@ function recordHistory() {
   if (h.undo.length > 200) h.undo.shift();
   h.redo = [];
   h.last = now;
+  showState();
 }
 
 function applySnapshot(snap) {
@@ -3825,6 +3874,7 @@ function applySnapshot(snap) {
   } finally {
     quietHistory = false;
   }
+  showState();
 }
 
 function undoRedo(redo) {
@@ -3840,7 +3890,7 @@ function undoRedo(redo) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || $("ask").open) return;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || asking()) return;
   const k = (e.key || "").toLowerCase();
   if (k !== "z" && k !== "y") return;
   if (e.target.matches && e.target.matches("input[type=number]")) return;  // the box's own text undo
@@ -3922,6 +3972,7 @@ function stateFrom(saved) {
 }
 
 function showSaved() {
+  showState();
   if (!st()) return;
   const saved = st().saved;
   $("revert").disabled = !saved;
@@ -4012,7 +4063,11 @@ function rememberFigure() {
 }
 
 // `nav`: by Previous or Next, which keep their place among the images edited.
-async function selectFigure(name, nav) {
+// `asked`: what to do with the changes of the image that shows was asked
+// already (see mayLeave); else it is asked here, which can leave it showing.
+async function selectFigure(name, nav, asked) {
+  // (Only waited for with changes: without, the image is the current one at once.)
+  if (!asked && st() && changed(current) && !(await mayLeave())) return;
   const token = ++selectToken;
   if (historyTimer) recordHistory();  // file a pending step under its own figure
   if (!perFigure[name]) {
@@ -4026,12 +4081,14 @@ async function selectFigure(name, nav) {
     if (token !== selectToken) return;
     perFigure[name] = stateFrom(saved);
     perFigure[name].history = { undo: [], redo: [], last: snapshot(perFigure[name]) };
+    perFigure[name].base = perFigure[name].history.last;
   }
   if (token !== selectToken) return;
   cancelOptimize();
   current = name;
   homeOf[name] = placeNow();
-  commitNote("");
+  // (What a save on the way here came to still shows: see mayLeave.)
+  if (keepNote) keepNote = false; else commitNote("");
   showNav();
   rememberFigure();
   if (!nav) noteVisit(name);
@@ -4076,6 +4133,7 @@ $("revert").onclick = () => {
   if (!st() || !st().saved) return;
   cancelOptimize();
   perFigure[current] = { ...stateFrom(st().saved), history: st().history };
+  st().base = snapshot();
   hover = picked = pickedErase = pickedKeep = hoverHl = hoverKeep = pickedMove = hoverMove = pickedLink = hoverLink = -1;
   pendingArea = null;
   pickedPen.clear();
@@ -4117,8 +4175,10 @@ async function commitFigure(name, as) {
     k.state = { ...requestOf(k.name), linked_images: [] };
   }
   if (as !== undefined) body.save_as = as;
+  const base = snapshot(perFigure[name]);  // (as it is committed: it can be edited on meanwhile)
   const data = await (await api("/api/commit", body)).json();
   perFigure[name].saved = data.saved;
+  perFigure[name].base = base;
   if (as !== undefined) {
     // Another version of the image: what was edited is that one's from now
     // on, and it is the one that shows. The image itself is as it was last
@@ -4193,7 +4253,7 @@ function ask({ title, icon, label, value = "", ok = "OK", check = () => "" }) {
   return new Promise((resolve) => {
     input.oninput = look;
     $("ask-cancel").onclick = () => box.close("");
-    box.onclose = () => resolve(box.returnValue === "ok" ? input.value.trim() : null);
+    box.onclose = () => { showTip(null); resolve(box.returnValue === "ok" ? input.value.trim() : null); };
     box.querySelector("form").onsubmit = (e) => { e.preventDefault(); look(); if (!$("ask-ok").disabled) box.close("ok"); };
     box.returnValue = "";
     showTip(null); closeMenu(); openViewMenu(false);
@@ -4201,6 +4261,213 @@ function ask({ title, icon, label, value = "", ok = "OK", check = () => "" }) {
     look();
     input.focus(); input.select();
   });
+}
+
+// A dialog is open: the keys are its own.
+const asking = () => $("ask").open || $("unsaved").open || $("closing").open;
+
+// Going to another image from one with changes that are not saved asks first
+// (the dialog #unsaved): to go on without saving them (they stay as they are
+// for when the image is opened again, until the page is closed; C), to save
+// them (S), or to save them as another version (Shift+S), which asks for its
+// name as Save As does. Escape stays at the image. Whether to go on.
+function askUnsaved() {
+  const box = $("unsaved");
+  return new Promise((resolve) => {
+    for (const way of ["continue", "save", "save-as"]) $("unsaved-" + way).onclick = () => box.close(way);
+    box.onkeydown = (e) => {
+      const k = (e.key || "").toLowerCase();
+      if (e.ctrlKey || e.metaKey || e.altKey || !(k === "s" || (k === "c" && !e.shiftKey))) return;
+      // (Not also the page's S or C, once the dialog is closed.)
+      e.preventDefault(); e.stopPropagation();
+      box.close(k === "c" ? "continue" : e.shiftKey ? "save-as" : "save");
+    };
+    box.onclose = () => { showTip(null); resolve(box.returnValue || null); };
+    box.returnValue = "";
+    showTip(null); closeMenu(); for (const o of barMenus) o.open(false);
+    box.showModal();
+    $("unsaved-save").focus();
+  });
+}
+
+let leaving = false;  // the dialog is up, or what it was answered is under way
+let keepNote = false; // the image was saved on the way to another: its note stays there
+async function mayLeave() {
+  if (!st() || !changed(current)) return true;
+  if (leaving || asking()) return false;
+  leaving = true;
+  try {
+    if (figuresOpen) openFigures(false);
+    for (;;) {
+      const way = await askUnsaved();
+      if (!way) return false;
+      if (way === "continue") return true;
+      const done = await saveFigure(way === "save-as");
+      // (Save As closed without a name: asked again. A save that failed says so, at the image.)
+      if (done === true) keepNote = true;
+      if (done !== null || way === "save") return done === true;
+    }
+  } finally {
+    leaving = false;
+  }
+}
+
+// Closing the page (or loading it again) with images whose changes are not
+// saved: a page cannot ask about that itself, only have the browser ask, in
+// its own words, whether to leave. If the answer is to stay, the page asks
+// what it would have (the dialog #closing): it lists those images, and
+// closes the page without saving them, or after saving them all, or leaves
+// it open. (A page can close its own tab only if the tab has shown nothing
+// else: where it cannot, it says that the tab can be closed now.)
+const unsaved = () => Object.keys(perFigure).filter(changed);
+let exiting = false;  // the page is closed on purpose: the browser does not ask
+window.addEventListener("beforeunload", (e) => {
+  if (historyTimer) recordHistory();
+  if (exiting || !unsaved().length) return;
+  e.preventDefault(); e.returnValue = "";
+  // (Run once the browser's question is answered, and only if the page stays.)
+  setTimeout(askClosing, 0);
+});
+// Loading the page again with its keys (F5, Ctrl+R) asks in the dialog at
+// once, without the browser's question: the page is then loaded again, not
+// closed. (The browser's own button for it cannot be told from closing.)
+window.addEventListener("keydown", (e) => {
+  const k = (e.key || "").toLowerCase();
+  if (e.altKey || !(k === "f5" || ((e.ctrlKey || e.metaKey) && k === "r"))) return;
+  if (historyTimer) recordHistory();
+  if (!unsaved().length) return;
+  e.preventDefault(); e.stopPropagation();
+  askClosing(true);
+}, true);
+
+// `reload`: the page is to be loaded again, not closed.
+function askClosing(reload) {
+  reload = reload === true;
+  const box = $("closing"), names = unsaved();
+  if (box.open || !names.length) return;
+  const list = $("closing-list");
+  $("closing-say").textContent = names.length === 1 ? "This image has changes that have not been saved:" : "These images have changes that have not been saved:";
+  list.textContent = "";
+  // (Pointed at, an image shows beside the dialog as it would be saved.)
+  const aside = $("closing-aside"), shown = {};
+  let pointed = null;
+  const point = async (name) => {
+    pointed = name;
+    if (!name) { aside.hidden = true; return; }
+    try {
+      if (!shown[name]) shown[name] = thumbOf(name);
+      const url = await shown[name];
+      if (pointed !== name) return;
+      // (Ready before it shows, in the place of the one before it: the panel
+      // is never empty, nor gone, between two images.)
+      const img = new Image();
+      img.alt = "";
+      img.src = url;
+      await img.decode();
+      if (pointed !== name) return;
+      // As high as the dialog; less, if the window has no room for it that wide.
+      const r = box.getBoundingClientRect(), room = window.innerWidth - r.right - 12 - 16 - 22;
+      const k = Math.min((r.height - 22) / img.naturalHeight, room / img.naturalWidth);
+      if (k <= 0) return;
+      img.style.width = Math.round(img.naturalWidth * k) + "px";
+      img.style.height = Math.round(img.naturalHeight * k) + "px";
+      aside.replaceChildren(img);
+      aside.hidden = false;
+    } catch (e) {
+      delete shown[name];
+      if (pointed === name) aside.hidden = true;
+    }
+  };
+  aside.hidden = true;
+  for (const name of names) {
+    const li = document.createElement("li");
+    li.textContent = shortName(name);
+    li.onmouseenter = () => point(name);
+    list.appendChild(li);
+  }
+  // (It goes when the mouse leaves the list, not between two entries.)
+  list.onmouseleave = () => point(null);
+  list.hidden = false;
+  for (const id of ["exit", "save"]) { $("closing-" + id).hidden = false; $("closing-" + id).disabled = false; }
+  // The page is closed; where it cannot close itself, it says what is left to do.
+  $("closing-exit").textContent = reload ? "Refresh Without Saving" : "Exit Without Saving";
+  $("closing-exit").dataset.tip = (reload ? "Load the page again." : "Close the page.") + " The changes of these images are lost.";
+  $("closing-save").dataset.tip = "(S) Save each of these images, then " + (reload ? "load the page again." : "close the page.");
+  const exit = (said) => {
+    exiting = true;
+    if (reload) { location.reload(); return; }
+    window.close();
+    setTimeout(() => {
+      $("closing-say").textContent = said + "The tab can be closed now: it will not ask again.";
+      point(null);
+      list.hidden = $("closing-exit").hidden = $("closing-save").hidden = true;
+      $("closing-stay").focus();
+    }, 300);
+  };
+  const saveAll = async () => {
+    if (saving) return;
+    $("closing-exit").disabled = $("closing-save").disabled = true;
+    const n = await saveAllFigures();
+    if (!box.open) return;
+    if (n === null) { box.close(); return; }  // (it says what failed, at the image)
+    exit(`Saved ${n} image${n === 1 ? "" : "s"}. `);
+  };
+  $("closing-exit").onclick = () => exit("");
+  $("closing-save").onclick = saveAll;
+  $("closing-stay").onclick = () => box.close();
+  box.onkeydown = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || (e.key || "").toLowerCase() !== "s" || $("closing-save").hidden) return;
+    e.preventDefault(); e.stopPropagation();
+    saveAll();
+  };
+  box.onclose = () => {
+    showTip(null); exiting = false;
+    point(null);
+    for (const url of Object.values(shown)) url.then((u) => URL.revokeObjectURL(u), () => {});
+  };
+  showTip(null); closeMenu(); for (const o of barMenus) o.open(false);
+  box.showModal();
+  $("closing-save").focus();
+}
+
+// A small picture of image `name` as it would be saved now, with its changes
+// (the URL of it, to be revoked): at most some 700 pixels a side.
+async function thumbOf(name) {
+  await ensureState(name);
+  const body = requestOf(name), dims = dimsOf[name] || [0, 0];
+  body.view = { scale: 1 / clamp(Math.floor(Math.max(...dims) / 700), 1, 64), box: null, pen: true };
+  const res = await fetch("/api/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json()).error);
+  return URL.createObjectURL(await res.blob());
+}
+
+// Saves every image with changes that are not saved (the images added to
+// one first, as Save does). How many were saved; null if one could not be.
+async function saveAllFigures() {
+  const nameOf = (s) => Object.keys(perFigure).find((k) => perFigure[k] === s);
+  let n = 0;
+  commitNote("");
+  saving = true; showActions();
+  try {
+    for (const s of unsaved().map((name) => perFigure[name])) {
+      if (!nameOf(s) || !changed(nameOf(s))) continue;  // (saved as one added to another)
+      for (const other of new Set(s.links.map((k) => k.name))) {
+        await ensureState(other);
+        if (changed(other)) { await commitFigure(other); n++; }
+      }
+      await commitFigure(nameOf(s));
+      n++;
+    }
+    showFigures(); showLinks(); showSaved();
+    commitNote(`Saved ${n} image${n === 1 ? "" : "s"}.`);
+    return n;
+  } catch (e) {
+    showFigures(); showSaved();
+    commitNote("Save failed: " + e.message, e.message, true);
+    return null;
+  } finally {
+    saving = false; showActions();
+  }
 }
 
 const WARN_ICON = '<path d="M10 3.500l7 12.500H3z"/><path d="M10 8.500v3.500M10 14.200v.010"/>';
@@ -4221,16 +4488,17 @@ function versionName() {
   return `${base}-${i}`;
 }
 
-// `as`: under another name, which is asked for.
+// `as`: under another name, which is asked for. Whether it was saved: null
+// if nothing was done (no name was given, or it cannot be saved now).
 async function saveFigure(as) {
-  if (!st() || saving || figuresOpen) return;
+  if (!st() || saving || figuresOpen) return null;
   let name;
   if (as) {
     const dir = current.slice(0, current.lastIndexOf("/") + 1), stem = (n) => n.replace(/\.(png|jpe?g|webp)$/i, "");
     name = await ask({ title: "Save As", icon: SAVE_AS_ICON, label: `Save another version of ${shortName(current)} as`, value: versionName(), ok: "Save",
                        check: (v) => (/^\.|\//.test(v) ? "A name has no / and does not start with a dot"
                          : figures.some((f) => f.name.startsWith(dir) && stem(f.name.slice(dir.length)) === stem(v)) ? "There is an image with this name already" : "") });
-    if (name === null || !st() || saving) return;
+    if (name === null || !st() || saving) return null;
   }
   const label = $(as ? "save-as" : "save").lastChild, said = label.textContent;
   commitNote("");
@@ -4249,9 +4517,11 @@ async function saveFigure(as) {
     const data = await commitFigure(Object.keys(perFigure).find((k) => perFigure[k] === mine), name);
     showFigures(); showLinks(); showSaved();
     commitNote(`Saved ${data.name.split("/").pop()}.` + (also ? ` Also saved ${also} added image${also === 1 ? "" : "s"}.` : ""), data.message);
+    return true;
   } catch (e) {
     showFigures();
     commitNote("Save failed: " + e.message, e.message, true);
+    return false;
   } finally {
     saving = false; showActions();
     label.textContent = said;

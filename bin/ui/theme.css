@@ -152,9 +152,13 @@ input[type="color"] {
 /* A question that the page asks (a <dialog class="dialog">, opened as a modal one): in the
    middle of the window, with the page behind it blurred as behind a pane of glass. Its title
    (h2), what it asks for (a .ask: a label over a text box, and a .note.problem under it if what
-   is typed will not do) and its buttons, the one that goes on a button.primary, at the right. */
+   is typed will not do) and its buttons, the one that goes on a button.primary, at the right.
+   One that only asks which way to go on has what it says (a .say) for the .ask, and a button
+   for each way, with an icon: those that do something filled (.primary, .primary.other). */
 dialog.dialog {
-  width: min(440px, calc(100vw - 32px)); padding: 20px; color: var(--text-1);
+  /* (As wide as its buttons need in one line, if that is more: its text does not widen it.) */
+  width: fit-content; min-width: min(440px, calc(100vw - 72px)); max-width: calc(100vw - 72px);
+  padding: 20px; color: var(--text-1);
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 14px;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
@@ -169,8 +173,28 @@ dialog.dialog[open] { animation: dialog-in 0.14s ease-out; }
 .dialog .ask { display: grid; gap: 6px; margin-top: 14px; font-size: 13px; color: var(--text-2); }
 .dialog .ask input { width: 100%; padding: 7px 10px; font-size: 14px; }
 .dialog .note.problem { color: var(--critical); min-height: 1.4em; margin-top: 6px; }
+.dialog .say { margin: 14px 0 4px; font-size: 14px; line-height: 1.45; color: var(--text-2); }
+/* (What it is about, if that is several things: a .list of them, which scrolls. What the one
+   pointed at looks like shows beside the dialog, in an .aside: a panel as high as the dialog
+   and as wide as its picture, to the right of it.) */
+dialog.dialog:has(.aside) { overflow: visible; }
+.dialog .aside {
+  position: absolute; left: calc(100% + 12px); top: -1px; bottom: -1px; box-sizing: border-box;
+  padding: 10px; display: grid; place-items: center; pointer-events: none;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6); backdrop-filter: blur(18px);
+}
+.dialog .aside[hidden] { display: none; }
+/* (The page sizes the picture: as high as the panel has room, no wider than the window has.) */
+.dialog .aside img { display: block; border-radius: 6px; }
+.dialog .list { max-height: 40vh; overflow-y: auto; margin: 8px 0 4px; }
+.dialog .list li { padding: 3px 8px; }
+.dialog .say, .dialog .ask, .dialog .note, .dialog .list { box-sizing: border-box; width: 0; min-width: 100%; }
 .dialog .buttons { justify-content: flex-end; margin-top: 12px; }
-.dialog .buttons button { min-width: 84px; padding: 6px 14px; }
+.dialog .buttons button { white-space: nowrap; }
+.dialog .buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 84px; padding: 6px 14px; }
+.dialog .buttons svg { flex: none; }
 
 /* The menu of a right-click, at the mouse: what can be done with the thing there, each with an
    icon (.danger: it takes the thing away). A right-click by itself changes nothing. */
@@ -318,8 +342,13 @@ body.tool main { display: grid; grid-template-columns: 348px minmax(0, 1fr); gap
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px 8px 14px;
   font-size: 14px; font-weight: 600; text-align: left; background: var(--surface); border-radius: 10px;
 }
-.picker > button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.picker > button svg { flex: none; color: var(--muted); transition: transform 0.15s; }
+.picker > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker > button svg { flex: none; margin-left: auto; color: var(--muted); transition: transform 0.15s; }
+/* A circle before the name (a .state) says whether the thing is as it was last saved (filled) or
+   changed since (.changed: a ring). */
+.picker .state { flex: none; box-sizing: border-box; width: 10px; height: 10px; border: 1.5px solid var(--text-2); border-radius: 50%; background: var(--text-2); }
+.picker .state.changed { background: none; }
+.picker .state[hidden] { display: none; }
 .picker > button[aria-expanded="true"] svg { transform: rotate(180deg); }
 .browse {
   flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px;
@@ -399,8 +428,11 @@ body.tool:has(.top.reserve) .work { padding-top: calc(var(--options-h, 30px) + 1
 .pairs .seg { justify-self: start; }
 .pairs .seg button { padding: 3px 10px; }
 
+/* (A page can make it a popover, to show over a dialog too: it is still placed by the page,
+   and looks the same.) */
 #tip {
-  position: fixed; z-index: 10; pointer-events: none; max-width: 320px;
+  position: fixed; inset: auto; margin: 0; overflow: visible; color: inherit;
+  z-index: 10; pointer-events: none; max-width: 320px;
   background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
   padding: 8px 10px; font-size: 12.5px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
 }

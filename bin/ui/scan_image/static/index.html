@@ -23,7 +23,7 @@
     <div data-for="select" hidden>
       <button type="button" class="info" aria-label="Help" data-tip="(X) Click something to select it; drag a rectangle or a lasso around several. Ctrl adds to the selection.&#10;Drag to move. One thing has a frame, to scale and turn it.&#10;Delete removes; pen strokes take the colour you pick."></button>
       <span class="readout" id="sel-info"></span>
-      <button type="button" id="sel-delete" data-tip="(Delete) Delete what is selected.">Delete selected</button>
+      <button type="button" id="sel-delete" data-tip="(Delete, Backspace) Delete what is selected.">Delete selected</button>
     </div>
     <div data-for="crop" hidden>
       <button type="button" class="info" aria-label="Help" data-tip="(C) Drag on the original to draw the crop box.&#10;Corners: correct perspective. Edges: resize. Inside: move.&#10;Just outside a corner: turn the box (Shift: 5° steps).&#10;The arrow marks the edge that becomes the top."></button>
@@ -79,7 +79,7 @@
   </div>
   <div class="controls">
       <span class="seg" id="mode" role="group" aria-label="The tool: what dragging on the images does">
-        <button type="button" data-mode="pan" aria-pressed="true" data-tip="(P) Drag to move the view. Click something to select it." data-label="Pan"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 10.5V5a1.25 1.25 0 0 1 2.5 0v4M9 5V3.75a1.25 1.25 0 0 1 2.5 0V9m0-4.5a1.25 1.25 0 0 1 2.5 0V9.500m0-2.500a1.25 1.25 0 0 1 2.5 0v5c0 3.500-2.300 5.500-5.500 5.500-2.300 0-3.600-.900-4.800-2.800L3.300 11.500c-.6-1 .700-2 1.600-1.200l1.600 1.700"/></svg>Pan</button>
+        <button type="button" data-mode="pan" aria-pressed="true" data-tip="(P, Esc) Drag to move the view. Click something to select it." data-label="Pan"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 10.5V5a1.25 1.25 0 0 1 2.5 0v4M9 5V3.75a1.25 1.25 0 0 1 2.5 0V9m0-4.5a1.25 1.25 0 0 1 2.5 0V9.500m0-2.500a1.25 1.25 0 0 1 2.5 0v5c0 3.500-2.300 5.500-5.500 5.500-2.300 0-3.600-.900-4.800-2.800L3.300 11.500c-.6-1 .700-2 1.600-1.200l1.600 1.700"/></svg>Pan</button>
         <button type="button" data-mode="select" aria-pressed="false" data-tip="(X) Click things or draw around them, then move or delete them." data-label="Select"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 3.500l4.300 12 1.900-5.100 5.100-1.900z"/><path d="M11.500 11.500l4 4"/></svg>Select</button><div id="select-shape-top"></div>
         <button type="button" data-mode="crop" aria-pressed="false" data-tip="(C) Set the crop box on the original." data-label="Crop"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V14h11.5"/><path d="M2.5 6H14v11.5"/></svg>Crop</button>
         <button type="button" data-mode="hl" aria-pressed="false" data-tip="(H) Paint over parts that come out badly or have only specks." data-label="Highlight"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l5 5-6 6-5-5z"/><path d="M6 9l-1.5 4.5 2 2L11 14"/><path d="M3 17.5h6"/></svg>Highlight</button>
@@ -100,7 +100,7 @@
       <button type="button" id="nav-latest" disabled><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="1.500"/><circle cx="7.500" cy="8.500" r="1.300"/><path d="M3.500 14.500l4-4 3 3 2.500-2.500 3.500 3.500"/></svg><span>Latest</span></button>
     </div>
     <div class="foot" id="files-foot" hidden>
-      <button type="button" id="chdir" class="primary other" data-tip="Show the images of another directory"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15.500V5a1 1 0 0 1 1-1h3.500l2 2H16a1 1 0 0 1 1 1v8.500a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>Directory</button>
+      <button type="button" id="chdir" class="primary other" data-tip="Show the images of another directory"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15.500V5a1 1 0 0 1 1-1h3.500l2 2H16a1 1 0 0 1 1 1v8.500a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>Switch Folder</button>
       <div id="sort" class="dropdown"></div>
     </div>
     <div class="browse" id="files" hidden>
@@ -123,7 +123,7 @@
         </div>
       </div>
       <div class="pairs">
-        <span class="lbl">View<button type="button" class="info" aria-label="Help" data-tip="What the scanned image is shown on where it is transparent.&#10;&#10;View: scroll zooms, Shift+drag or middle-drag pans, double-click fits.&#10;Undo: Ctrl+Z. Redo: Ctrl+Shift+Z.&#10;Tools: P X C H D E K M. ← → change the tool, ↑ ↓ its shape. S saves, Shift+S saves as, Shift+D deletes.&#10;O opens the list of images, Shift+O the latest one.&#10;Brush: Ctrl+wheel sizes it, Ctrl+Shift+wheel feathers it, a right-drag sizes it to the mouse."></button></span>
+        <span class="lbl">View<button type="button" class="info" aria-label="Help" data-tip="What the scanned image is shown on where it is transparent.&#10;&#10;View: scroll zooms, Shift+drag or middle-drag pans, double-click fits.&#10;Undo: Ctrl+Z. Redo: Ctrl+Shift+Z.&#10;Tools: P X C H D E K M (Esc: Pan too). ← → change the tool, ↑ ↓ its shape. S saves, Shift+S saves as, Shift+D deletes.&#10;O opens the list of images, Shift+O the latest one.&#10;Brush: Ctrl+wheel sizes it, Ctrl+Shift+wheel feathers it, a right-drag sizes it to the mouse."></button></span>
         <span class="seg" id="bg" role="group" aria-label="What transparency is shown on">
           <button type="button" data-value="white" data-label="White" aria-pressed="true">White</button>
           <button type="button" data-value="checker" data-label="Checkerboard" aria-pressed="false">Checkerboard</button>
@@ -163,7 +163,31 @@
     <div class="buttons"><button type="button" id="ask-cancel">Cancel</button><button type="submit" class="primary" id="ask-ok"></button></div>
   </form>
 </dialog>
-<div id="tip" role="tooltip" hidden></div>
+<dialog class="dialog" id="unsaved" aria-labelledby="unsaved-title">
+  <form method="dialog">
+    <h2 id="unsaved-title"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.500l7 12.500H3z"/><path d="M10 8.500v3.500M10 14.200v.010"/></svg><span>Unsaved Changes</span></h2>
+    <p class="say">Image changes have not been saved. Do you want to save them now?</p>
+    <div class="buttons">
+      <button type="button" id="unsaved-continue" data-tip="(C) Go on to the other image. The changes stay as they are, not saved, until the page is closed or loaded again.">Continue without saving</button>
+      <button type="button" class="primary" id="unsaved-save" data-tip="(S) Save the changes, then go on."><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 3.500h8.500l3.500 3.500v9a.500.500 0 0 1-.500.500h-11.500a.500.500 0 0 1-.500-.500v-12a.500.500 0 0 1 .500-.500z"/><path d="M7 3.500v4h5.500v-4M6.500 16.500v-5.500h7v5.500"/></svg>Save</button>
+      <button type="button" class="primary other" id="unsaved-save-as" data-tip="(Shift+S) Save the changes as another version of this image, under its own name, then go on. This image stays as it was last saved."><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.500 16.500H4.500a.500.500 0 0 1-.500-.500v-12a.500.500 0 0 1 .500-.500h8.500l3.500 3.500v2"/><path d="M7 3.500v4h5.500v-4"/><path d="M15.300 11.200l2 2-4.300 4.300-2.500.500.500-2.500z"/></svg>Save As</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="dialog" id="closing" aria-labelledby="closing-title">
+  <form method="dialog">
+    <h2 id="closing-title"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.500l7 12.500H3z"/><path d="M10 8.500v3.500M10 14.200v.010"/></svg><span>Unsaved Changes</span></h2>
+    <p class="say" id="closing-say"></p>
+    <ul class="list" id="closing-list"></ul>
+    <div class="aside" id="closing-aside" hidden><img alt=""></div>
+    <div class="buttons">
+      <button type="button" class="danger" id="closing-exit" data-tip="Close the page. The changes of these images are lost.">Exit Without Saving</button>
+      <button type="button" class="primary" id="closing-save" data-tip="(S) Save each of these images, then close the page."><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 3.500h8.500l3.500 3.500v9a.500.500 0 0 1-.500.500h-11.500a.500.500 0 0 1-.500-.500v-12a.500.500 0 0 1 .500-.500z"/><path d="M7 3.500v4h5.500v-4M6.500 16.500v-5.500h7v5.500"/></svg>Save All</button>
+      <button type="button" id="closing-stay" data-tip="(Esc) Leave the page open, with the changes as they are.">Continue Editing</button>
+    </div>
+  </form>
+</dialog>
+<div id="tip" role="tooltip" popover="manual" hidden></div>
 <script src="app.js"></script>
 </body>
 </html>

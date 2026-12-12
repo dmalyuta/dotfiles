@@ -4,6 +4,7 @@
 Usage: packages.py FILE KEY TABLE=FLAG...
        packages.py FILE held
        packages.py FILE matlab
+       packages.py FILE julia
 
   FILE   packages.toml, which says what its tables and keys are.
   KEY    The list to print: dnf, flatpak, services or groups.
@@ -14,9 +15,11 @@ file has a table that isn't among the arguments, a key that isn't a list's, or a
 but names: all are mistakes in the file that would otherwise go unnoticed. With held, prints the
 [held] table instead, as NAME=VERSION pairs, failing if a version isn't one like 3.8.0. With
 matlab, prints the [matlab] table: its release, then its toolboxes, failing if the release isn't
-one like R2026b or R2026bU1, or a toolbox isn't a name as mpm takes it.
+one like R2026b or R2026bU1, or a toolbox isn't a name as mpm takes it. With julia, prints the
+packages of the [julia] table, failing if one isn't a name like ControlSystems.
 
-Run by choose_packages and read_held_packages in packages.sh, and by read_matlab_table in apps.sh.
+Run by choose_packages and read_held_packages in packages.sh, and by read_matlab_table and
+install_julia in apps.sh.
 """
 
 import re
@@ -60,6 +63,19 @@ def main():
         ):
             sys.exit(f'{path}: [matlab] toolboxes must be a list of names like "Curve_Fitting_Toolbox"')
         print(" ".join([release, *toolboxes]))
+        return
+
+    # Nor this one: the packages to add to Julia.
+    julia = tables.pop("julia", {})
+    if key == "julia":
+        packages = julia.get("packages", []) if isinstance(julia, dict) else None
+        if not (
+            isinstance(packages, list)
+            and all(isinstance(p, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", p) for p in packages)
+            and set(julia) <= {"packages"}
+        ):
+            sys.exit(f'{path}: [julia] packages must be a list of names like "ControlSystems"')
+        print(" ".join(packages))
         return
 
     names, mistakes = [], []

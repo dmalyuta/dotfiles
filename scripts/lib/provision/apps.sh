@@ -305,3 +305,28 @@ install_anaconda() {
 	# Remove that block if an earlier install added it.
 	sed -i '/^# >>> conda initialize >>>$/,/^# <<< conda initialize <<<$/d' ~/.bashrc
 }
+
+# Julia, by juliaup, which the Julia project installs it with: juliaup in ~/.juliaup, the Julia
+# versions it fetches and their packages in ~/.julia. It doesn't touch the shell's startup files:
+# julia and juliaup are linked into ~/.local/bin instead. Julia is updated at each run (as by
+# `juliaup update`), and the packages of packages.toml's [julia] table that its default environment
+# lacks are added: all of them after an update to a new minor version, whose environment is new.
+install_julia() {
+	local list
+	if [ ! -x ~/.juliaup/bin/juliaup ]; then
+		curl -fsSL https://install.julialang.org | sh -s -- --yes --add-to-path no
+	fi
+	if [ ! -x ~/.juliaup/bin/juliaup ]; then
+		failed "Could not install Julia."
+		return
+	fi
+	ln -sf ~/.juliaup/bin/{julia,juliaup} ~/.local/bin/
+	juliaup update || failed "Could not update Julia."
+	list=$(/usr/bin/python3 -I "$dotfiles"/scripts/lib/provision/packages.py \
+		"$packages_toml" julia) || exit
+	# shellcheck disable=SC2086 # the names, one argument each
+	julia --startup-file=no -e 'using Pkg
+		want = setdiff(ARGS, keys(Pkg.project().dependencies))
+		isempty(want) || Pkg.add(want)' $list </dev/null ||
+		failed "Could not add the Julia packages ($list)."
+}

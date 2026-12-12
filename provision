@@ -272,6 +272,9 @@ set_up_refresh_monitor
 step 3 "Installing Anaconda"
 install_anaconda
 
+step 3 "Installing Julia and its packages"
+install_julia
+
 step 2 "Setting up Wine and PDF-XChange Editor"
 # ntsync-autoload only loads the module from the next boot on, so load it before Wine first runs.
 [ -e /dev/ntsync ] || sudo modprobe ntsync

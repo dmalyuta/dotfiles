@@ -17,6 +17,9 @@
 #
 # [matlab] is not a machine's table either: it is the MATLAB that provision installs where it is
 # wanted, see ask_matlab and install_matlab in scripts/lib/provision.
+#
+# Nor is [julia]: it is the Julia packages that provision adds on every machine, see install_julia
+# in scripts/lib/provision/apps.sh.
 
 [held]
 # Unofficial Proton Drive client. Its author also wrote the Proton SDK that it logs in with, so a
@@ -46,6 +49,19 @@ toolboxes = [
     "Simscape_Electrical",
     "Statistics_and_Machine_Learning_Toolbox",
     "Symbolic_Math_Toolbox",
+]
+
+[julia]
+# The packages to add to Julia's default environment, the one that `julia` starts in: each by the
+# name that `using` takes, without the .jl of its repository. One added here is added by the next
+# run; one removed stays (`pkg> rm NAME` removes it).
+packages = [
+    # Control systems analysis and design: https://github.com/JuliaControl/ControlSystems.jl
+    "ControlSystems",
+    # Mathematical optimization models: https://github.com/jump-dev/JuMP.jl
+    "JuMP",
+    # Plotting: https://github.com/juliaplots/plots.jl
+    "Plots",
 ]
 
 [all]

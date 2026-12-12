@@ -111,7 +111,9 @@ tools (each at
 .IR http://NAME.localhost ,
 listed at
 .IR http://gui.localhost ),
-Anaconda, Wine, Flameshot, the system journal, and the recording of how regularly the screen is
+Anaconda, Julia (by juliaup, updated at each run, with the packages of the [julia] table of
+.IR packages.toml ),
+Wine, Flameshot, the system journal, and the recording of how regularly the screen is
 refreshed, which
 .I gui refresh_stats
 shows. CoolerControl's settings link to
@@ -203,7 +205,7 @@ The dotfiles repository, cloned there on a new machine.
 The dnf packages and Flatpak apps to install, with the services to start and the groups to join
 for them. Add a name to a list to install it at the next run. The lists of the [all] table go on
 every machine, those of the other tables only on the machines they are for. Its [matlab] table has
-the MATLAB release to install and its toolboxes.
+the MATLAB release to install and its toolboxes, its [julia] table the packages to add to Julia.
 .TP
 .I ~/Projects/dotfiles/.provision_answers
 The answers from the last run. Git ignores it, so what is private, like project paths, stays out

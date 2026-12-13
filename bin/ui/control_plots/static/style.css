@@ -1,0 +1,151 @@
+/* What only the control plots page needs, on top of ../../theme.css. */
+:root {
+  /* What is drawn into a plot besides the curves. */
+  --critical-point: var(--critical);
+  --plot-rule: var(--axis);
+  --plot-contour: var(--axis);
+  /* (The Nichols chart's lines of the same closed loop gain and of the same phase, and the
+     names of the two in their lines: amber and blue, which are apart for eyes that do not
+     tell red from green too. They are drawn faint.) */
+  --plot-contour-gain: var(--cat-5);
+  --plot-contour-phase: var(--cat-1);
+  --plot-input: var(--reference);
+  --plot-need: var(--reference);
+  --logo-first: var(--cat-1);
+  --logo-second: var(--cat-2);
+}
+
+/* The logo: two curves over a grid. The tab's icon is made from it (app.js). */
+.logo .sheet { fill: var(--surface-2); stroke: var(--muted); }
+.logo .rule { stroke: var(--axis); }
+.logo .first { stroke: var(--logo-first); }
+.logo .second { stroke: var(--logo-second); }
+
+/* The plots: each where app.js puts it (see "The plots that show" there), with a bar in each
+   gap between two, which is dragged to give one of them more room. */
+.work { position: relative; display: block; }
+.work .pane { position: absolute; }
+.pane[hidden] { display: none; }
+.bar { position: absolute; z-index: 2; touch-action: none; }
+.bar.row { cursor: col-resize; }
+.bar.col { cursor: row-resize; }
+.bar::after { content: ""; position: absolute; inset: 6px; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity 0.12s; }
+.bar:hover::after, .bar.held::after, .bar.lit::after { opacity: 0.8; }
+/* (Where two of them meet: both at once.) */
+/* (Two of one line are one line, through the gap that crosses them: see showSplit.) */
+.bar.row.joins-before::after { top: -8px; border-top-left-radius: 0; border-top-right-radius: 0; }
+.bar.row.joins-after::after { bottom: -8px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.bar.col.joins-before::after { left: -8px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.bar.col.joins-after::after { right: -8px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* (One that was held still until it came out of its line: dashed.) */
+.bar.row.alone::after { background: repeating-linear-gradient(to bottom, var(--accent) 0 7px, transparent 7px 13px); }
+.bar.col.alone::after { background: repeating-linear-gradient(to right, var(--accent) 0 7px, transparent 7px 13px); }
+.bar.both { cursor: move; z-index: 3; }
+.bar.both::after { content: none; }
+/* A plot's title is what it is carried by (and its button of the top line); at its right,
+   the button that hides the plot (not the only one that shows). */
+.pane h2 { cursor: grab; user-select: none; }
+.pane h2 .gear { margin-left: auto; padding: 2px; border-color: transparent; background: none; color: var(--muted); }
+.pane h2 .gear:hover, .pane h2 .gear[aria-pressed="true"] { color: var(--text-1); background: var(--surface-2); }
+.pane h2 .gear + .hide { margin-left: 0; }
+.card.settings[hidden] { display: none; }
+/* (Its ×, at the right of its title: as a plot's.) */
+.card.settings h2 { display: flex; align-items: center; gap: 8px; }
+.card.settings h2 .hide { margin: -2px -4px -2px auto; padding: 2px; border-color: transparent; background: none; color: var(--muted); }
+.card.settings h2 .hide:hover { color: var(--text-1); background: var(--surface-2); }
+.pane h2 .hide { margin-left: auto; padding: 2px; border-color: transparent; background: none; color: var(--muted); }
+.pane h2 .hide:hover { color: var(--text-1); background: var(--surface-2); }
+.work.one .pane h2 .hide { display: none; }
+body.carrying, body.carrying * { cursor: grabbing !important; user-select: none; }
+/* (What is carried, by the mouse, and the half of a plot that it would get.) */
+.carried {
+  position: fixed; z-index: 20; pointer-events: none; padding: 4px 10px; font-size: 12.5px; font-weight: 600;
+  background: var(--surface-2); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 6px 20px var(--shade);
+}
+.drop {
+  position: absolute; z-index: 3; pointer-events: none; border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent); border: 1px solid var(--accent);
+}
+.drop[hidden] { display: none; }
+/* (Magnitude over phase, which share the frequency axis under the lower one.) */
+.stack { display: grid; grid-template-rows: minmax(0, 11fr) minmax(0, 10fr); gap: 2px; min-height: 0; }
+.stage.panning { cursor: grabbing; }
+/* (The box that is dragged to zoom in on it: a thin line around a little of the accent colour.) */
+.stage .zoombox { position: absolute; z-index: 2; pointer-events: none; box-sizing: border-box; border: 1px solid var(--accent); border-radius: 2px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* (A plot fills its stage, with the card's colour around its axes: no ground of the stage's own,
+   which would show as a line around the plot.) */
+.pane .stage { background: none; }
+/* (BokehJS draws the first line of pixels at a plot's left and top a little darker: left out.) */
+.pane .stage > div:first-child { clip-path: inset(2px 0 0 1px); }
+/* What the page draws over a plot: the frequency pointed at and the points there. */
+.stage .over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.over line { stroke: var(--text-2); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.7; }
+.over circle { stroke: var(--page); stroke-width: 1.5; }
+/* Nothing was sent yet: what to do, over the plots. */
+.empty {
+  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px;
+  background: color-mix(in srgb, var(--page) 82%, transparent); border-radius: 10px; color: var(--text-2); text-align: center;
+}
+.empty[hidden] { display: none; }
+.empty h2 { color: var(--text-1); }
+.empty p { margin: 0; }
+.empty pre {
+  margin: 8px 0 0; padding: 12px 16px; text-align: left; font-size: 13px; color: var(--text-1);
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+}
+
+/* The transfer functions: a piece of its line, the name, and an eye. One that is hidden is dim. */
+#systems li:first-child { padding-top: 4px; }
+#systems li:last-child { padding-bottom: 4px; }
+#systems li { cursor: pointer; padding: 5px 4px 5px 8px; font-size: 13px; color: var(--text-1); }
+#systems li .key { flex: none; }
+#systems li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#systems li button { flex: none; display: inline-flex; padding: 3px 5px; border-color: transparent; background: none; color: var(--text-2); }
+#systems li button:hover { color: var(--text-1); }
+/* (The one that the root locus is of, and those that have none.) */
+#systems li button.locus { color: var(--muted); }
+#systems li button.locus:hover { color: var(--text-1); }
+#systems li button.locus[aria-pressed="true"] { color: var(--accent); }
+#systems li button.locus:disabled { opacity: 0.3; cursor: default; color: var(--muted); }
+#systems li button.time { color: var(--muted); }
+#systems li button.time:hover { color: var(--text-1); }
+#systems li button.time[aria-pressed="true"] { color: var(--accent); }
+#systems li button.time:disabled { opacity: 0.3; cursor: default; color: var(--muted); }
+/* (A time response with nothing in it says how to put something in.) */
+.stage .hint { position: absolute; inset: 0; z-index: 1; margin: 0; padding: 0 15%; display: grid; place-content: center; text-align: center; color: var(--text-2); pointer-events: none; }
+.stage .hint[hidden] { display: none; }
+/* (Whether the closed loop is stable: a check mark or a cross.) */
+#margins td.stable { text-align: right; line-height: 0; }
+#margins td.stable.yes { color: var(--good); }
+#margins td.stable.no { color: var(--critical); }
+#margins td.stable.marginal { color: var(--warn); }
+#margins td.stable.unknown { color: var(--muted); line-height: inherit; }
+#margins td.stable svg { vertical-align: middle; }
+/* (After the root locus's title: which transfer function it is of.) */
+.pane h2 .of { font-weight: 400; color: var(--text-2); }
+#systems li.off { color: var(--muted); }
+#systems li.off .key { opacity: 0.35; }
+#systems li.off button { color: var(--muted); }
+#systems li.none { cursor: default; font-size: 12.5px; }
+/* The margins: a transfer function to a row, its colour before its name */
+#margins-card .scroll { margin-top: 8px; }
+#margins td:first-child { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+#margins td:first-child span { display: inline-flex; align-items: center; gap: 6px; }
+#margins td.bad { color: var(--critical); }
+#margins tr.none td { color: var(--muted); border: 0; white-space: normal; }
+#margins tr:last-child td { border-bottom: 0; }
+
+/* The tip of a transfer function: its description, and what it is, as Julia prints it. */
+#tip .d { color: var(--text-2); white-space: pre-line; }
+/* (Typeset: as wide as it is, up to the window, then smaller.) */
+#tip.rich { max-width: min(900px, calc(100vw - 16px)); }
+#tip .math { color: var(--text-2); }
+/* (What it is in numbers: a name and a number, two of them to a line.) */
+#tip .facts { display: grid; grid-template-columns: repeat(2, max-content max-content); justify-content: start; gap: 2px 10px; margin-top: 8px; color: var(--text-2); }
+#tip .facts .n { margin-right: 18px; color: var(--text-1); font-variant-numeric: tabular-nums; text-align: right; }
+#tip .facts:first-child { margin-top: 0; }
+#tip .facts .all { grid-column: span 3; color: var(--text-1); font-variant-numeric: tabular-nums; }
+#tip .d + .math { margin-top: 6px; }
+#tip .math mjx-container { display: block; }
+#tip .math svg { display: block; max-width: none; }
+#tip pre { margin: 6px 0 0; font-size: 11.5px; line-height: 1.3; color: var(--muted); overflow: hidden; }

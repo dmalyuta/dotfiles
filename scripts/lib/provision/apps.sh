@@ -311,6 +311,9 @@ install_anaconda() {
 # julia and juliaup are linked into ~/.local/bin instead. Julia is updated at each run (as by
 # `juliaup update`), and the packages of packages.toml's [julia] table that its default environment
 # lacks are added: all of them after an update to a new minor version, whose environment is new.
+# So are the dotfiles' own packages (config/julia/, whose `install` does it and says how):
+# ControlPlots, whose control_plots(G) sends a transfer function to the page of
+# `gui control_plots`.
 install_julia() {
 	local list
 	if [ ! -x ~/.juliaup/bin/juliaup ]; then
@@ -329,4 +332,6 @@ install_julia() {
 		want = setdiff(ARGS, keys(Pkg.project().dependencies))
 		isempty(want) || Pkg.add(want)' $list </dev/null ||
 		failed "Could not add the Julia packages ($list)."
+	"$dotfiles"/config/julia/install </dev/null ||
+		failed "Could not add the Julia package ControlPlots, so control_plots(G) is not there for gui control_plots."
 }

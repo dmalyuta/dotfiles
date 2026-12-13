@@ -172,7 +172,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # for serve.py,
 import serve
 
 # The GUI's page: bin/ui/scan_image/static/, in the theme shared by the
-# dotfiles' pages, bin/ui/theme.css.
+# dotfiles' pages, bin/ui/theme.css, with what they do alike, bin/ui/ui.js.
 UI_DIR = Path(__file__).resolve().parent.parent
 # The directories that the page at http://scan_image.localhost showed last, for its server to
 # show again when it is started the next time (it stops while the page is not used, see
@@ -184,6 +184,7 @@ GUI_FILES = {
     "/app.js": ("scan_image/static/app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("scan_image/static/style.css", "text/css; charset=utf-8"),
     "/theme.css": ("theme.css", "text/css; charset=utf-8"),
+    "/ui.js": ("ui.js", "text/javascript; charset=utf-8"),
 }
 # Directory, next to the edited images, that keeps their originals and the
 # settings they were committed with.

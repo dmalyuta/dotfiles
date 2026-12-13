@@ -62,6 +62,10 @@ packages = [
     "JuMP",
     # Plotting: https://github.com/juliaplots/plots.jl
     "Plots",
+    # Plotting: https://github.com/MakieOrg/Makie.jl
+    "Makie",
+    # Plotting: https://github.com/JuliaPlots/PlotlyJS.jl
+    "PlotlyJS",
 ]
 
 [all]

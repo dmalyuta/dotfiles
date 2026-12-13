@@ -1,0 +1,15 @@
+name = "ControlPlots"
+uuid = "c3f48a1f-ce7e-4076-af78-bf63000d927d"
+version = "0.1.0"
+
+[deps]
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+
+[weakdeps]
+ControlSystemsBase = "aaaaaaaa-a6ca-5380-bf3e-84a91bcd477e"
+
+[extensions]
+ControlPlotsControlSystemsBaseExt = "ControlSystemsBase"
+
+[compat]
+julia = "1.9"

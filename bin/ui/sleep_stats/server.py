@@ -42,8 +42,9 @@ FILES = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
-    # The theme shared by the dotfiles' pages, bin/ui/theme.css.
+    # What the dotfiles' pages share: the theme, bin/ui/theme.css, and bin/ui/ui.js.
     "/theme.css": ("../../theme.css", "text/css; charset=utf-8"),
+    "/ui.js": ("../../ui.js", "text/javascript; charset=utf-8"),
 }
 POWER_SUPPLY = "/sys/class/power_supply"
 

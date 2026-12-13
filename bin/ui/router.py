@@ -42,6 +42,7 @@ FILES = {
     "/app.js": (os.path.join(HOME, "app.js"), "text/javascript; charset=utf-8"),
     "/style.css": (os.path.join(HOME, "style.css"), "text/css; charset=utf-8"),
     "/theme.css": (os.path.join(HERE, "theme.css"), "text/css; charset=utf-8"),
+    "/ui.js": (os.path.join(HERE, "ui.js"), "text/javascript; charset=utf-8"),
 }
 # Pages of other programs, to list and to pass on to: the name before .localhost, with the
 # title, what it is in a few words, and where its own server listens.
@@ -49,7 +50,7 @@ PAGES = {
     "syncthing": ("Syncthing", "Folders kept the same on all my machines", ("127.0.0.1", 8384)),
 }
 # The order of the list: these first, then the rest by name.
-ORDER = ["scan_image", "syncthing", "refresh_stats", "sleep_stats"]
+ORDER = ["scan_image", "control_plots", "syncthing", "refresh_stats", "sleep_stats"]
 # The tools' sockets, see config/systemd-user/gui@.socket.
 SOCKETS = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "gui")
 

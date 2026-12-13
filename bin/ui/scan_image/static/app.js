@@ -1,5 +1,7 @@
 "use strict";
-const $ = (id) => document.getElementById(id);
+// What the pages share (bin/ui/ui.js, loaded before this): the tip, the menus, a dropdown,
+// what the page asks in a dialog, and small things.
+const { $, clamp, themeColor, lineIcon, openMenu, closeMenu, ask } = ui;
 const canvases = { orig: $("orig"), clean: $("clean") };
 
 // Photo coordinates are pixels of the original photo, (0, 0) at its top-left
@@ -95,16 +97,6 @@ function setStatus(text, more = "", stays = /^(Error|Could not|No images)/.test(
   if (text && !stays) statusTimer = setTimeout(() => setStatus(""), 8000);
 }
 
-// A colour of the theme (see theme.css and style.css), for drawing on a canvas.
-// (Each is read once: the theme does not change while the page is open, and
-// a drawing asks for the same few of them many times over.)
-const themeColors = new Map();
-function themeColor(name) {
-  let c = themeColors.get(name);
-  if (c === undefined) themeColors.set(name, c = getComputedStyle(document.documentElement).getPropertyValue(name).trim());
-  return c;
-}
-
 // An image that is not shown any more gives its memory back at once.
 const shut = (img) => { if (img && img.close) img.close(); };
 
@@ -123,7 +115,6 @@ async function api(path, body) {
 
 const decimals = (step) => (String(step).split(".")[1] || "").length;
 const roundStep = (v, step) => Number((Math.round(v / step) * step).toFixed(decimals(step)));
-const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
 // ---- Settings panel -------------------------------------------------------
 
@@ -140,34 +131,7 @@ const infoHtml = (tip, id) => `<button type="button" class="info"${id ? ` id="${
 // starts with the shortcut of what it is on, if that has one, in parentheses;
 // with several, all of them, with commas between: "(P, Esc) ...".
 // (#tip is a popover: in the top layer, where an open dialog is, and shown
-// again each time, so over the dialog too.)
-function showTip(el) {
-  const tip = $("tip");
-  if (tip.matches(":popover-open")) tip.hidePopover();
-  if (!el || !el.isConnected) { tip.hidden = true; return; }
-  tip.textContent = el.dataset.tip;
-  tip.hidden = false;
-  tip.showPopover();
-  const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
-  if (el.matches("li") && r.right + 8 + w <= window.innerWidth - 8) {
-    // (Of an entry of a list: beside it, clear of the entries after it.)
-    tip.style.left = r.right + 8 + "px";
-    tip.style.top = clamp(r.top, 8, window.innerHeight - h - 8) + "px";
-    return;
-  }
-  tip.style.left = clamp(r.left + r.width / 2 - w / 2, 8, window.innerWidth - w - 8) + "px";
-  tip.style.top = (r.bottom + 8 + h > window.innerHeight - 8 ? r.top - h - 8 : r.bottom + 8) + "px";
-}
-let tipTimer = 0;
-document.addEventListener("mouseover", (e) => {
-  const el = e.target.closest ? e.target.closest('[data-tip]:not([data-tip=""])') : null;
-  clearTimeout(tipTimer);
-  if (el && !el.matches(".info")) { if ($("tip").hidden) tipTimer = setTimeout(() => showTip(el), 500); else showTip(el); }
-  else showTip(el);
-});
-document.addEventListener("pointerdown", () => { clearTimeout(tipTimer); showTip(null); }, true);
-document.addEventListener("focusin", (e) => { if (e.target.matches && e.target.matches(".info")) showTip(e.target); });
-document.addEventListener("focusout", () => showTip(null));
+// again each time, so over the dialog too. The page's part of it is ui.tip.)
 const isChoice = (key) => Array.isArray(spec[key].choices);
 
 function buildChoices() {
@@ -888,54 +852,22 @@ function sortedFigures() {
 const SORT_DOWN = '<path d="M10 4v12M5.500 11.500L10 16l4.500-4.500"/>', SORT_UP = '<path d="M10 16V4M5.500 8.500L10 4l4.500 4.500"/>';
 const SWAP_ICON = '<path d="M6.500 16V4M3.500 7l3-3 3 3M13.500 4v12M10.500 13l3 3 3-3"/>';
 
-function showSort() {
-  const el = $("sort"), btn = el.firstChild, list = el.lastChild;
-  const [short, long] = SORTS[sortBy];
-  btn.innerHTML = `<span class="lead">Sort By</span><span>${short}</span>` + lineIcon(sortReversed ? SORT_UP : SORT_DOWN, 14) + lineIcon('<path d="M5.5 8l4.5 4.5 4.5-4.5"/>', 12);
-  btn.setAttribute("aria-label", `Sort by ${long}${sortReversed ? ", reversed" : ""}`);
-  for (const li of list.children) {
-    if (li.dataset.value) li.setAttribute("aria-selected", li.dataset.value === sortBy);
-    else if (li.dataset.reverse) li.setAttribute("aria-checked", sortReversed);
-  }
-}
-
+let sortList = null;
+const showSort = () => { if (sortList) sortList.show(); };
 function setupSort() {
-  const el = $("sort");
-  el.innerHTML = '<button type="button" aria-haspopup="listbox" aria-expanded="false" data-tip="How the list is sorted"></button><ul role="listbox" aria-label="Sort by" hidden></ul>';
-  const btn = el.firstChild, list = el.lastChild;
-  const open = (on) => { list.hidden = !on; btn.setAttribute("aria-expanded", on); };
-  const changed = () => { showSort(); savePrefs(); showFigures(); $("files-list").scrollTop = 0; };
-  const item = (html, run) => {
-    const li = document.createElement("li");
-    li.setAttribute("role", "option"); li.tabIndex = -1;
-    li.innerHTML = html;
-    li.onclick = () => { run(); open(false); btn.focus(); changed(); };
-    list.appendChild(li);
-    return li;
-  };
-  for (const [key, [, long, icon]] of Object.entries(SORTS)) item(lineIcon(icon) + `<span>${long}</span>`, () => { sortBy = key; }).dataset.value = key;
-  const rule = document.createElement("li");
-  rule.setAttribute("role", "separator");
-  list.appendChild(rule);
-  const rev = item(lineIcon(SWAP_ICON) + "<span>Reverse Sort</span>", () => { sortReversed = !sortReversed; });
-  rev.dataset.reverse = "1";
-  rev.dataset.tip = "The same order, from its other end";
-  btn.onclick = () => {
-    open(list.hidden);
-    if (!list.hidden) list.querySelector('[aria-selected="true"]').focus();
-  };
-  el.addEventListener("keydown", (e) => {
-    const items = [...list.children].filter((li) => li.tabIndex === -1), at = items.indexOf(document.activeElement);
-    if (e.key === "Escape" && !list.hidden) { open(false); btn.focus(); }
-    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      open(true);
-      items[clamp(at < 0 ? items.findIndex((li) => li.dataset.value === sortBy) : at + (e.key === "ArrowDown" ? 1 : -1), 0, items.length - 1)].focus();
-    } else if ((e.key === "Enter" || e.key === " ") && at >= 0) items[at].click();
-    else return;
-    e.preventDefault(); e.stopPropagation();
+  const changed = () => { savePrefs(); showFigures(); $("files-list").scrollTop = 0; };
+  sortList = ui.dropdown($("sort"), {
+    label: "Sort by", tip: "How the list is sorted",
+    face: () => ({
+      html: `<span class="lead">Sort By</span><span>${SORTS[sortBy][0]}</span>` + lineIcon(sortReversed ? SORT_UP : SORT_DOWN, 14),
+      label: `Sort by ${SORTS[sortBy][1]}${sortReversed ? ", reversed" : ""}`,
+    }),
+    items: () => [
+      ...Object.entries(SORTS).map(([key, [, long, icon]]) => ({ label: long, icon, selected: key === sortBy, run: () => { sortBy = key; changed(); } })),
+      null,
+      { label: "Reverse Sort", icon: SWAP_ICON, checked: sortReversed, tip: "The same order, from its other end", run: () => { sortReversed = !sortReversed; changed(); } },
+    ],
   });
-  document.addEventListener("pointerdown", (e) => { if (!el.contains(e.target)) open(false); });
-  showSort();
 }
 
 function showFigures() {
@@ -998,32 +930,8 @@ function showState() {
   for (const li of $("files-list").children) if (li.dataset.name === current && li.tipParts) markUnsaved(li, is);
 }
 
-// A list longer than its box has no scrollbar: it follows the mouse, from its
-// first entry with the mouse at the top of the box to its last at the bottom,
-// catching up smoothly. (The wheel and the arrow keys still move it.)
-function glide(list) {
-  let want = null, frame = 0;
-  const step = () => {
-    frame = 0;
-    if (want === null) return;
-    const left = want - list.scrollTop;
-    if (Math.abs(left) < 1) { list.scrollTop = want; return; }
-    list.scrollTop += Math.sign(left) * Math.max(1, Math.abs(left) * 0.2);
-    frame = requestAnimationFrame(step);
-  };
-  list.addEventListener("pointermove", (e) => {
-    const more = list.scrollHeight - list.clientHeight;
-    if (more <= 0) return;
-    // (Half a row from either end is the end: the first and last entries
-    // are reached before the mouse leaves the box.)
-    const box = list.getBoundingClientRect(), edge = Math.min(20, box.height / 4);
-    want = Math.round(more * clamp((e.clientY - box.top - edge) / (box.height - 2 * edge), 0, 1));
-    if (!frame) frame = requestAnimationFrame(step);
-  });
-  list.addEventListener("wheel", (e) => { want = null; list.scrollTop += e.deltaY; e.preventDefault(); }, { passive: false });
-  list.addEventListener("keydown", () => { want = null; });
-}
-glide($("files-list"));
+// (A list longer than its box has no scrollbar: it follows the mouse, see ui.glide.)
+ui.glide($("files-list"));
 
 $("side").addEventListener("keydown", (e) => {
   if (!figuresOpen && !$("figure").contains(e.target)) return;
@@ -1673,7 +1581,7 @@ for (const [name, c] of Object.entries(canvases)) {
     if (d.kind === "size") {
       // (Not dragged: a right-click, which opens the menu of what is there.)
       const found = d.moved ? null : menuFor(paneFrom(name)(...d.m), name);
-      if (found) openMenu(d.at[0], d.at[1], found.items, found.lit);
+      if (found) openMenu(d.at[0], d.at[1], found.items, menuLit(found.lit));
       draw();
     } else if (d.kind === "pan" && d.click && Math.hypot(view.tx - d.tx, view.ty - d.ty) < 4) {
       view.tx = d.tx; view.ty = d.ty;
@@ -1720,7 +1628,7 @@ for (const [name, c] of Object.entries(canvases)) {
     closeMenu();
     if (!view || !origImg || !st() || drag) return;
     const found = menuFor(paneFrom(name)(...screenPos(c, e)), name);
-    if (found) openMenu(e.clientX, e.clientY, found.items, found.lit);
+    if (found) openMenu(e.clientX, e.clientY, found.items, menuLit(found.lit));
   });
 }
 
@@ -1731,7 +1639,6 @@ for (const [name, c] of Object.entries(canvases)) {
 
 const TRASH_ICON = '<path d="M4 6h12"/><path d="M8 6V4h4v2"/><path d="M5.5 6l.7 10.500h7.600l.700-10.500"/><path d="M8.500 9v4.500M11.500 9v4.500"/>';
 const BACK_ICON = '<path d="M7 5L3.500 8.500 7 12"/><path d="M3.500 8.500H12a4 4 0 0 1 0 8H9"/>';
-let menuLit = null;  // undoes the showing of the thing
 
 // The menu for photo point p of pane `name`: {items, lit}, or null for nothing there.
 function menuFor(p, name) {
@@ -1759,42 +1666,12 @@ function menuFor(p, name) {
            } };
 }
 
-function openMenu(x, y, items, lit) {
-  const menu = $("menu");
-  menu.textContent = "";
-  for (const item of items) {
-    const b = document.createElement("button");
-    b.type = "button"; b.setAttribute("role", "menuitem");
-    if (item.danger) b.className = "danger";
-    b.innerHTML = lineIcon(item.icon) + "<span></span>";
-    b.lastChild.textContent = item.label;
-    b.onclick = () => { closeMenu(); item.run(); };
-    menu.appendChild(b);
-  }
-  menu.hidden = false;
-  // At the mouse, inside the window.
-  menu.style.left = clamp(x, 4, window.innerWidth - menu.offsetWidth - 4) + "px";
-  menu.style.top = clamp(y, 4, window.innerHeight - menu.offsetHeight - 4) + "px";
-  if (lit) { menuLit = lit(); draw(); }
-}
-
-let escTaken = null;  // the Escape keydown that closed a menu: not also one for the tool
-function closeMenu() {
-  if ($("menu").hidden) return;
-  $("menu").hidden = true;
-  if (menuLit) { menuLit(); menuLit = null; if (st() && origImg && view) draw(); }
-}
-
-document.addEventListener("pointerdown", (e) => { if (!$("menu").contains(e.target)) closeMenu(); }, true);
-// (An Escape that closes a menu does only that: see escTaken.)
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !$("menu").hidden) escTaken = e;
-  if (e.key === "Escape" || !$("menu").contains(e.target)) closeMenu();
-}, true);
-window.addEventListener("blur", closeMenu);
-window.addEventListener("resize", closeMenu);
-document.addEventListener("wheel", closeMenu, { capture: true, passive: true });
-$("menu").addEventListener("contextmenu", (e) => e.preventDefault());
+// The thing a menu is of shows while it is open (`show` shows it, and gives what undoes that).
+const menuLit = (show) => show && (() => {
+  const undo = show();
+  draw();
+  return () => { undo(); if (st() && origImg && view) draw(); };
+});
 
 // ---- The top line ----------------------------------------------------------------
 // The options of the tool in use are on the top line while they fit there, and
@@ -1884,71 +1761,28 @@ $("menu").addEventListener("contextmenu", (e) => e.preventDefault());
 // has what shows over the scanned image (see `vis`): an entry to tick for
 // each, which stays open while they are ticked, and one to show and one to
 // hide them all.
-const CHECK_ICON = '<path d="M4.500 10.500l3.500 3.500 7.500-8"/>';
-
-function showViewMenu() {
-  const menu = $("viewmenu");
-  menu.textContent = "";
-  const entry = (label, run, checked) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.setAttribute("role", checked === undefined ? "menuitem" : "menuitemcheckbox");
-    if (checked !== undefined) b.setAttribute("aria-checked", checked);
-    b.innerHTML = lineIcon(checked === undefined ? "" : CHECK_ICON) + "<span></span>";  // (no mark: its place)
-    b.lastChild.textContent = label;
-    b.onclick = () => { run(); savePrefs(); showViewMenu(); if (st() && origImg && view) draw(); };
-    menu.appendChild(b);
-  };
-  for (const [key, label] of VIEW_ITEMS) entry(label, () => { vis[key] = !vis[key]; }, vis[key]);
-  menu.appendChild(document.createElement("hr"));
-  const all = (on) => () => { for (const k of Object.keys(vis)) vis[k] = on; };
-  entry("Show All", all(true));
-  entry("Hide All", all(false));
-  menu.appendChild(document.createElement("hr"));
-  entry("Fit to Window (F)", () => { if (st() && origImg) fit(); });
-}
+const viewChanged = () => { savePrefs(); if (st() && origImg && view) draw(); };
+const viewItems = () => {
+  const all = (on) => () => { for (const k of Object.keys(vis)) vis[k] = on; viewChanged(); };
+  return [
+    ...VIEW_ITEMS.map(([key, label]) => ({ label, checked: vis[key], run: () => { vis[key] = !vis[key]; viewChanged(); } })),
+    null,
+    { label: "Show All", stays: true, run: all(true) },
+    { label: "Hide All", stays: true, run: all(false) },
+    null,
+    { label: "Fit to Window (F)", stays: true, run: () => { if (st() && origImg) fit(); viewChanged(); } },
+  ];
+};
 
 // The File menu: another image, or another directory's images.
 const IMAGE_ICON = '<rect x="3" y="4" width="14" height="12" rx="1.500"/><circle cx="7.500" cy="8.500" r="1.300"/><path d="M3.500 14.500l4-4 3 3 2.500-2.500 3.500 3.500"/>';
-function showFileMenu() {
-  const menu = $("filemenu");
-  menu.textContent = "";
-  for (const [label, icon, what] of [["Open Image", IMAGE_ICON, { image: true }], ["Open Folder", FOLDER_ICON, {}]]) {
-    const b = document.createElement("button");
-    b.type = "button"; b.setAttribute("role", "menuitem");
-    b.innerHTML = lineIcon(icon) + "<span></span>";
-    b.lastChild.textContent = label;
-    b.onclick = () => { openFileMenu(false); openPlace(what); };
-    menu.appendChild(b);
-  }
-}
-
-// A menu of the bar: its button `btn` opens `menu` under it, which `fill`
-// fills; with one open, pointing at another's button opens that one instead.
-// Returns the function that opens or closes it.
-const barMenus = [];
-function barMenu(btn, menu, fill) {
-  const open = (on) => {
-    menu.hidden = !on;
-    btn.setAttribute("aria-expanded", on);
-    if (!on) return;
-    for (const o of barMenus) if (o.open !== open) o.open(false);
-    showTip(null);
-    fill();
-    const r = btn.getBoundingClientRect();
-    menu.style.left = r.left + "px"; menu.style.top = r.bottom + 4 + "px";
-  };
-  btn.onclick = () => open(menu.hidden);
-  btn.addEventListener("mouseenter", () => { if (menu.hidden && barMenus.some((o) => !o.menu.hidden)) open(true); });
-  document.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) open(false); }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { open(false); btn.focus(); escTaken = e; } }, true);
-  window.addEventListener("blur", () => open(false));
-  window.addEventListener("resize", () => open(false));
-  barMenus.push({ open, menu });
-  return open;
-}
-const openFileMenu = barMenu($("menu-file"), $("filemenu"), showFileMenu);
-const openViewMenu = barMenu($("menu-view"), $("viewmenu"), showViewMenu);
+const fileItems = () => [
+  { label: "Open Image", icon: IMAGE_ICON, run: () => openPlace({ image: true }) },
+  { label: "Open Folder", icon: FOLDER_ICON, run: () => openPlace({}) },
+];
+// (A menu of the bar is ui.barMenu: its button opens it under it, filled each time.)
+const openFileMenu = ui.barMenu($("menu-file"), $("filemenu"), fileItems);
+const openViewMenu = ui.barMenu($("menu-view"), $("viewmenu"), viewItems);
 
 // ---- Previous and next image -------------------------------------------------
 // The images that were edited, in the order they were opened, as a browser
@@ -2067,7 +1901,7 @@ document.addEventListener("keydown", (e) => {
   else if ((k === "[" || k === "]") && which) setSize(which, up ? Math.max(sizes[which] * 1.15, sizes[which] + 1) : Math.min(sizes[which] / 1.15, sizes[which] - 1));
   // (Escape goes to the Pan tool, with nothing selected any more. In the
   // Pan tool it only unselects, as below.)
-  else if (k === "escape" && mode() !== "pan" && !drag && escTaken !== e) { setSel([]); setMode("pan"); }
+  else if (k === "escape" && mode() !== "pan" && !drag) { setSel([]); setMode("pan"); }
   else if (k === "escape" && moving() && (pendingArea || pickedMove >= 0 || pickedLink >= 0 || selItems().length)) { pendingArea = null; setSel([]); showMoves(); showLinks(false); }
   else if (del && st() && selGroup()) deleteSel();
   else if (del && st() && moving() && pickedLink >= 0 && !pendingArea) removeLink(pickedLink);
@@ -2159,49 +1993,7 @@ function setShape(k, v) {
   if (k === "erase" && v === "eraser" && pickedErase >= 0) pickThing(null);
   setMode(k);
 }
-const lineIcon = (paths, size = 16) => `<svg viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-
-// Make `el` a dropdown (see theme.css) of `options` (value -> [label, icon
-// paths]) that shows `value`; `pick` gets the value chosen. `what` names the
-// choice for a screen reader. A `compact` one shows only the icon, with the
-// label as its tooltip. Returns the function that sets the value it shows.
-function setupDropdown(el, options, value, what, pick, compact) {
-  el.classList.add("dropdown");
-  el.innerHTML = `<button type="button" aria-haspopup="listbox" aria-expanded="false"></button><ul role="listbox" aria-label="${what}" hidden></ul>`;
-  const btn = el.firstChild, list = el.lastChild;
-  const open = (on) => { list.hidden = !on; btn.setAttribute("aria-expanded", on); };
-  const show = () => {
-    if (compact) btn.dataset.tip = `${what}: ${options[value][0]}`;
-    btn.innerHTML = lineIcon(options[value][1]) + (compact ? "" : `<span>${options[value][0]}</span>`) + lineIcon('<path d="M5.5 8l4.5 4.5 4.5-4.5"/>', 12);
-    btn.setAttribute("aria-label", `${what}: ${options[value][0]}`);
-    for (const li of list.children) li.setAttribute("aria-selected", li.dataset.value === value);
-  };
-  for (const [key, [label, paths]] of Object.entries(options)) {
-    const li = document.createElement("li");
-    li.setAttribute("role", "option"); li.tabIndex = -1; li.dataset.value = key;
-    li.innerHTML = lineIcon(paths) + `<span>${label}</span>`;
-    // (preventDefault: inside a <label>, the click would press its first button too.)
-    li.onclick = (e) => { e.preventDefault(); value = key; show(); open(false); btn.focus(); pick(key); };
-    list.appendChild(li);
-  }
-  btn.onclick = () => {
-    open(list.hidden);
-    if (!list.hidden) list.querySelector('[aria-selected="true"]').focus();
-  };
-  el.addEventListener("keydown", (e) => {
-    const items = [...list.children], at = items.indexOf(document.activeElement);
-    if (e.key === "Escape" && !list.hidden) { open(false); btn.focus(); }
-    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      open(true);
-      items[clamp((at < 0 ? items.findIndex((li) => li.dataset.value === value) : at) + (e.key === "ArrowDown" ? 1 : -1) * (at >= 0), 0, items.length - 1)].focus();
-    } else if ((e.key === "Enter" || e.key === " ") && at >= 0) items[at].click();
-    else return;
-    e.preventDefault(); e.stopPropagation();
-  });
-  document.addEventListener("pointerdown", (e) => { if (!el.contains(e.target)) open(false); });
-  show();
-  return (v) => { value = v; show(); };
-}
+// (A shape to draw with is chosen in a dropdown of the theme: ui.choice.)
 
 // The photo points of the shape that drag `d` has drawn so far in its pane.
 function dragPoints(d) {
@@ -3604,19 +3396,7 @@ async function optimize() {
 
 // The tab's icon: the logo, with the colours that the theme gives it written
 // into it (an icon is a file of its own, which does not see the page's CSS).
-(function tabIcon() {
-  const logo = document.querySelector(".logo"), icon = document.querySelector('link[rel="icon"]');
-  if (!logo || !icon) return;
-  const copy = logo.cloneNode(true), parts = logo.querySelectorAll("[class]");
-  copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  copy.querySelectorAll("[class]").forEach((el, i) => {
-    const css = getComputedStyle(parts[i]);
-    for (const name of ["fill", "stroke", "opacity"]) el.setAttribute(name, css[name]);
-    el.removeAttribute("class");
-  });
-  icon.type = "image/svg+xml";
-  icon.href = "data:image/svg+xml," + encodeURIComponent(new XMLSerializer().serializeToString(copy));
-})();
+ui.tabIcon();
 
 // The tools' options are the same for every image, and the browser remembers
 // them in a cookie: the palette, the pen's colour and the sizes of pen,
@@ -3633,10 +3413,9 @@ let penColor = 0;               // index into palette
 const pickedPen = new Set();    // pen strokes selected, with the Select tool (indexes into st().pen)
 
 (function loadPrefs() {
-  let saved = {};
+  let saved = ui.cookie(PREFS_COOKIE).read();
   try {
-    const m = document.cookie.match(new RegExp("(?:^|; )" + PREFS_COOKIE + "=([^;]*)"));
-    saved = JSON.parse(m ? decodeURIComponent(m[1]) : localStorage.getItem(PEN_KEY)) || {};
+    if (!Object.keys(saved).length) saved = JSON.parse(localStorage.getItem(PEN_KEY)) || {};
   } catch (e) {}  // nothing remembered, or no storage: the defaults
   const isColour = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
   if (Array.isArray(saved.palette) && saved.palette.length === palette.length && saved.palette.every(isColour)) palette = saved.palette;
@@ -3661,10 +3440,7 @@ function savePrefs() {
   const prefs = { palette, color: penColor, sizes: { pen: sizes.pen }, widths: { hl: sizes.hl, eraser: sizes.eraser },
                   feather: feathers, draw: shapes, bg: viewBg, hl: hlKind, rub: rubKind, glow, show: vis,
                   sort: { by: sortBy, reversed: sortReversed } };
-  // (Browsers keep a cookie for about a year at most; each change renews it.)
-  try {
-    document.cookie = `${PREFS_COOKIE}=${encodeURIComponent(JSON.stringify(prefs))}; max-age=${400 * 86400}; path=/; SameSite=Lax`;
-  } catch (e) {}
+  ui.cookie(PREFS_COOKIE).write(prefs);
 }
 
 function showPalette() {
@@ -4232,61 +4008,25 @@ function commitNote(text, more = "", failed = false) {
 const SAVE_AS_ICON = '<path d="M9.500 16.500H4.500a.500.500 0 0 1-.500-.500v-12a.500.500 0 0 1 .500-.500h8.500l3.500 3.500v2"/><path d="M7 3.500v4h5.500v-4"/><path d="M15.300 11.200l2 2-4.300 4.300-2.500.500.500-2.500z"/>';
 const FOLDER_ICON = '<path d="M3 15.500V5a1 1 0 0 1 1-1h3.500l2 2H16a1 1 0 0 1 1 1v8.500a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>';
 
-// Ask for a line of text, in a dialog over the page (see .dialog in
-// theme.css): its `title` (with an `icon`), what the text is (`label`), what
-// it starts as (`value`) and what the button that goes on says (`ok`).
-// `check` says what is wrong with a text, if anything: that shows under it,
-// and the button waits. The text, or null if the dialog was closed without one.
-function ask({ title, icon, label, value = "", ok = "OK", check = () => "" }) {
-  const box = $("ask"), input = $("ask-input");
-  if (box.open) return Promise.resolve(null);
-  $("ask-title").innerHTML = (icon ? lineIcon(icon, 18) : "") + "<span></span>";
-  $("ask-title").lastChild.textContent = title;
-  $("ask-label").textContent = label;
-  $("ask-ok").textContent = ok;
-  input.value = value;
-  const look = () => {
-    const v = input.value.trim(), problem = v ? check(v) : "";
-    $("ask-problem").textContent = problem;
-    $("ask-ok").disabled = !v || !!problem;
-  };
-  return new Promise((resolve) => {
-    input.oninput = look;
-    $("ask-cancel").onclick = () => box.close("");
-    box.onclose = () => { showTip(null); resolve(box.returnValue === "ok" ? input.value.trim() : null); };
-    box.querySelector("form").onsubmit = (e) => { e.preventDefault(); look(); if (!$("ask-ok").disabled) box.close("ok"); };
-    box.returnValue = "";
-    showTip(null); closeMenu(); openViewMenu(false);
-    box.showModal();
-    look();
-    input.focus(); input.select();
-  });
-}
+// (A line of text, a name to save under, is asked for with ui.ask, in a dialog over the page.)
 
 // A dialog is open: the keys are its own.
-const asking = () => $("ask").open || $("unsaved").open || $("closing").open;
+const asking = () => ui.asking() || $("closing").open;
 
 // Going to another image from one with changes that are not saved asks first
 // (the dialog #unsaved): to go on without saving them (they stay as they are
 // for when the image is opened again, until the page is closed; C), to save
 // them (S), or to save them as another version (Shift+S), which asks for its
 // name as Save As does. Escape stays at the image. Whether to go on.
+const SAVE_ICON = '<path d="M4.500 3.500h8.500l3.500 3.500v9a.500.500 0 0 1-.500.500h-11.500a.500.500 0 0 1-.500-.500v-12a.500.500 0 0 1 .500-.500z"/><path d="M7 3.500v4h5.500v-4M6.500 16.500v-5.500h7v5.500"/>';
 function askUnsaved() {
-  const box = $("unsaved");
-  return new Promise((resolve) => {
-    for (const way of ["continue", "save", "save-as"]) $("unsaved-" + way).onclick = () => box.close(way);
-    box.onkeydown = (e) => {
-      const k = (e.key || "").toLowerCase();
-      if (e.ctrlKey || e.metaKey || e.altKey || !(k === "s" || (k === "c" && !e.shiftKey))) return;
-      // (Not also the page's S or C, once the dialog is closed.)
-      e.preventDefault(); e.stopPropagation();
-      box.close(k === "c" ? "continue" : e.shiftKey ? "save-as" : "save");
-    };
-    box.onclose = () => { showTip(null); resolve(box.returnValue || null); };
-    box.returnValue = "";
-    showTip(null); closeMenu(); for (const o of barMenus) o.open(false);
-    box.showModal();
-    $("unsaved-save").focus();
+  return ui.choose({
+    title: "Unsaved Changes", icon: WARN_ICON, say: "Image changes have not been saved. Do you want to save them now?",
+    buttons: [
+      { label: "Continue without saving", value: "continue", key: "c", tip: "(C) Go on to the other image. The changes stay as they are, not saved, until the page is closed or loaded again." },
+      { label: "Save", value: "save", cls: "primary", icon: SAVE_ICON, key: "s", focus: true, tip: "(S) Save the changes, then go on." },
+      { label: "Save As", value: "save-as", cls: "primary other", icon: SAVE_AS_ICON, key: "shift+s", tip: "(Shift+S) Save the changes as another version of this image, under its own name, then go on. This image stays as it was last saved." },
+    ],
   });
 }
 
@@ -4421,11 +4161,11 @@ function askClosing(reload) {
     saveAll();
   };
   box.onclose = () => {
-    showTip(null); exiting = false;
+    ui.tip.hide(); exiting = false;
     point(null);
     for (const url of Object.values(shown)) url.then((u) => URL.revokeObjectURL(u), () => {});
   };
-  showTip(null); closeMenu(); for (const o of barMenus) o.open(false);
+  ui.tip.hide(); closeMenu(); openFileMenu(false); openViewMenu(false);
   box.showModal();
   $("closing-save").focus();
 }
@@ -4606,7 +4346,7 @@ window.addEventListener("blur", () => { if (deleteArmed) armDelete(false); });
     buildSettings(); buildOptions(); setupSort(); showFigures(); showPalette();
     for (const k of Object.keys(shapes)) {
       // By the tool's button at the top.
-      shapeSet[k] = setupDropdown($(k + "-shape-top"), shapeOptions(k), shapes[k], k === "select" ? "Select with" : `Shape to ${k} with`,
+      shapeSet[k] = ui.choice($(k + "-shape-top"), shapeOptions(k), shapes[k], k === "select" ? "Select with" : `Shape to ${k} with`,
                                   (v) => setShape(k, v), true);
     }
     // The tool: Pan in a page that is opened, the same one in a page that is reloaded.
@@ -4621,18 +4361,7 @@ window.addEventListener("blur", () => { if (deleteArmed) armDelete(false); });
     setMode(m);
     // (Only while the page is in use, see pollFigures: nothing is asked of the server
     // otherwise, which then stops. At once when it is in use again.)
-    let polling = 0;
-    const watch = (now) => {
-      clearInterval(polling);
-      polling = 0;
-      if (document.hidden || !document.hasFocus()) return;
-      if (now) pollFigures();
-      polling = setInterval(pollFigures, 2000);
-    };
-    watch(false);
-    document.addEventListener("visibilitychange", () => watch(true));
-    window.addEventListener("focus", () => watch(true));
-    window.addEventListener("blur", () => watch(true));
+    ui.whileInUse(pollFigures, 2000);
     if (!figures.length) { setStatus("No images here yet. Any that appear are listed."); return; }
     await selectFigure(first);
   } catch (e) {

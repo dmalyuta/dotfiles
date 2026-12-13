@@ -2,7 +2,7 @@
 // offline. Durations are in hours throughout, energies in Wh, so fit slopes are in W.
 'use strict';
 
-const NS = 'http://www.w3.org/2000/svg';
+const NS = ui.SVG;  // (ui: what the pages share, bin/ui/ui.js)
 const COLOR = { suspend: 'var(--suspend)', hibernate: 'var(--hibernate)' };
 const NAME = { suspend: 'Suspend', hibernate: 'Hibernation' };
 
@@ -131,21 +131,9 @@ function empty(box, text) {
 
 // ---- Tooltip ----
 
-const tip = $('#tip');
-
-function showTip(html, ev) {
-  tip.innerHTML = html;
-  tip.hidden = false;
-  const r = tip.getBoundingClientRect();
-  let x = ev.clientX + 14;
-  let y = ev.clientY + 14;
-  if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 14;
-  if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - 14;
-  tip.style.left = Math.max(8, x) + 'px';
-  tip.style.top = Math.max(8, y) + 'px';
-}
-
-const hideTip = () => { tip.hidden = true; };
+// (The tip is the pages' own, ui.tip: here by the mouse, with what is under it.)
+const showTip = (html, ev) => ui.tip.html(ev.clientX, ev.clientY, 'plot', html);
+const hideTip = () => ui.tip.hide('plot');
 const row = (k, v, color) =>
   `<div class="r"><span>${color ? `<i class="key-dot" style="--c:${color}"></i>` : ''}${esc(k)}</span><span>${esc(v)}</span></div>`;
 
@@ -528,7 +516,7 @@ $('#reload').addEventListener('click', () => load(false));
 // after a while (its tab shows, in the window that has the keyboard), it shows the sleeps
 // since, with the horizon and the delay as they were set.
 function resume() {
-  if (!document.hidden && document.hasFocus() && D && Date.now() - loaded > 60000) load(false);
+  if (ui.inUse() && D && Date.now() - loaded > 60000) load(false);
 }
 document.addEventListener('visibilitychange', resume);
 addEventListener('focus', resume);

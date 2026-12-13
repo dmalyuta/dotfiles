@@ -1,0 +1,43 @@
+#!/bin/bash
+#
+# Add the dotfiles' own Julia packages (the directories next to this script) to Julia's default
+# environment, the one that `julia` starts in. Run by provision (install_julia), and again by
+# hand after a change to one of them: Julia and VS Code use the copy that this makes, not the
+# directory here.
+#
+# A package is not added from its directory as it is (`Pkg.develop`): the Julia language server
+# of VS Code knows such a package only in the workspace that its directory is in, so there
+# would be no completion and no help for it in a script elsewhere. It is added as any package
+# from a git repository is, which the language server indexes: this keeps a copy of each
+# package in a git repository of its own, ~/.local/share/dotfiles/julia/NAME, with a commit for
+# each state that it was installed in, and adds (then updates) the package from there.
+#
+# Usage: config/julia/install
+
+set -eu
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+copies=${XDG_DATA_HOME:-$HOME/.local/share}/dotfiles/julia
+
+for src in "$here"/*/; do
+	[ -f "$src/Project.toml" ] || continue
+	name=$(basename "$src")
+	repo=$copies/$name
+	mkdir -p "$repo"
+	[ -d "$repo/.git" ] || git -C "$repo" init -q -b main
+	# The copy is the directory as it is now (nothing that was taken out of it stays).
+	find "$repo" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+	cp -a "$src". "$repo"/
+	git -C "$repo" add -A
+	if ! git -C "$repo" diff --cached --quiet; then
+		git -C "$repo" -c user.name=dotfiles -c user.email=dotfiles@localhost commit -q -m "As installed on $(date -I)"
+	fi
+	julia --startup-file=no -e 'using Pkg
+		name, repo = ARGS
+		here = findfirst(p -> p.name == name, Pkg.dependencies())
+		info = here === nothing ? nothing : Pkg.dependencies()[here]
+		if info === nothing || info.is_tracking_path || info.git_source != repo
+			Pkg.add(path = repo)
+		else
+			Pkg.update(name)
+		end' "$name" "$repo" </dev/null
+done

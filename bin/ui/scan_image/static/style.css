@@ -13,10 +13,8 @@
   --photo: var(--cat-5);
 }
 
-/* The title with its logo, the image being edited, and what there is to say: on one line, so
-   that a long message does not move the images */
-.brand { display: flex; align-items: center; gap: 16px; min-width: min-content; flex: 1 1 0; }
-.brand h1 { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+/* (The title's line, .brand of the theme, does not get narrower than what it holds.) */
+.brand { min-width: min-content; }
 /* Previous and next image edited, under the image's name: greyed out without one to go to */
 /* (Where they have too little room for their names, they are only their icons.) */
 .nav { display: flex; gap: 8px; flex: none; container-type: inline-size; }
@@ -56,15 +54,9 @@
 .drag-chip span { padding: 0 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* An added image whose own image was deleted since */
 #links li.gone > span { color: var(--muted); }
-#status { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.top .controls { flex: none; flex-wrap: nowrap; }
 
 /* The original and the cleaned image, side by side */
 .work { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.pane { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; padding: 12px; }
-.pane h2 { display: flex; align-items: center; gap: 8px; }
-.pane h2 svg { flex: none; color: var(--text-2); }
-.stage { position: relative; background: var(--page); border-radius: 6px; overflow: hidden; min-height: 0; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 #orig, #clean { cursor: crosshair; }
 /* The image pointed at in the list, over the edited one */
@@ -99,4 +91,4 @@
 #hl-kind [data-kind="add"] svg { color: var(--hl-add); }
 #hl-kind [data-kind="sub"] svg { color: var(--hl-sub); }
 /* The help of an .info, which can be several sentences */
-#tip { max-width: 300px; line-height: 1.45; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; }
+#tip { max-width: 300px; }

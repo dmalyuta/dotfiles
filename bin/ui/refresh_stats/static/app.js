@@ -5,7 +5,7 @@
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const css = ui.themeColor;  // (ui: what the pages share, bin/ui/ui.js)
 
 const HOUR = 3600;
 const KEEP_SECONDS = 36000; // The rows by the second kept: as many as collector.py keeps.
@@ -906,9 +906,8 @@ function nearestSeries(row, y) {
 }
 
 function showTip(ev) {
-  const tip = $('#tip');
   const t = state.hover;
-  if (t == null || state.drag || state.pan) { tip.hidden = true; return; }
+  if (t == null || state.drag || state.pan) { ui.tip.hide('plot'); return; }
   const row = nearest(t);
   const here = (view.events || []).filter(e => t >= e.a && t <= Math.max(e.b, e.a + (2 * (view.t1 - view.t0)) / (view.x1 - view.x0)));
   let html = `<div class="t">${row ? stamp(row[0]) : stamp(t)}</div>`;
@@ -936,18 +935,8 @@ function showTip(ev) {
   } else if (!here.length) {
     html += `<div class="w">Nothing recorded here${mode && mode[2] === 'efficient' ? ': the machine was idle, or the screen off' : ''}.</div>`;
   }
-  tip.innerHTML = html;
-  tip.hidden = false;
-  const r = tip.getBoundingClientRect();
-  let x = ev.clientX + 16, y = ev.clientY + 16;
-  if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 16;
-  if (y + r.height > innerHeight - 8) y = innerHeight - r.height - 8;
-  // On whole pixels of the screen. The mouse is at fractions of them (on a scaled screen also
-  // of a CSS pixel), and at such a place each row of text is drawn on the pixel nearest to it,
-  // one up and the next down: the rows would jitter against each other as the mouse moves.
-  const dpr = devicePixelRatio || 1, snap = v => Math.round(v * dpr) / dpr;
-  tip.style.left = snap(Math.max(8, x)) + 'px';
-  tip.style.top = snap(Math.max(8, y)) + 'px';
+  // (The pages' own tip, ui.tip: by the mouse, on whole pixels of the screen.)
+  ui.tip.html(ev.clientX, ev.clientY, 'plot', html);
 }
 
 function wirePointer() {
@@ -981,7 +970,7 @@ function wirePointer() {
     const [v0, v1] = span();
     const width = v1 - v0;
     const sideways = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.shiftKey ? ev.deltaY : 0;
-    $('#tip').hidden = true;
+    ui.tip.hide('plot');
     if (sideways) {
       zoomTo(v0 + ((sideways * unit) / (view.x1 - view.x0)) * width, width);
       return;
@@ -998,11 +987,11 @@ function wirePointer() {
     state.hover = null;
     zoomTo(t - (t - v0) * k, width * k);
   }, { passive: false });
-  over.addEventListener('pointerleave', () => { state.hover = null; drawOver(); $('#tip').hidden = true; });
+  over.addEventListener('pointerleave', () => { state.hover = null; drawOver(); ui.tip.hide('plot'); });
   over.addEventListener('pointerdown', ev => {
     if (ev.button !== 0) return;
     over.setPointerCapture(ev.pointerId);
-    $('#tip').hidden = true;
+    ui.tip.hide('plot');
     // A drag pans through the boot or marks a span to zoom in on, as the tool picked above the
     // charts. With Shift, the other of the two.
     if ((state.tool === 'select') !== ev.shiftKey) state.drag = [xOf(ev), xOf(ev)];
@@ -1304,7 +1293,7 @@ async function loadBoots() {
 // not, nothing is asked and nothing is drawn (the server then stops). Back in use, it catches up
 // (see resume): the view is the one it was left with, with what came since, as it would be now
 // had the page been in use all along.
-const watched = () => !document.hidden && document.hasFocus();
+const watched = ui.inUse;
 
 function schedule() {
   clearTimeout(state.timer);

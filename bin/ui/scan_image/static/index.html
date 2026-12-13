@@ -155,25 +155,6 @@
 <div class="menu" id="menu" role="menu" hidden></div>
 <div class="menu" id="filemenu" role="menu" aria-label="File" hidden></div>
 <div class="menu" id="viewmenu" role="menu" aria-label="View" hidden></div>
-<dialog class="dialog" id="ask" aria-labelledby="ask-title">
-  <form method="dialog">
-    <h2 id="ask-title"></h2>
-    <label class="ask"><span id="ask-label"></span><input type="text" id="ask-input" autocomplete="off" spellcheck="false"></label>
-    <p class="note problem" id="ask-problem" role="alert"></p>
-    <div class="buttons"><button type="button" id="ask-cancel">Cancel</button><button type="submit" class="primary" id="ask-ok"></button></div>
-  </form>
-</dialog>
-<dialog class="dialog" id="unsaved" aria-labelledby="unsaved-title">
-  <form method="dialog">
-    <h2 id="unsaved-title"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.500l7 12.500H3z"/><path d="M10 8.500v3.500M10 14.200v.010"/></svg><span>Unsaved Changes</span></h2>
-    <p class="say">Image changes have not been saved. Do you want to save them now?</p>
-    <div class="buttons">
-      <button type="button" id="unsaved-continue" data-tip="(C) Go on to the other image. The changes stay as they are, not saved, until the page is closed or loaded again.">Continue without saving</button>
-      <button type="button" class="primary" id="unsaved-save" data-tip="(S) Save the changes, then go on."><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 3.500h8.500l3.500 3.500v9a.500.500 0 0 1-.500.500h-11.500a.500.500 0 0 1-.500-.500v-12a.500.500 0 0 1 .500-.500z"/><path d="M7 3.500v4h5.500v-4M6.500 16.500v-5.500h7v5.500"/></svg>Save</button>
-      <button type="button" class="primary other" id="unsaved-save-as" data-tip="(Shift+S) Save the changes as another version of this image, under its own name, then go on. This image stays as it was last saved."><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.500 16.500H4.500a.500.500 0 0 1-.500-.500v-12a.500.500 0 0 1 .500-.500h8.500l3.500 3.500v2"/><path d="M7 3.500v4h5.500v-4"/><path d="M15.300 11.200l2 2-4.300 4.300-2.500.500.500-2.500z"/></svg>Save As</button>
-    </div>
-  </form>
-</dialog>
 <dialog class="dialog" id="closing" aria-labelledby="closing-title">
   <form method="dialog">
     <h2 id="closing-title"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.500l7 12.500H3z"/><path d="M10 8.500v3.500M10 14.200v.010"/></svg><span>Unsaved Changes</span></h2>
@@ -188,6 +169,7 @@
   </form>
 </dialog>
 <div id="tip" role="tooltip" popover="manual" hidden></div>
+<script src="ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

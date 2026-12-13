@@ -43,8 +43,9 @@ FILES = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
-    # The theme shared by the dotfiles' pages, bin/ui/theme.css.
+    # What the dotfiles' pages share: the theme, bin/ui/theme.css, and bin/ui/ui.js.
     "/theme.css": ("../../theme.css", "text/css; charset=utf-8"),
+    "/ui.js": ("../../ui.js", "text/javascript; charset=utf-8"),
 }
 DATA = os.path.join(os.path.expanduser("~"), ".cache", "refresh_stats")
 # The mode to record in, as the collector reads it: see MODE_FILE there.

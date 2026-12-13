@@ -2,13 +2,39 @@
 
 ## Web pages: one theme
 
-A script that shows a web page (`gui sleep_stats`, `gui refresh_stats`, `gui scan_image`, and the
-list of them at http://gui.localhost) uses the
+A script that shows a web page (`gui sleep_stats`, `gui refresh_stats`, `gui scan_image`,
+`gui control_plots`, and the list of them at http://gui.localhost) uses the
 default theme, `bin/ui/theme.css`: dark, cards on a near-black page, the same type sizes, buttons,
 form controls, tiles, tables, legends and tooltip everywhere.
 
 - The page links `theme.css` first (its server serves `bin/ui/theme.css` at `/theme.css`), then
   its own `style.css` with only what that page needs.
+- What the pages do alike is shared too, not copied: `bin/ui/ui.js` (served at `/ui.js`, loaded
+  before the page's `app.js`), which every page uses. It has the tip (`ui.tip`: of a
+  control's `data-tip`; of what the page says has one, `tip.also` and `tip.content`, which
+  for an entry of a list shows beside it, a little see-through until the mouse is in it, and
+  stays over the entry's own buttons; by the mouse, `tip.at` or, with rows that the page
+  writes, `tip.html`; more by a point, `tip.mark`; at once and in a place of the page's
+  own, `tip.now` and `tip.where`), the right-click menu and the menu bar's menus
+  (`ui.openMenu`, which can light the thing it is of; `ui.barMenu`, whose items can fold out,
+  `items`, or stay open, `stays`), a `.dropdown` (`ui.dropdown`: what its button shows is its
+  `face`; `ui.choice` for one of a few things with an icon each), what the page asks in a
+  `dialog.dialog` (`ui.ask` for a name, `ui.choose` for which way to go on, with a key for
+  each way), a list or a tip too long for its box, which follows the mouse (`ui.glide`, a
+  tip's `.wide`), the options that a cookie remembers (`ui.cookie`), the tab's icon made
+  from the page's `svg.logo` (`ui.tabIcon`), whether the page is in use and asking the
+  server only while it is (`ui.inUse`, `ui.whileInUse`), and small things (`ui.themeColor`,
+  `ui.lineIcon`, `ui.press`). A page's `app.js` has only what that page does (as the dialog
+  of `gui scan_image` that asks before the page is closed, which saves and says how that
+  went); what a second page would need as well is moved into `ui.js` (and its looks into
+  `theme.css`: the top line's `.brand`, a work area's `.pane` with its `.stage`), and every
+  page that uses it is checked: its looks against a screenshot of before, and what it does.
+- Sharing comes first: before a page gets a control, a look or a behaviour, look for it in
+  `theme.css`, `ui.js` and the other pages, and use that one (a number to set is a `.field`
+  with its slider and number box, as in `gui scan_image`'s panel; a choice with icons a
+  `.dropdown`, whose button shows the icon of the one chosen). What is not there yet and
+  another page could use is written into the shared files, not into the page.
+- The entries of a `.list` have no gap between them: the mouse is always on one of them.
 - Use the theme's variables for every colour: text, surfaces, grid, the categorical colours
   (`--cat-1` to `--cat-6`) and the status colours (`--good`, `--warn`, `--critical`). A page gives
   them names of its own in its `style.css` (as `--ev-sleep: var(--cat-1)`), and never writes a
@@ -74,7 +100,12 @@ form controls, tiles, tables, legends and tooltip everywhere.
   draws over an image (`--paper`, `--shade`, `--handle`, and the pens to draw on it with,
   `--pen-1` to `--pen-8`).
 - No libraries and nothing from the network: the pages work offline. Charts are drawn by the
-  page's own `app.js` (SVG for a few marks, canvas for many).
+  page's own `app.js` (SVG for a few marks, canvas for many). The one exception is
+  `gui control_plots`, whose plots are BokehJS figures: BokehJS is in the tool's
+  `static/vendor/` (its version in the files' names, so the browser keeps them), not fetched,
+  and takes its colours and font from the theme's variables. Its own toolbar, legend and
+  hover are not used: the tools are a `.seg` of the top line, the legend the panel's `.list`,
+  and what is pointed at shows in `#tip`.
 - One command, `bin/gui`, starts them all: `gui NAME` runs the tool in `bin/ui/NAME/` with the
   arguments after it, `gui list` lists the tools and `gui help` says so. A new tool needs no
   change to `bin/gui`, only its directory, and no command of its own in `bin/`.
@@ -97,6 +128,8 @@ form controls, tiles, tables, legends and tooltip everywhere.
   over only while it is in use: its tab shows, in the window that has the keyboard (not
   `document.hidden`, and `document.hasFocus()`). Back in use, it catches up at once, to what
   it would show had it been in use all along, in the view it was left with.
+  (`gui control_plots` asks while its tab shows, with or without the keyboard: what it shows
+  is sent from another window, the one Julia is run in, with the page beside it.)
 - The layout follows the existing pages: `gui NAME` runs `bin/ui/NAME/server.py`, which serves
   `bin/ui/NAME/static/` (`index.html`, `style.css`, `app.js`).
   It has a line `# gui: ...` near its top that says in a few words what it shows (`gui list`
@@ -108,6 +141,103 @@ form controls, tiles, tables, legends and tooltip everywhere.
   `gui scan_image` is the exception: it is `bin/ui/scan_image/scan_image.py` (a `NAME.py` goes
   before `server.py`), one Python script, which also works without the page (`--batch`), and
   serves `bin/ui/scan_image/static/` itself.
+
+## gui control_plots (bin/ui/control_plots): what Julia sends
+
+`control_plots(G; ...)` of the Julia package `config/julia/ControlPlots` (in Julia's default
+environment by provision's `install_julia`; the method for ControlSystems.jl's systems is its
+extension in `ext/`) is the only way in. It writes the transfer functions of its Julia
+process to `~/.local/state/control_plots/plots.json`, in the place of the file before: no
+server runs for it, the page reads the file when it is looked at. The first call of a process
+starts a new `run`, which drops what was shown and has the page fit its views again.
+
+- Julia and VS Code use an installed copy of the package, not `config/julia/ControlPlots`
+  itself: after a change to it, run `config/julia/install` (which says why: the Julia
+  language server does not know a `Pkg.develop`ed package outside its workspace).
+- With Sync on (a button of the top line), what is pointed at in one plot shows in the others
+  at the same frequency, each dot with a tip of its own that says what that plot's tip would (`ui.tip.mark`, `pointRows`).
+  It never moves a view: a point outside another plot's view has no dot there. (The root
+  locus is not of a frequency, and has no part in it.)
+- Which plots show is a tree of splits (`prefs.split` in `app.js`, in the cookie): "Default"
+  is the Bode plot beside the Nyquist plot over the Nichols chart, a plot's button shows it
+  alone, and a button (or a plot, by its title) dragged onto a plot shows it in the half of
+  that plot nearest the mouse. The gaps between plots are dragged to size them (two in one line together; one alone
+  with Shift, or once it was held still for half a second, when it is dashed; one that crosses
+  a line of gaps comes apart there the same way, `transpose`). A tip by the mouse keeps the
+  widest width it has had, so its numbers stand still, and a plot's
+  × hides it. The root locus is of one transfer function, the one chosen in the list (an
+  icon before its eye), each branch in a colour of its own (the two from a pair of complex
+  poles in one, the lower in dots). The page works it out from the zeros, poles and gain,
+  for the view that shows, as the curves are (`locusPoints`).
+- A transfer function is sent as what it is (`kind` "zpk": zeros, poles, gain, delay), not
+  as points of its curves. The page works the curves out for the view that shows, each time
+  it changes (`bodePoints`, `curvePoints` in `app.js`), so a curve is as fine as the screen at
+  any zoom. Only what is not a rational function with a delay is sent as samples (`kind`
+  "samples"), which the page reads between.
+- The time responses (of an impulse, a unit step and a unit ramp, a plot each; the button
+  of the top line is of the one that its `.dropdown` chooses) are worked out by the page
+  too, for the view that shows (`makeTime`, `timePoints`), of the transfer functions that
+  `control_plots(G; time_response = true)` or the list's first icon puts in them;
+  `root_locus = true` says which one the root locus is of.
+- A page is smooth, at the screen's rate, in all that is done with the mouse. In
+  `gui control_plots`: while a view is panned, zoomed a little or given another size,
+  nothing is worked out again and nothing is handed to BokehJS (`kept` in `draw`: the
+  points are for the view and half of it again on every side; new ones when the view has
+  gone too far, and exact ones once the mouse is let go); a curve's look is told to BokehJS
+  only when it changes (`look`: told again, BokehJS goes through all its points), and a
+  curve is dimmed as BokehJS's `muted`, not by another alpha (which has it go through the
+  points too: 100 ms a frame with seven transfer functions); a formula is typeset once; and
+  BokehJS does not draw a curve coarser while its plot is moved (`lod_threshold`). A change
+  to the page is measured (frame times of a scripted pan and of a drag of a gap).
+- The Bode plot marks where the margins are measured (every crossing dotted, the one of the
+  panel's table solid; `margins` gives them all), unless its settings hide them
+  (`prefs.margins`). A plot's settings are a card of the panel that its gear shows. What a card
+  shows or hides is in the View menu too, under the plot's name, and the two are one
+  (`option`, `setOption`); numbers to set are only in the card. The Nichols chart's grid is
+  in the place of the plot's own: its lines of a gain and of a phase each in a colour, and
+  each name in its line. The Nichols
+  chart's are the margins that a loop should keep (`prefs.need`: 8 dB and 45° at first), a
+  box about each critical point that shows unless it is hidden.
+- A time response shows what goes in too, faint (`g.input`), unless the plot's settings
+  hide it (`prefs.input`, in the cookie).
+- A time response starts at 0 at the plot's left edge, whatever is done to its view. Each
+  of the three is dragged onto a plot from the list of the top line's dropdown too.
+- How long a time a time response is of is found from the response (`horizonOf`: until it
+  has settled, or, not stable, until it is on its way), or set in the plot's settings: a
+  card of the panel, under the margins, that the gear by the plot's title shows.
+- A layout of the plots is saved under a name with the Custom button's list, in
+  `~/.local/state/control_plots/layouts.json` (the server's `/api/layouts`: the page sends
+  all of them when one is saved or deleted), so it is there for good and in any browser.
+- A transfer function that shows need not show in every plot: which of the Bode plot, the
+  Nyquist plot and the Nichols chart it is in is what `control_plots(G; plots = [:bode])`
+  said (`plots` in the file: all three without it), until the list's eye, held, opens a
+  menu to tick them in (`inPlot`, `session.plots`); the eye is dashed then. A plot's right-click menu hides the curve under the mouse in that plot:
+  the same setting (the eye's menu shows it there again).
+- The tip of an entry of the list has, under what the transfer function is, what it is in
+  numbers (`facts`: zeros, poles, those in the right half plane, relative degree, type, and
+  where its resonant peaks are). A frequency is said in one unit, the one of the Bode
+  plot's axis (rad/s, or Hz with the View menu's "Frequency in Hz"), and
+  the Nyquist plot's tip how often the curve goes around −1 clockwise, in all (`sys.around`)
+  and by the point that is pointed at (`around`).
+- Whether a transfer function's stability margins are said (in the panel's table and in the
+  Bode plot) is its `margins` in the file (`control_plots(G; margins = false)`: not), until
+  the icon of its entry in the list says otherwise (`inMargins`, `session.margins`).
+- The stability margins say whether the closed loop is stable too: from its poles, or with
+  a delay by Nyquist's criterion (`closedLoopStable`). Stable but only just (a pole of the
+  closed loop with next to no damping, or the curve next to −1) is said as that, a wave
+  (`sys.marginal`). The table has the H∞ norms of S and T too (`loopPeaks`; 1 over that of S
+  is how near the Nyquist curve comes to −1), the gain margin of a stable loop each way, and
+  counts a phase of −180° at zero or endless frequency as a crossing.
+- The Zoom tool's box is the page's own (`.zoombox`): with Ctrl it has the plot's shape,
+  with Shift it grows about where the drag starts.
+- What a transfer function is, for the tip of its entry in the list, is sent as TeX (`tex`,
+  with coefficients rounded to four digits), which the page typesets with the MathJax that
+  comes with BokehJS (`static/vendor/bokeh-mathjax-*.min.js`, loaded once the page is up);
+  one that is sent as samples has only Julia's printout (`text`). A rational one shows as its
+  factors, which the page writes from the zeros and poles (`factored`), unless the View menu
+  says as Julia wrote it.
+- The file and the page change together but must not need to: the page ignores what it does
+  not know and uses defaults for what is missing; a new field gets a new name.
 
 ## gui scan_image (bin/ui/scan_image/scan_image.py): saved settings must stay compatible
 

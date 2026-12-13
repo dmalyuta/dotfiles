@@ -22,6 +22,8 @@
   --cat-6: #7a8794;
   --suspend: var(--cat-1);
   --hibernate: var(--cat-2);
+  /* What a series is compared with (what went in, a target): muted, and none of the above. */
+  --reference: #b5788f;
   /* Status colours: fine, worth a look, wrong. */
   --good: #3fae6a;
   --warn: #d9a326;
@@ -132,13 +134,19 @@ input[type="color"] {
 .field { margin-top: 12px; }
 .field-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; }
 .field-head input[type="number"] { width: 84px; padding: 2px 6px; text-align: right; }
+/* (A number box has no arrows to step it with: it is typed into, or set with its slider.) */
+input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .field input[type="range"] { display: block; width: 100%; margin: 6px 0 0; }
 .field .note { margin-top: 4px; }
 .choices { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; font-size: 13px; }
 .check { margin-top: 10px; font-size: 13px; color: var(--text-2); }
 /* A list of things to pick from or remove. */
-.list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 4px 2px 8px; border-radius: 6px; color: var(--text-2); }
+.list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+/* (No gap between two entries: the mouse is always on one of them.) */
+.list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 4px 3px 8px; border-radius: 6px; color: var(--text-2); }
+.list li:first-child { padding-top: 2px; }
+.list li:last-child { padding-bottom: 2px; }
 .list li:hover, .list li.hover { background: var(--surface-2); }
 .list li.picked { background: var(--surface-2); color: var(--text-1); box-shadow: inset 3px 0 0 var(--accent); }
 .list li.none { color: var(--muted); padding-left: 0; background: none; }
@@ -189,7 +197,9 @@ dialog.dialog:has(.aside) { overflow: visible; }
 /* (The page sizes the picture: as high as the panel has room, no wider than the window has.) */
 .dialog .aside img { display: block; border-radius: 6px; }
 .dialog .list { max-height: 40vh; overflow-y: auto; margin: 8px 0 4px; }
-.dialog .list li { padding: 3px 8px; }
+.dialog .list li { padding: 4px 8px; }
+.dialog .list li:first-child { padding-top: 3px; }
+.dialog .list li:last-child { padding-bottom: 3px; }
 .dialog .say, .dialog .ask, .dialog .note, .dialog .list { box-sizing: border-box; width: 0; min-width: 100%; }
 .dialog .buttons { justify-content: flex-end; margin-top: 12px; }
 .dialog .buttons button { white-space: nowrap; }
@@ -216,6 +226,10 @@ dialog.dialog:has(.aside) { overflow: visible; }
 .menu button[aria-checked="false"] svg { visibility: hidden; }
 .menu button[aria-checked="true"] { color: var(--text-1); }
 .menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 6px; }
+/* (An item that folds out, a .sub: an arrow at its right, and its own items in a .menu beside it.) */
+.menu button .more { margin-left: auto; padding-left: 10px; box-sizing: content-box; color: var(--muted); visibility: visible; }
+.menu button.sub { margin: 0; }
+.menu button.sub.open { background: var(--surface); color: var(--text-1); }
 /* The menus of a tool, after its title, as a program's menu bar has them: each a button that
    opens a .menu under it */
 .menubar { display: flex; flex: none; gap: 2px; }
@@ -244,6 +258,9 @@ dialog.dialog:has(.aside) { overflow: visible; }
 .dropdown > button .lead { color: var(--text-2); }
 .dropdown li[role="separator"] { height: 0; padding: 0; margin: 4px 6px; border-top: 1px solid var(--border); border-radius: 0; cursor: default; }
 .dropdown li[aria-checked="true"] { color: var(--text-1); font-weight: 600; }
+/* (One that can be taken away has a cross at its right for that.) */
+.dropdown li button.remove { margin-left: auto; display: inline-flex; padding: 2px; border-color: transparent; background: none; color: var(--muted); }
+.dropdown li button.remove:hover { color: var(--critical); background: var(--surface-2); }
 
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
@@ -274,6 +291,8 @@ dialog.dialog:has(.aside) { overflow: visible; }
    icon and the arrow, joined to the button (and lit with it: .on). */
 .seg .dropdown { display: flex; }
 .seg .dropdown > button { padding: 5px 7px 5px 0; gap: 2px; }
+/* (One with only the arrow stands nearer to it.) */
+.seg button:has(+ .dropdown > button > svg:only-child) { padding-right: 4px; }
 .seg .dropdown.on > button { background: var(--surface-2); color: var(--text-1); }
 /* Its icon is dimmer than the button's own. */
 .seg .dropdown > button svg { color: var(--muted); }
@@ -381,6 +400,19 @@ body.tool main { display: grid; grid-template-columns: 348px minmax(0, 1fr); gap
 .foot .dropdown { flex: none; }
 .foot .dropdown > button { height: 100%; gap: 6px; }
 .work { display: grid; gap: 16px; min-width: 0; min-height: 0; }
+/* The top line of a tool: at its left a .brand (the title with its logo, the menus, and what
+   there is to say, a .meta: one line, cut short, so that a long message moves nothing), at
+   its right the .controls, in one line. */
+.brand { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1 1 0; }
+.brand h1 { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+.brand .meta { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.tool .top .controls { flex: none; flex-wrap: nowrap; }
+/* A card of the work area that shows one thing (a .pane): its title, with an icon, over a
+   .stage, which fills the rest of it and holds what the page draws. */
+.pane { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; padding: 12px; }
+.pane h2 { display: flex; align-items: center; gap: 8px; }
+.pane h2 svg { flex: none; color: var(--text-2); }
+.stage { position: relative; background: var(--page); border-radius: 6px; overflow: hidden; min-width: 0; min-height: 0; }
 
 /* A tool's options, in the top line before its tools: one group (a div) for each tool, of which
    the page shows that of the tool in use. A size or other number is an .opt: its name, a short
@@ -430,14 +462,31 @@ body.tool:has(.top.reserve) .work { padding-top: calc(var(--options-h, 30px) + 1
 
 /* (A page can make it a popover, to show over a dialog too: it is still placed by the page,
    and looks the same.) */
-#tip {
+:is(#tip, .tip) {
   position: fixed; inset: auto; margin: 0; overflow: visible; color: inherit;
   z-index: 10; pointer-events: none; max-width: 320px;
   background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
   padding: 8px 10px; font-size: 12.5px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
 }
-#tip .t { font-weight: 600; margin-bottom: 4px; }
-#tip .r { display: flex; justify-content: space-between; gap: 16px; }
-#tip .r span:first-child { color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
-#tip .r span:last-child { font-variant-numeric: tabular-nums; }
-#tip .w { color: var(--muted); margin-top: 4px; word-break: break-word; }
+:is(#tip, .tip) .t { font-weight: 600; margin-bottom: 4px; }
+:is(#tip, .tip) .r { display: flex; justify-content: space-between; gap: 16px; }
+:is(#tip, .tip) .r span:first-child { color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+:is(#tip, .tip) .r span:last-child { font-variant-numeric: tabular-nums; }
+:is(#tip, .tip) .w { color: var(--muted); margin-top: 4px; word-break: break-word; }
+/* In a tool, a tip is a text that can be several sentences, each on a line of its own (the
+   data-tip of a control or of an .info). One that the page puts together (.rich: a title, a
+   .t, then a row for each value, an .r, or other parts) is wider. */
+:where(body.tool) :is(#tip, .tip) { line-height: 1.45; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; }
+:is(#tip, .tip).rich { max-width: 460px; white-space: normal; color: var(--text-1); }
+:is(#tip, .tip).rich .r { white-space: nowrap; }
+/* (One beside an entry of a list, .beside: a little of what is under it shows through,
+   until the mouse is over it.) */
+#tip.beside { pointer-events: auto; opacity: 0.86; transition: opacity 0.12s; }
+#tip.beside:hover { opacity: 1; }
+/* (A part of one that is too wide for the room, a .wide, shows what fits of it, and follows
+   the mouse: ui.js. Where there is more of it, it fades out.) */
+:is(#tip, .tip) .wide { overflow: hidden; }
+:is(#tip, .tip) .wide.more { mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent); }
+/* (More tips than the one, each a .tip by a point that goes with what is pointed at: a row
+   only, so smaller.) */
+.tip { padding: 4px 8px; z-index: 9; }

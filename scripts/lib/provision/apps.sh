@@ -324,7 +324,11 @@ install_julia() {
 		return
 	fi
 	ln -sf ~/.juliaup/bin/{julia,juliaup} ~/.local/bin/
-	juliaup update || failed "Could not update Julia."
+	# What juliaup says, as it says it (with its progress bars), but not that it checked for new
+	# versions and had nothing to tidy up, which it says every time.
+	/usr/bin/python3 -I "$dotfiles"/scripts/lib/provision/drop-lines.py \
+		'Checking for new Julia versions' 'Tidyup No unused Julia installations to clean up.' \
+		-- juliaup update </dev/null || failed "Could not update Julia."
 	list=$(/usr/bin/python3 -I "$dotfiles"/scripts/lib/provision/packages.py \
 		"$packages_toml" julia) || exit
 	# shellcheck disable=SC2086 # the names, one argument each

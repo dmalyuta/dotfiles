@@ -97,17 +97,11 @@ body.carrying::after { content: ""; position: fixed; inset: 0; z-index: 1000; cu
 .stage .over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .over line { stroke: var(--text-2); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.7; }
 .over circle { stroke: var(--page); stroke-width: 1.5; }
-/* Nothing was sent yet: what to do, over the plots. */
-.empty {
-  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px;
-  background: color-mix(in srgb, var(--page) 82%, transparent); border-radius: 10px; color: var(--text-2); text-align: center;
-}
-.empty[hidden] { display: none; }
-.empty h2 { color: var(--text-1); }
-.empty p { margin: 0; }
-.empty pre {
-  margin: 8px 0 0; padding: 12px 16px; text-align: left; font-size: 13px; color: var(--text-1);
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+/* Nothing was sent yet: what to do, in a dialog of the theme over the page, which is blurred
+   and not in use until something is sent. */
+dialog.empty pre {
+  margin: 14px 0 0; padding: 12px 16px; font-size: 13px;
+  color: var(--text-1); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
 }
 
 /* The transfer functions: a piece of its line, the name, and an eye. One that is hidden is dim. */

@@ -4937,7 +4937,7 @@ function show(doc) {
   // (What they are from: the list says how many. Only those that could not be read are counted.)
   const lost = systems.lost;
   setStatus([source ? source.split("/").pop() : "", lost > 0 ? `${lost} ${lost === 1 ? "transfer function" : "transfer functions"} could not be read` : ""].filter(Boolean).join(" · "), source);
-  $("empty").hidden = systems.length > 0;
+  showEmpty(systems.length === 0);
   makeLines();
   // (One that stayed, in another of the page's colours: its lines are told.)
   for (const sys of systems) if (sys.again) { sys.again = false; relook(sys); }
@@ -4945,6 +4945,20 @@ function show(doc) {
   for (const g of groups) if (g.auto && laidOut(g)) g.fit();
   saveSession();
   invalidate();
+}
+
+// Nothing was sent yet: a modal dialog says what to do, the page behind it blurred and not in
+// use (nothing to click or drag, and its keys wait for ui.asking()) until Julia sends something.
+// Esc does not close it, and if the browser closes it anyway, it opens again.
+function showEmpty(on) {
+  const box = $("empty");
+  if (!box.dataset.ready) {
+    box.dataset.ready = "1";
+    box.addEventListener("cancel", (e) => e.preventDefault());
+    box.addEventListener("close", () => { if (systems.length === 0) showEmpty(true); });
+  }
+  if (on && !box.open) box.showModal();
+  else if (!on && box.open) box.close();
 }
 
 (async function start() {

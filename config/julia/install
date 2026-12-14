@@ -31,13 +31,15 @@ for src in "$here"/*/; do
 	if ! git -C "$repo" diff --cached --quiet; then
 		git -C "$repo" -c user.name=dotfiles -c user.email=dotfiles@localhost commit -q -m "As installed on $(date -I)"
 	fi
+	# Added, or updated to the copy's last commit: not if it is that already (by the hash of its
+	# files), as Pkg.update would refresh the registry and say it changed nothing.
 	julia --startup-file=no -e 'using Pkg
-		name, repo = ARGS
+		name, repo, tree = ARGS
 		here = findfirst(p -> p.name == name, Pkg.dependencies())
 		info = here === nothing ? nothing : Pkg.dependencies()[here]
 		if info === nothing || info.is_tracking_path || info.git_source != repo
 			Pkg.add(path = repo)
-		else
+		elseif info.tree_hash != tree
 			Pkg.update(name)
-		end' "$name" "$repo" </dev/null
+		end' "$name" "$repo" "$(git -C "$repo" rev-parse 'HEAD^{tree}')" </dev/null
 done

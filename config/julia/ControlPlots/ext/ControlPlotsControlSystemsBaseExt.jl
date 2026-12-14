@@ -186,7 +186,8 @@ function tex(G, entry)
         top, bottom = tex_polynomial(k .* coefficients(z)), tex_polynomial(coefficients(p))
     end
     out = isempty(bottom) || bottom == "1" ? top : "\\frac{$top}{$bottom}"
-    tau > 0 ? out * "\\, e^{-" * (tex_number(tau) == "1" ? "" : tex_number(tau)) * "s}" : out
+    # (The delay stands in front of the fraction.)
+    tau > 0 ? "e^{-" * (tex_number(tau) == "1" ? "" : tex_number(tau)) * "s}\\, " * out : out
 end
 
 function ControlPlots.describe(G::LTISystem)

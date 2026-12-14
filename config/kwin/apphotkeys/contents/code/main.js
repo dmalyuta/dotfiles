@@ -20,6 +20,7 @@ const apps = {
     inkscape: { desktop: "org.inkscape.Inkscape.desktop", ids: ["org.inkscape.inkscape"] },
     speedcrunch: { desktop: "org.speedcrunch.SpeedCrunch.desktop", ids: ["org.speedcrunch.speedcrunch"] },
     pdfxchange: { desktop: "pdf-xchange-editor.desktop", ids: ["pxceditor.exe"] },
+    flameshot: { desktop: "org.flameshot.Flameshot.desktop", ids: ["flameshot"] },
     vscode: { desktop: "com.microsoft.VSCode.desktop", ids: ["com.microsoft.vscode"] },
 };
 
@@ -141,10 +142,13 @@ hotkey("Raise PDF-XChange Editor", "", () => {
 
 // While one of these apps has the focus, keep the NVIDIA GPU's memory clock up, by running the
 // user unit nvidia-memory-awake.service: the GPU otherwise stalls for a moment when it wakes from
-// idle, and the app stutters, like PDF-XChange Editor at the start of panning a page. Only the
-// desktop has the unit (see nvidia_memory_clock_on_focus in scripts/lib/hardware/system.sh);
-// elsewhere the calls do nothing.
-const gpuAwakeApps = [apps.pdfxchange];
+// idle, and the app stutters, like PDF-XChange Editor at the start of panning a page. Flameshot's
+// capture window is here for the start of a drag: Xwayland draws each of its frames on the GPU,
+// and KWin waits for that to finish, so at an idle clock the selection stood still for up to
+// 200 ms while the cursor moved on. The window has the focus from when it shows, well before the
+// drag. Only the desktop has the unit (see nvidia_memory_clock_on_focus in
+// scripts/lib/hardware/system.sh); elsewhere the calls do nothing.
+const gpuAwakeApps = [apps.pdfxchange, apps.flameshot];
 let gpuAwake = false;
 
 function setGpuAwake(window) {

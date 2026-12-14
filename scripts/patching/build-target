@@ -1,0 +1,67 @@
+#!/usr/bin/python3 -I
+"""Print the CMake arguments that build only the target that makes a file, from a configured build.
+
+Usage: build-target BUILD_DIR FILE
+
+  BUILD_DIR  A CMake build folder, configured with a query of CMake's file API in it
+             (BUILD_DIR/.cmake/api/v1/query/codemodel-v2, written before configuring).
+  FILE       The file wanted, as the build names it, like libkwin.so.6.8.4.
+
+Prints "--target NAME" for the target that makes FILE, or nothing if none does or the build has no
+answer to the query: then the whole of it is built. Says which on stderr, for the build's log.
+
+Run by patch-library, from the spec's %build, in its %cmake_build (after the spec's configure,
+which can be in %build too, so the target is not known before).
+"""
+
+import json
+import sys
+from pathlib import Path
+
+
+def target_of(build, wanted):
+    """The target whose file is wanted, or of whose library it is the versioned file: CMake names
+    a library by its link name (libkwin.so), the file it makes being libkwin.so.6.8.4."""
+    replies = sorted((build / ".cmake/api/v1/reply").glob("index-*.json"))
+    if not replies:
+        return None
+    reply = replies[-1].parent
+    index = json.loads(replies[-1].read_text())
+    versioned = None
+    for obj in index.get("objects", []):
+        if obj.get("kind") != "codemodel":
+            continue
+        model = json.loads((reply / obj["jsonFile"]).read_text())
+        for config in model.get("configurations", []):
+            for target in config.get("targets", []):
+                info = json.loads((reply / target["jsonFile"]).read_text())
+                names = {info.get("nameOnDisk") or ""}
+                names |= {Path(a.get("path", "")).name for a in info.get("artifacts", [])}
+                if wanted in names:
+                    return info["name"]
+                if versioned is None and any(
+                        n.endswith(".so") and wanted.startswith(n + ".") for n in names):
+                    versioned = info["name"]
+    return versioned
+
+
+def main():
+    if len(sys.argv) != 3:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    build, wanted = Path(sys.argv[1]), sys.argv[2]
+    try:
+        target = target_of(build, wanted)
+    except (OSError, ValueError, KeyError) as e:
+        print(f"build-target: no answer from CMake's file API ({e}), building all", file=sys.stderr)
+        return 0
+    if target:
+        print(f"build-target: building only {target}, which makes {wanted}", file=sys.stderr)
+        print(f"--target {target}")
+    else:
+        print(f"build-target: no target makes {wanted}, building all", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

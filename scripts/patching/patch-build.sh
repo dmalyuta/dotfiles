@@ -21,12 +21,24 @@ system_build_env() {
 	for dir in "${dirs[@]}"; do
 		[[ $dir == /* && $dir != "$HOME" && $dir != "$HOME"/* ]] && path+=${path:+:}$dir
 	done
+	# Compiled through ccache, which hands back what it compiled before from the same source and
+	# flags: a release of the same version, a patch changed, a build tried again.
+	[ -d /usr/lib64/ccache ] && [[ :$path: != *:/usr/lib64/ccache:* ]] && path=/usr/lib64/ccache:$path
 	export PATH=$path
 	unset CMAKE_PREFIX_PATH CMAKE_LIBRARY_PATH CMAKE_INCLUDE_PATH CMAKE_PROGRAM_PATH PKG_CONFIG_PATH \
 		LD_LIBRARY_PATH LIBRARY_PATH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH PYTHONPATH PYTHONHOME \
 		CONDA_PREFIX CONDA_DEFAULT_ENV
 }
 system_build_env
+
+# ccache's own cache for these builds, so that other work doesn't push them out of the shared one
+# (a build of KWin fills a few GB). A build's folder is not part of what ccache compares, nor the
+# paths under $CCACHE_BASEDIR, which are made relative: the same source compiled in another folder
+# (another release, another temporary folder) is found again. The folder it was first compiled in
+# shows only in the debug info, if kept. patch-library sets $CCACHE_BASEDIR to where it keeps its
+# sources.
+export CCACHE_DIR=~/.cache/patched-libraries/.ccache CCACHE_MAXSIZE=20G CCACHE_NOHASHDIR=1
+export CCACHE_BASEDIR=${CCACHE_BASEDIR:-/var/tmp}
 
 # Builds stay out of the way of whatever else the computer is doing. They run two jobs short of
 # the CPU count ($build_jobs, which rpmbuild takes from RPM_BUILD_NCPUS), and at the lowest
@@ -154,18 +166,26 @@ progress_done() {
 }
 
 # Apply $patch_file to the source tree $1. If it no longer applies, fail, and keep the tree for
-# fixing the patch: in $kept_source, in git, with the hunks that still apply applied.
-kept_source=''
+# fixing the patch: in $kept_source, in git, with the hunks that still apply applied. A tree that is
+# kept for the next build ($kept_tree set to its build folder, see patch-library) stays as it is:
+# what is kept for fixing is a copy of it, without its git and its build folder.
+kept_source='' kept_tree=''
 apply_patch() {
 	local src=$1
 	if patch -d "$src" -p1 --forward --dry-run <"$patch_file" >>"$log" 2>&1; then
 		patch -d "$src" -p1 --forward -s <"$patch_file" >>"$log" 2>&1
 		return
 	fi
+	if [ -n "$kept_tree" ]; then
+		mkdir -p "$cache/source" &&
+			tar -C "$src" --exclude=./.git --exclude="./$kept_tree" -cf - . | tar -C "$cache/source" -xf - &&
+			src=$cache/source || return 1
+	fi
 	git -C "$src" init -q && git -C "$src" add -A &&
 		git -C "$src" -c user.name=patch-build -c user.email=none commit -qm "Fedora's source"
 	patch -d "$src" -p1 --forward <"$patch_file" >>"$log" 2>&1
-	mv "$src" "$cache/source" && kept_source=$cache/source
+	[ "$src" = "$cache/source" ] || mv "$src" "$cache/source"
+	kept_source=$cache/source
 	return 1
 }
 

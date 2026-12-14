@@ -8,6 +8,11 @@
 # for a new version or a changed patch, and keeps the latest build of each patch in
 # ~/.cache/patched-libraries. A patch that no longer applies or builds gets a report for fixing it.
 #
+# It builds only the library's target, not all of the package (see build-target), in the package's
+# source kept from the last build (in ~/.cache/patched-libraries/.build), and through ccache (see
+# patch-build.sh): a second patch of the same package needs no download, preparation or configure,
+# and its compiler finds in ccache what is as it was.
+#
 # Running programs keep the library they loaded: log out and back in.
 # `rpm -V PACKAGE` lists the replaced file as changed, `sudo dnf reinstall PACKAGE` undoes it.
 #
@@ -60,18 +65,34 @@ cache=~/.cache/patched-libraries/$srpm_name-$(cat "${patch_files[@]}" | sha256su
 built_lib=$cache/$(basename "$lib")
 log=$cache/build.log
 
-# Build the patched library into $cache, working in $1. On failure, sets $failure to what failed.
-failure=''
-build() {
-	local tmp=$1 srpm src spec out d
-	local rpmbuild=(rpmbuild --define "_topdir $tmp/rpm")
-	installed rpm-build || sudo dnf install -y rpm-build || return
+# Each package's source is kept, prepared as Fedora's build does and with its build, for the next
+# patch of the same package: it is downloaded, prepared and configured once for all its patches,
+# and what is as it was comes from ccache. In git, which takes the last build's patches
+# out again. One tree for each source package: another version's goes when this one's is made.
+trees=~/.cache/patched-libraries/.build
+tree=$trees/$srpm_name
+# The build folder in the source, as the spec's %cmake or %meson names it.
+builddir=$(rpm --eval '%{_vpath_builddir}')
+export CCACHE_BASEDIR=$trees
+# How the spec's %cmake_build builds, which build-target makes build only the library's target.
+cmake_build=$(rpm --eval '%{macrobody cmake_build}' 2>/dev/null | tr -s '\n\t ' ' ')
 
-	rm -rf "$cache"
-	mkdir -p "$cache"
-	say_building "$srpm_name"
-	echo "$patches" >"$cache/patch"
-	if ! srpm=$(download_source_rpm "$srpm_name" "$tmp"); then
+# git in a kept tree ($src), whatever the user's git settings.
+tree_git() {
+	git -C "$src" -c core.autocrlf=false -c core.excludesFile=/dev/null -c core.hooksPath=/dev/null \
+		-c commit.gpgsign=false -c user.name=patch-library -c user.email=none "$@"
+}
+
+# Download and prepare the source in $tree, unless that is done already. Sets $src and $spec.
+prepare_tree() {
+	local srpm t n
+	local rpmbuild=(rpmbuild --define "_topdir $tree/rpm")
+	if [ -f "$tree/ready" ]; then
+		src=$(<"$tree/source") spec=$(<"$tree/spec")
+		return
+	fi
+	rm -rf "$tree" && mkdir -p "$tree" || return
+	if ! srpm=$(download_source_rpm "$srpm_name" "$tree"); then
 		failure="Couldn't download the source package $srpm_name."
 		return 1
 	fi
@@ -84,36 +105,101 @@ build() {
 			return 1
 		fi
 	fi
-	spec=$(compgen -G "$tmp/rpm/SPECS/*.spec" | head -n 1)
-	src=$({ compgen -G "$tmp/rpm/BUILD/*/*/meson.build"
-		compgen -G "$tmp/rpm/BUILD/*/*/CMakeLists.txt"; } | head -n 1)
+	spec=$(compgen -G "$tree/rpm/SPECS/*.spec" | head -n 1)
+	src=$({ compgen -G "$tree/rpm/BUILD/*/*/meson.build"
+		compgen -G "$tree/rpm/BUILD/*/*/CMakeLists.txt"; } | head -n 1)
 	if [ -z "$src" ]; then
 		failure="Couldn't find the unpacked source of $srpm_name (no meson.build or CMakeLists.txt)."
 		return 1
 	fi
 	src=$(dirname "$src")
+	# Every file as it is, the source's own .gitignore and .gitattributes notwithstanding, and
+	# not the build folder.
+	if ! { tree_git init -q && printf '/%s/\n' "$builddir" >"$src/.git/info/exclude" &&
+		echo '* -text -filter -ident -diff' >"$src/.git/info/attributes" &&
+		tree_git add -Af . && tree_git commit -qm "Fedora's source, prepared"; } >>"$log" 2>&1; then
+		failure="Couldn't keep the source of $srpm_name in git."
+		return 1
+	fi
+	rm -f "$srpm"
+	echo "$src" >"$tree/source" && echo "$spec" >"$tree/spec" && touch "$tree/ready" || return
+	# The tree of another version of the package.
+	for t in "$trees"/*/; do
+		t=${t%/} n=${t##*/}
+		[ "$t" != "$tree" ] && [ "${n%-*-*}" = "${srpm_name%-*-*}" ] && rm -rf "$t"
+	done
+	return 0
+}
+
+# Build the patched library into $cache. On failure, sets $failure to what failed.
+failure=''
+build() {
+	local src spec out d only=()
+	local rpmbuild=(rpmbuild --define "_topdir $tree/rpm")
+	installed rpm-build || sudo dnf install -y rpm-build || return
+
+	rm -rf "$cache"
+	mkdir -p "$cache" "$trees"
+	say_building "$srpm_name"
+	echo "$patches" >"$cache/patch"
+	prepare_tree || return
+	# The source as prepared, without the patches of the build before.
+	if ! { tree_git reset -q --hard && tree_git clean -fdq; } >>"$log" 2>&1; then
+		failure="Couldn't take the last patches out of the kept source of $srpm_name ($tree)."
+		return 1
+	fi
+	kept_tree=$builddir
 	for patch_file in "${patch_files[@]}"; do
 		if ! apply_patch "$src"; then
 			failure="$(basename "$patch_file") no longer applies to $srpm_name."
 			return 1
 		fi
 	done
-	# Then the spec's %conf and %build.
+	if [ -f "$src/CMakeLists.txt" ] && [[ $cmake_build == *--build* ]]; then
+		# Only the library's target, not all of the package: of plasma-workspace, 25 files of
+		# 1195 for the task manager. The spec's configure can be in its %build, so the target is
+		# found there, by build-target, from the answer to this query of CMake's file API. A
+		# framework's %cmake_build_kf6 makes its documentation too, which isn't needed.
+		mkdir -p "$src/$builddir/.cmake/api/v1/query" &&
+			: >"$src/$builddir/.cmake/api/v1/query/codemodel-v2" || return
+		only=(--define "cmake_build $cmake_build \$(/usr/bin/python3 -I '$here/build-target' '%{__cmake_builddir}' '$(basename "$lib")')"
+			--define "cmake_build_kf6 %cmake_build")
+	else
+		# Meson won't set up a build folder that is set up already: from the start (ccache has
+		# what it compiled).
+		rm -rf "${src:?}/$builddir"
+	fi
+	# Then the spec's %conf and %build. Of all of the package if building only the target fails.
 	progress_start
-	if ! { low_priority "${rpmbuild[@]}" -bf --short-circuit "$spec" &&
-		low_priority "${rpmbuild[@]}" -bc --short-circuit "$spec"; } >>"$log" 2>&1; then
+	if ! low_priority "${rpmbuild[@]}" -bf --short-circuit "$spec" >>"$log" 2>&1 ||
+		! { low_priority "${rpmbuild[@]}" "${only[@]}" -bc --short-circuit "$spec" >>"$log" 2>&1 ||
+			{ [ ${#only[@]} -gt 0 ] && echo "== Building all of $srpm_name instead" >>"$log" &&
+				low_priority "${rpmbuild[@]}" -bc --short-circuit "$spec" >>"$log" 2>&1; }; }; then
 		progress_stop
 		failure="$srpm_name doesn't build with ${patches//,/, }."
 		return 1
 	fi
 	progress_done
-	out=$(find "$src" -name "$(basename "$lib")" -type f -print -quit)
+	out=$(find "$src" -path "$src/.git" -prune -o -name "$(basename "$lib")" -type f -print -quit)
 	if [ -z "$out" ]; then
 		failure="The build of $srpm_name made no $(basename "$lib")."
 		return 1
 	fi
 	# Without the debug info, as Fedora's (KWin's library is 300MB with it).
 	install -Dm755 "$out" "$built_lib" && strip --strip-debug "$built_lib" || return
+	# Without the RUNPATH into the build folder that CMake gives what it builds, as its install
+	# does (see build-rpath.cmake).
+	if readelf -d "$built_lib" | grep -qE '\((RUNPATH|RPATH)\)'; then
+		if ! cmake -D FILE="$built_lib" -D TREE="$tree" -P "$here/build-rpath.cmake" >>"$log" 2>&1; then
+			failure="Couldn't take the build folder out of the RUNPATH of $(basename "$lib")."
+			return 1
+		fi
+	fi
+	# The kept build without its object files, which ccache has, nor what is linked of them, which
+	# is linked again: the next build takes them from ccache (measured for KWin: 43 s instead of
+	# 30 s, and 2.2 GB less). Its configuration and generated sources stay.
+	find "$src/$builddir" -type f \( -name '*.o' -o -name '*.a' -o -name '*.so' -o -name '*.so.*' \) \
+		-delete 2>/dev/null
 	# Drop the builds, and failed ones, with older versions of the patch or the package.
 	for d in ~/.cache/patched-libraries/*/; do
 		if [ "${d%/}" != "$cache" ] && cmp -s "$d/patch" "$cache/patch"; then
@@ -126,9 +212,9 @@ build() {
 
 section "${title:-Patching $package}"
 if [ ! -f "$built_lib" ]; then
-	tmp=$(mktemp -d -p /var/tmp patch-library.XXXXXX) || exit
-	trap 'rm -rf "$tmp"' EXIT
-	if ! build "$tmp"; then
+	# One build at a time in the kept sources.
+	mkdir -p "$trees" && exec {lock}>"$trees/.lock" && flock "$lock" || exit
+	if ! build; then
 		report_patch_failure "${failure:-Building failed.}" \
 			"${here/#$HOME/\~}/patch-library --build-only $patches $package $library" \
 			"${title:-Patching $package} failed${impact:+: $impact}."

@@ -95,15 +95,16 @@
       <div class="stage" id="step"><p class="hint" hidden>Nothing here yet. Drag a transfer function here from the list.</p></div></section>
     <section class="card pane" id="pane-ramp" hidden><h2><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v14h14"/><path d="M4.500 14.500c3 0 4-1 11.500-9"/></svg>Ramp Response<button type="button" class="icon gear" aria-label="Settings" aria-pressed="false" data-tip="Settings"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.67 4.46L8.88 2.48L11.12 2.48L11.33 4.46L12.98 5.14L14.52 3.89L16.11 5.48L14.86 7.02L15.54 8.67L17.52 8.88L17.52 11.12L15.54 11.33L14.86 12.98L16.11 14.52L14.52 16.11L12.98 14.86L11.33 15.54L11.12 17.52L8.88 17.52L8.67 15.54L7.02 14.86L5.48 16.11L3.89 14.52L5.14 12.98L4.46 11.33L2.48 11.12L2.48 8.88L4.46 8.67L5.14 7.02L3.89 5.48L5.48 3.89L7.02 5.14z"/><circle cx="10" cy="10" r="2.400"/></svg></button><button type="button" class="icon hide" aria-label="Hide" data-tip="Hide this plot"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5.500 5.500l9 9M14.500 5.500l-9 9"/></svg></button></h2>
       <div class="stage" id="ramp"><p class="hint" hidden>Nothing here yet. Drag a transfer function here from the list.</p></div></section>
-    <div class="empty" id="empty" hidden>
-      <h2>Nothing to plot yet</h2>
-      <p>Send a transfer function from Julia, and it shows here:</p>
-      <pre>using ControlSystems, ControlPlots
-G = tf(1, [1, 0.4, 1])
-control_plots(G; label = "G")</pre>
-    </div>
   </div>
 </main>
+<dialog class="dialog empty" id="empty" aria-labelledby="empty-title">
+  <h2 id="empty-title"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.500v7.500l6 2.500 6-2.500v-7.500"/><path d="M4 8.500l6 2.500 6-2.500"/><path d="M4 8.500l6-2.500 6 2.500"/><path d="M10 11v7.500"/><path d="M4 8.500l-2-3 6-2.500 2 3"/><path d="M16 8.500l2-3-6-2.500-2 3"/></svg>Nothing to plot yet</h2>
+  <p class="say">Send a transfer function from Julia. Example:</p>
+  <pre>using ControlSystems, ControlPlots
+s = tf("s")
+G = 1 / (s^2 + 0.4 * s + 1)
+control_plots(G)</pre>
+</dialog>
 <div class="menu" id="menu" role="menu" hidden></div>
 <div class="menu" id="viewmenu" role="menu" aria-label="View" hidden></div>
 <div id="tip" role="tooltip" popover="manual" hidden></div>

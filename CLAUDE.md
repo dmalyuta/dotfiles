@@ -418,6 +418,8 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   others to its range; set in one (slider, number, Auto), it is set in all. The time that shows is one too (`sameTime`, from each plot's x range as it changes): a pan, the wheel, the Zoom tool's box, a fit or a step back in one moves the others that show, and one that shows again takes theirs.
   A synced plot has a mark before its "Time (s)" (`syncMark`, a `.stays`: its tip is beside
   it and can be reached), whose tip lists the others, each taken out by a click.
+- With nothing sent yet, what to do is said in a modal `dialog.dialog` (`#empty`, `showEmpty`):
+  the page behind it blurred and not in use, Esc does not close it, until Julia sends something.
 - Making the list of transfer functions again (`makeLines`) leaves the lines of those that
   are still there, the same objects, as they are (`pane.madeOf`): BokehJS is told only of
   the new one's and of those that are gone.

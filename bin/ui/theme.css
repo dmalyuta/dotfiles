@@ -176,6 +176,8 @@ dialog.dialog {
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(18px);
 }
+/* (A dialog with nothing in it to focus is focused itself, as a whole: no ring around it.) */
+dialog.dialog:focus-visible { outline: none; }
 dialog.dialog::backdrop { background: rgba(0, 0, 0, 0.35); backdrop-filter: blur(9px) saturate(1.15); }
 dialog.dialog[open] { animation: dialog-in 0.14s ease-out; }
 @keyframes dialog-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }

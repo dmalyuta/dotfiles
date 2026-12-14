@@ -27,6 +27,8 @@
   /* Status colours: fine, worth a look, wrong. */
   --good: #3fae6a;
   --warn: #d9a326;
+  /* (Between good and a warning: it holds, but only just. Yellow, lighter than the warning.) */
+  --caution: #e8d44a;
   --critical: #d03b3b;
   /* What stands out as the thing to press or the part chosen. */
   --accent: var(--cat-1);
@@ -50,6 +52,8 @@
   --pen-6: #8d5bd6;
   --pen-7: #7a8794;
   --pen-8: #ffffff;
+  /* (The mouse over something whose look is set by a click on it: a pencil, its tip the hot spot.) */
+  --cursor-pencil: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M2.500 19.500l1.200-4.700L14.900 3.600a1.700 1.700 0 0 1 2.400 0l1.100 1.100a1.700 1.700 0 0 1 0 2.400L7.200 18.300z' fill='%23111111' stroke='%23f2f2f2' stroke-width='1.300' stroke-linejoin='round'/%3E%3Cpath d='M13.200 5.300l3.500 3.500M3.700 14.800l3.500 3.500' fill='none' stroke='%23f2f2f2' stroke-width='1.300'/%3E%3C/svg%3E") 2 20;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -221,9 +225,11 @@ dialog.dialog:has(.aside) { overflow: visible; }
 .menu button:hover, .menu button:focus-visible { background: var(--surface); color: var(--text-1); outline: none; }
 .menu button.danger, .menu button.danger:hover { color: var(--critical); border: 0; }
 .menu svg { flex: none; }
-/* An item to tick has a check mark for its icon, which shows while it is ticked; a line (hr)
+/* An item to tick has a check mark, which shows while it is ticked, before its icon if it has one; a line (hr)
    parts groups of items */
-.menu button[aria-checked="false"] svg { visibility: hidden; }
+/* (Not the .check of a form, which stands off from what is above it.) */
+.menu svg.check { margin: 0; }
+.menu button[aria-checked="false"] svg.check { visibility: hidden; }
 .menu button[aria-checked="true"] { color: var(--text-1); }
 .menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 6px; }
 /* (An item that folds out, a .sub: an arrow at its right, and its own items in a .menu beside it.) */
@@ -249,6 +255,10 @@ dialog.dialog:has(.aside) { overflow: visible; }
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
 }
 .dropdown ul[hidden] { display: none; }
+/* (One with more entries than show at once, .long: no scrollbar, it follows the mouse, ui.js.
+   And a dialog does not cut off the list of a dropdown in it, nor get a scrollbar from it.) */
+.dropdown ul.long { overflow: hidden; }
+dialog.dialog:has(.dropdown ul:not([hidden])) { overflow: visible; }
 .dropdown li { padding: 5px 12px 5px 8px; border-radius: 5px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .dropdown li:hover, .dropdown li:focus-visible { background: var(--surface); color: var(--text-1); outline: none; }
 .dropdown li[aria-selected="true"] { color: var(--text-1); font-weight: 600; }
@@ -258,6 +268,7 @@ dialog.dialog:has(.aside) { overflow: visible; }
 .dropdown > button .lead { color: var(--text-2); }
 .dropdown li[role="separator"] { height: 0; padding: 0; margin: 4px 6px; border-top: 1px solid var(--border); border-radius: 0; cursor: default; }
 .dropdown li[aria-checked="true"] { color: var(--text-1); font-weight: 600; }
+.dropdown li.danger, .dropdown li.danger:hover { color: var(--critical); }
 /* (One that can be taken away has a cross at its right for that.) */
 .dropdown li button.remove { margin-left: auto; display: inline-flex; padding: 2px; border-color: transparent; background: none; color: var(--muted); }
 .dropdown li button.remove:hover { color: var(--critical); background: var(--surface-2); }
@@ -345,7 +356,15 @@ td.dim { color: var(--muted); }
 body.tool { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 body.tool .top, body.tool main { max-width: none; margin: 0; }
 body.tool .top { align-items: center; padding-top: 14px; padding-bottom: 12px; }
-body.tool main { display: grid; grid-template-columns: 348px minmax(0, 1fr); gap: 16px; padding-bottom: 16px; min-height: 0; }
+body.tool main { display: grid; grid-template-columns: var(--side-width, var(--side-default, 348px)) minmax(0, 1fr); gap: 16px; padding-bottom: 16px; min-height: 0; }
+/* (Where the page has it, ui.sideWidth, the gap after the panel is a bar that gives it another
+   width (--side-width), dragged; lit as the gaps between a work area's parts are. A page
+   can say what width the panel has until then, --side-default: the `fit` of ui.sideWidth.) */
+body.tool main:has(> .side-bar) { position: relative; }
+.side-bar { position: absolute; z-index: 2; width: 16px; cursor: col-resize; touch-action: none; }
+.side-bar::after { content: ""; position: absolute; inset: 6px; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity 0.12s; }
+.side-bar:hover::after, .side-bar.held::after { opacity: 0.8; }
+body:has(.side-bar.held), body:has(.side-bar.held) * { cursor: col-resize !important; user-select: none; }
 .side { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .side > [hidden] { display: none; }
 /* (The cards are as wide as the panel. While there is more of them than fits, which the page
@@ -444,9 +463,15 @@ body.tool:has(.top.reserve) .work { padding-top: calc(var(--options-h, 30px) + 1
 .info {
   flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; padding: 0; margin-left: 6px;
   border-radius: 50%; border-color: var(--axis); background: transparent; color: var(--muted);
-  font: italic 600 10.5px/1 Georgia, "Times New Roman", serif; cursor: help; vertical-align: 1px;
+  cursor: help; vertical-align: 1px;
 }
-.info::before { content: "i"; }
+/* (Its "i" is drawn, a dot over a stem, not a letter of a font: a letter is where its font
+   has it, a little off the middle of the circle.) */
+.info::before {
+  content: ""; width: 13px; height: 13px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Ccircle cx='6.5' cy='3.6' r='1'/%3E%3Crect x='5.75' y='5.5' width='1.5' height='4.5' rx='.6'/%3E%3C/svg%3E") center / 13px 13px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Ccircle cx='6.5' cy='3.6' r='1'/%3E%3Crect x='5.75' y='5.5' width='1.5' height='4.5' rx='.6'/%3E%3C/svg%3E") center / 13px 13px no-repeat;
+}
 .info:hover, .info:focus-visible { color: var(--text-1); border-color: var(--text-2); }
 .lbl { display: inline-flex; align-items: center; }
 /* Either-or choices of a card, one to a line: the name of each, then its .seg, which start at
@@ -483,6 +508,14 @@ body.tool:has(.top.reserve) .work { padding-top: calc(var(--options-h, 30px) + 1
    until the mouse is over it.) */
 #tip.beside { pointer-events: auto; opacity: 0.86; transition: opacity 0.12s; }
 #tip.beside:hover { opacity: 1; }
+/* (One in parts, each a .part: cards of the same look, one under the other with a gap, each
+   as wide as it needs.) */
+#tip:has(> .part) { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0; border: 0; background: none; box-shadow: none; }
+#tip[hidden]:has(> .part) { display: none; }
+#tip:has(> .part) > * {
+  box-sizing: border-box; max-width: 100%; margin: 0; padding: 8px 10px;
+  background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
 /* (A part of one that is too wide for the room, a .wide, shows what fits of it, and follows
    the mouse: ui.js. Where there is more of it, it fades out.) */
 :is(#tip, .tip) .wide { overflow: hidden; }
@@ -490,3 +523,18 @@ body.tool:has(.top.reserve) .work { padding-top: calc(var(--options-h, 30px) + 1
 /* (More tips than the one, each a .tip by a point that goes with what is pointed at: a row
    only, so smaller.) */
 .tip { padding: 4px 8px; z-index: 9; }
+
+/* Something that is on its way: a ring that turns (on the compositor, so also while the page works). */
+.spinner { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; will-change: transform; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+
+/* Under the text box of a dialog that asks for a name: the names that there are already and
+   that what is typed is part of (ui.ask's `offers`), to take one of them. */
+dialog.dialog .offers { margin: 12px 0 0; }
+dialog.dialog .offers[hidden] { display: none; }
+dialog.dialog .offers .head { display: block; margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+dialog.dialog .offers ul { margin: 0; padding: 0; list-style: none; max-height: 168px; overflow-y: auto; }
+dialog.dialog .offers li { padding: 5px 10px; border-radius: 6px; font-size: 13px; color: var(--text-2); cursor: pointer; }
+dialog.dialog .offers li:hover { background: var(--surface-2); color: var(--text-1); }
+dialog.dialog .offers li[aria-selected="true"] { color: var(--text-1); font-weight: 600; background: color-mix(in srgb, var(--accent) 14%, transparent); }

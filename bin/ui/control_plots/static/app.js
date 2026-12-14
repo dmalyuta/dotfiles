@@ -11,8 +11,10 @@
 "use strict";
 
 // (What the gui tools' pages share is in ../../ui.js: the tip, the menus, what is remembered.)
-const { $, clamp, SVG, el, keyDot, themeColor, lineIcon, tip } = ui;
-const TAU = 2 * Math.PI, DB = 20 / Math.LN10, DEG = 180 / Math.PI;
+const { $, SVG, el, keyDot, themeColor, lineIcon, tip } = ui;
+// (The numbers are worked out in numerics.js, which is loaded before this: what a transfer
+// function is at a frequency, its curves, margins, closed loop, time responses. This file
+// is the page: what shows, and what is done with the mouse and the keys.)
 const EYE_ICON = '<path d="M2 10s3-5.500 8-5.500S18 10 18 10s-3 5.500-8 5.500S2 10 2 10z"/><circle cx="10" cy="10" r="2.300"/>';
 const EYE_SOME_ICON = '<path stroke-dasharray="2 2.2" d="M2 10s3-5.500 8-5.500S18 10 18 10s-3 5.500-8 5.500S2 10 2 10z"/><circle cx="10" cy="10" r="2.300"/>';
 const EYE_OFF_ICON = '<path d="M4.300 6.800C2.800 8.200 2 10 2 10s3 5.500 8 5.500c1.300 0 2.500-.400 3.500-.900M8 4.800c.600-.200 1.300-.300 2-.300 5 0 8 5.500 8 5.500s-.700 1.400-2.100 2.800"/><path d="M3.500 3.500l13 13"/>';
@@ -20,15 +22,44 @@ const FIT_ICON = '<path d="M3.500 7.500v-4h4M16.500 7.500v-4h-4M3.500 12.500v4h4
 const X_ICON = '<path d="M5.500 5.500l9 9M14.500 5.500l-9 9"/>';
 const LOCUS_ICON = '<path d="M10 2.500v15M2.500 10h15"/><path d="M4 10c2.500 0 3.500-1 4.500-3s2-3.500 4-4.500"/><path d="M4 10c2.500 0 3.500 1 4.500 3s2 3.500 4 4.500"/>';
 // (A margin: the room between two lines.)
-// (Stable, but only just: a wave.)
-const MARGINAL_ICON = '<path d="M3 10c1.800-4 3.600-4 5.400 0s3.600 4 5.400 0c.700-1.600 1.500-2.600 2.200-3"/>';
-const MARGINS_ICON = '<path d="M3.500 4.500h13M3.500 15.500h13"/><path d="M10 7v6M7.800 9.200L10 7l2.200 2.200M7.800 10.800L10 13l2.200-2.200"/>';
+// (Only just stable: a warning sign. Not known: a question mark.)
+const MARGINAL_ICON = '<path d="M10 3l7.500 13.500h-15z"/><path d="M10 8.500v3.500M10 14.300v.010"/>';
+const UNKNOWN_ICON = '<path d="M6.500 7.500a3.500 3.500 0 1 1 5.300 3c-1.200.700-1.800 1.300-1.800 2.500"/><path d="M10 16v.010"/>';
+// (A gain that falls through the 0 dB line, and its margin measured from the curve up to it.)
+const MARGINS_ICON = '<path d="M2 6.500h16"/><path d="M2.500 3.500c5 0 6 1.500 8 6s4 7 7 7"/><path d="M14 8v6" stroke-dasharray="1.200 1.800"/>';
+const VAR_ICON = '<path d="M4 6.500h9.500M11 4l2.500 2.500L11 9M16 13.500H6.500M9 11l-2.500 2.500L9 16"/>';
+const PLUS_ICON = '<path d="M10 4.500v11M4.500 10h11"/>';
+const DERIVED_ICON = '<circle cx="4.500" cy="7" r="2"/><path d="M6.500 7h3M15 7h2.500M16 7v6.500H4.500V9"/><rect x="9.500" y="4.500" width="5.500" height="5" rx="1"/>';
+const EDIT_ICON = '<path d="M4 16l.800-3.300L13.500 4l2.500 2.500-8.700 8.700z"/>';
+const TRASH_ICON = '<path d="M4.500 6h11M8 6V4h4v2M6 6l.700 10.500h6.600L14 6"/>';
+// (What goes in, for where that is chosen: the impulse at 0, the step to 1, the ramp.)
+const INPUT_ICONS = {
+  imp: '<path d="M3 3v14h14"/><path d="M7 16.500V5.500"/><path d="M5 8l2-2.500L9 8"/>',
+  step: '<path d="M3 3v14h14"/><path d="M4.500 14.500h3v-7h9"/>',
+  ramp: '<path d="M3 3v14h14"/><path d="M4.500 15.500h2.500l8.500-9.500"/>',
+};
 const TIME_ICON = '<path d="M3 3v14h14"/><path d="M4.500 14.500c2-9 3.500-9.500 5.500-6.500s3 1 6 1"/>';
 const GEAR_ICON = '<path d="M8.67 4.46L8.88 2.48L11.12 2.48L11.33 4.46L12.98 5.14L14.52 3.89L16.11 5.48L14.86 7.02L15.54 8.67L17.52 8.88L17.52 11.12L15.54 11.33L14.86 12.98L16.11 14.52L14.52 16.11L12.98 14.86L11.33 15.54L11.12 17.52L8.88 17.52L8.67 15.54L7.02 14.86L5.48 16.11L3.89 14.52L5.14 12.98L4.46 11.33L2.48 11.12L2.48 8.88L4.46 8.67L5.14 7.02L3.89 5.48L5.48 3.89L7.02 5.14z"/><circle cx="10" cy="10" r="2.400"/>';
 const KIND_ICONS = { imp: '<path d="M3 3v14h14"/><path d="M4.500 14.500V5.500c2 4 4 7.500 11.500 8.500"/>', step: '<path d="M3 3v14h14"/><path d="M4.500 14.500c2-9 3.500-9.500 5.500-6.500s3 1 6 1"/>', ramp: '<path d="M3 3v14h14"/><path d="M4.500 14.500c3 0 4-1 11.500-9"/>' };
 const SAVE_ICON = '<path d="M4 3.500h9.500l2.500 2.500v10.500H4z"/><path d="M7 3.500v4h5.500v-4M7 16.500v-5h6v5"/>';
 const ONLY_ICON = '<circle cx="10" cy="10" r="6.500"/><circle cx="10" cy="10" r="2" fill="currentColor"/>';
+// (Of a layout of the plots that was saved: two over one.)
+const CUSTOM_ICON = '<rect x="3" y="3" width="14" height="14" rx="1.500"/><path d="M3 9.500h14M10 9.500v7.500"/>';
+// (Hold this one in view: the curve stands out wherever the mouse is.)
+const FOCUS_ICON = '<circle cx="10" cy="10" r="5.500"/><circle cx="10" cy="10" r="1.800"/><path d="M10 1.500v3M10 15.500v3M1.500 10h3M15.500 10h3"/>';
+const PIN_ICON = '<path d="M7 3h6M8 3v5l-2.500 3v1.500h9V11L12 8V3M10 12.500V18"/>';
+const UNFOCUS_ICON = '<circle cx="10" cy="10" r="5.500"/><path d="M10 1.500v3M10 15.500v3M1.500 10h3M15.500 10h3M6 6l8 8"/>';
 const PLOTS_ICON = '<rect x="3" y="3" width="6" height="14" rx="1"/><rect x="11" y="3" width="6" height="6" rx="1"/><rect x="11" y="11" width="6" height="6" rx="1"/>';
+// The icon of each plot, as in its title (index.html).
+const PLOT_ICONS = {
+  bode: '<path d="M3 3v14h14"/><path d="M5.500 6.500h4.500c2 0 3 5.500 6.500 5.500"/>',
+  // (Low where the loop's gain is high, a hump, then 1: the sensitivity.)
+  sens: '<path d="M3 3v14h14"/><path d="M4.500 14c3.500 0 5-1 6.500-5 .800-2.200 1.800-2.800 2.800-1.600.700.800 1.300 1.100 2.700 1.100"/>',
+  nyq: '<path d="M10 2.500v15M2.500 10h15"/><circle cx="12.500" cy="10" r="4"/>',
+  nic: '<path d="M3 3v14h14"/><path d="M6 4.500c0 6 2 8.500 9.500 9.500"/><ellipse cx="11.500" cy="8" rx="3" ry="2"/>',
+  rl: LOCUS_ICON,
+  ...KIND_ICONS,
+};
 
 // A number as it is read: `sig` figures, a real minus sign.
 function num(v, sig = 4) {
@@ -48,8 +79,23 @@ const remembered = ui.cookie("control_plots_tools");
 // saved layout that its button is of.)
 // (The most that the margins a loop should keep can be set to: dB, °.)
 const NEED = { gm: 40, pm: 90 };
-const prefs = { hz: false, mirror: true, circle: true, grid: true, sync: true, split: null, tool: "pan", kind: "step", custom: "", input: {}, margins: true, factored: true, need: { show: true, gm: 8, pm: 45 } };
-const KINDS = ["imp", "step", "ramp"], PLOTS = ["bode", "nyq", "nic", "rl", ...KINDS], TOOLS = ["pan", "zoom"];
+// (`bodeKind` is which of the two its button is of: the Bode plot of the transfer function,
+// or of its sensitivities. `unstable` and `nonminimum`: whether the sensitivity plot marks
+// where the loop's poles and zeros in the right half plane are. `side`: how wide the panel
+// is, if it was made another width.)
+const prefs = { hz: false, mirror: true, circle: true, grid: true, sync: true, split: null, tool: "pan", kind: "step", bodeKind: "bode", custom: "", inputs: true, margins: true, autoY: true, focusY: true, titles: {}, per: {}, factored: true, unstable: true, nonminimum: true, need: { show: true, gm: 8, pm: 45 }, side: 0 };
+// (A plot over time is one of a kind, "imp", "step" or "ramp", or another of that kind,
+// "step:2": as many of a kind as a layout has, each with the responses that are put in it.)
+const kindOf = (plot) => { const m = /^(imp|step|ramp)(?::([2-9]|[1-9]\d))?$/.exec(typeof plot === "string" ? plot : ""); return m ? m[1] : null; };
+const isPlot = (name) => PLOTS.includes(name) || !!kindOf(name);
+const nameOf = (plot) => PLOT_NAMES[kindOf(plot) || plot];
+// (What its card says it is: the title it was given there, else its name.)
+const TITLE_MOST = 80;
+// (A plot over time says what goes in after its title, to choose there: "Response" "to Step".)
+const TIME_WORDS = { imp: "Impulse", step: "Step", ramp: "Ramp" };
+const baseTitle = (plot) => prefs.titles[plot] || (kindOf(plot) ? "Response" : nameOf(plot));
+const titleOf = (plot) => (kindOf(plot) ? `${baseTitle(plot)} to ${TIME_WORDS[kindOf(plot)]}` : baseTitle(plot));
+const KINDS = ["imp", "step", "ramp"], BODES = ["bode", "sens"], PLOTS = ["bode", "sens", "nyq", "nic", "rl", ...KINDS], TOOLS = ["pan", "zoom"];
 (function loadPrefs() {
   const saved = remembered.read();
   for (const k of ["hz", "mirror", "circle", "grid", "sync"]) if (typeof saved[k] === "boolean") prefs[k] = saved[k];
@@ -57,7 +103,11 @@ const KINDS = ["imp", "step", "ramp"], PLOTS = ["bode", "nyq", "nic", "rl", ...K
   prefs.split = readSplit(saved.split) || (PLOTS.includes(saved.layout) ? { plot: saved.layout } : defaultSplit());
   if (TOOLS.includes(saved.tool)) prefs.tool = saved.tool;
   if (KINDS.includes(saved.kind)) prefs.kind = saved.kind;
+  if (BODES.includes(saved.bodeKind)) prefs.bodeKind = saved.bodeKind;
+  for (const k of ["unstable", "nonminimum"]) if (saved[k] === false) prefs[k] = false;
+  if (Number.isFinite(saved.side) && saved.side > 0) prefs.side = saved.side;
   if (saved.margins === false) prefs.margins = false;
+  if (saved.autoY === false) prefs.autoY = false;
   if (saved.factored === false) prefs.factored = false;
   // (The margins that a loop should keep, for the Nichols chart's box.)
   if (saved.need && typeof saved.need === "object") {
@@ -66,21 +116,44 @@ const KINDS = ["imp", "step", "ramp"], PLOTS = ["bode", "nyq", "nic", "rl", ...K
     if (Number.isFinite(saved.need.pm)) prefs.need.pm = clamp(saved.need.pm, 0, NEED.pm);
   }
   // (Whether a time response shows what goes in too: it does, unless that was turned off.)
-  for (const kind of KINDS) if (saved.input && saved.input[kind] === false) prefs.input[kind] = false;
+  // (Whether what goes in shows, in every plot over time: once it was said of each kind.)
+  if (saved.inputs === false || (saved.inputs === undefined && saved.input && KINDS.every((kind) => saved.input[kind] === false))) prefs.inputs = false;
+  if (saved.focusY === false) prefs.focusY = false;
+  // (The titles that plots were given, by their names.)
+  // (What is set of one plot alone, by its name: whether its input shows, and whether its y
+  // range follows the curves.)
+  if (saved.per && typeof saved.per === "object") for (const [plot, set] of Object.entries(saved.per)) {
+    if (!isPlot(plot) || !set || typeof set !== "object") continue;
+    const own = {};
+    for (const key of ["inputs", "autoY"]) if (typeof set[key] === "boolean") own[key] = set[key];
+    if (Object.keys(own).length) prefs.per[plot] = own;
+  }
+  if (saved.titles && typeof saved.titles === "object") for (const [plot, title] of Object.entries(saved.titles)) if (isPlot(plot) && typeof title === "string" && title.trim()) prefs.titles[plot] = title.trim().slice(0, TITLE_MOST);
   if (typeof saved.custom === "string") prefs.custom = saved.custom;
+  // (The plots over time that Julia named: which plot each is, and what went in when it was
+  // last seen.)
+  for (const key of ["placed", "declared"]) {
+    prefs[key] = {};
+    if (saved[key] && typeof saved[key] === "object") for (const [name, v] of Object.entries(saved[key])) if (typeof v === "string" && kindOf(key === "placed" ? v : v === "imp" || v === "step" || v === "ramp" ? v : "")) prefs[key][name] = v;
+  }
 })();
-const savePrefs = () => remembered.write(prefs);
+const savePrefs = () => { remembered.write(prefs); noted(); };
 
 // Which plots show is a tree: a plot, { plot }, or a split, { dir: "row" or "col", kids: its
 // parts, sizes: what share of it each has }. A plot is in it once at most.
 function defaultSplit() {
-  return { dir: "row", sizes: [0.5, 0.5], kids: [{ plot: "bode" }, { dir: "col", sizes: [0.5, 0.5], kids: [{ plot: "nyq" }, { plot: "nic" }] }] };
+  const usual = { dir: "row", sizes: [0.5, 0.5], kids: [{ plot: "bode" }, { dir: "col", sizes: [0.5, 0.5], kids: [{ plot: "nyq" }, { plot: "nic" }] }] };
+  // (With plots over time that Julia named: those beside it, one over the other.)
+  const named = [...new Set(Object.values(prefs.placed || {}))];
+  if (!named.length) return usual;
+  const column = named.length === 1 ? { plot: named[0] } : { dir: "col", sizes: named.map(() => 1 / named.length), kids: named.map((plot) => ({ plot })) };
+  return { dir: "row", sizes: [0.58, 0.42], kids: [{ dir: "col", sizes: [0.62, 0.38], kids: [{ plot: "bode" }, { dir: "row", sizes: [0.5, 0.5], kids: [{ plot: "nyq" }, { plot: "nic" }] }] }, column] };
 }
 // What was saved, as far as it is such a tree (or nothing).
 function readSplit(t, seen = new Set(), depth = 0) {
   if (!t || typeof t !== "object" || depth > 8) return null;
   if (typeof t.plot === "string") {
-    if (!PLOTS.includes(t.plot) || seen.has(t.plot)) return null;
+    if (!isPlot(t.plot) || seen.has(t.plot)) return null;
     seen.add(t.plot);
     return { plot: t.plot };
   }
@@ -122,17 +195,23 @@ const sameShape = (a, b) => (a.plot || b.plot ? a.plot === b.plot : a.dir === b.
 // move it (it is then no longer `auto`), and for a new run of Julia. A reload leaves the
 // views, and what is hidden, as they were (sessionStorage).
 const SESSION_KEY = "control_plots_view";
-let session = { run: null, shown: {}, views: {}, time: {}, span: {}, plots: {}, margins: {} };
+let session = { run: null, shown: {}, views: {}, time: {}, wires: {}, sens: {}, span: {}, plots: {}, margins: {} };
 try {
   const s = JSON.parse(sessionStorage.getItem(SESSION_KEY));
   if (s && typeof s === "object" && s.shown && s.views) session = s;
   if (!session.time || typeof session.time !== "object") session.time = {};
+  if (!session.sens || typeof session.sens !== "object") session.sens = {};
+  if (!session.wires || typeof session.wires !== "object") session.wires = {};
   if (!session.plots || typeof session.plots !== "object") session.plots = {};
   if (!session.margins || typeof session.margins !== "object") session.margins = {};
   if (!session.span || typeof session.span !== "object") session.span = {};
 } catch (e) {}
+if (!session.looks || typeof session.looks !== "object") session.looks = {};
+if (!session.derived || typeof session.derived !== "object") session.derived = {};
+if (!session.vars || typeof session.vars !== "object") session.vars = {};
 let sessionTimer = 0;
 function saveSession() {
+  noted();
   clearTimeout(sessionTimer);
   sessionTimer = setTimeout(() => {
     session.views = {};
@@ -143,110 +222,6 @@ function saveSession() {
 }
 
 // ---- The transfer functions -----------------------------------------------------------
-// A system answers `at(w)`: the natural logarithm of its gain and its phase in rad at the
-// frequency w (rad/s), in LM and PH. The phase is not wrapped: it is a continuous function
-// of w.
-let LM = 0, PH = 0;
-
-// The angle of a factor (jw - r), with dx = -Re r and dy = w - Im r, continuous in w: from
-// -90° to 90° for a root in the left half plane, from 270° down to 90° for one in the right.
-const angle = (dx, dy) => (dx >= 0 ? Math.atan2(dy, dx) : Math.PI - Math.atan2(dy, -dx));
-
-function zpkSystem(s) {
-  const roots = (v) => (Array.isArray(v) ? v.filter((r) => Array.isArray(r) && Number.isFinite(r[0]) && Number.isFinite(r[1])) : []);
-  const z = roots(s.zeros), p = roots(s.poles), k = Number(s.gain);
-  const tau = Number.isFinite(s.delay) && s.delay > 0 ? s.delay : 0;
-  if (!Number.isFinite(k)) return null;
-  const n = z.length + p.length, re = new Float64Array(n), im = new Float64Array(n), sg = new Float64Array(n);
-  z.concat(p).forEach((r, i) => { re[i] = r[0]; im[i] = r[1]; sg[i] = i < z.length ? 1 : -1; });
-  // Where the phase starts: each root at the origin turns it by 90°, and what the rest
-  // comes to at w = 0 is taken into -180° to 180° (a negative gain is 180°, a pole in the
-  // right half plane -180°).
-  let rest = k < 0 ? Math.PI : 0;
-  const own = [], crit = [];
-  let unbounded = z.length > p.length;
-  for (let i = 0; i < n; i++) {
-    const size = Math.hypot(re[i], im[i]);
-    if (size > 0) { rest += sg[i] * angle(-re[i], -im[i]); own.push(size); }
-    if (sg[i] < 0 && Math.abs(re[i]) <= 1e-9 * size) unbounded = true;  // a pole on the imaginary axis
-    // (Where this root's peak or notch is, and the frequencies around it that show its width.)
-    if (im[i] > 0) for (const d of [0, 1, -1, 3, -3, 10, -10]) { const w = im[i] + d * Math.abs(re[i]); if (w > 0) crit.push(w); }
-  }
-  const f = rest / TAU;
-  const turns = Math.abs(Math.abs(f - Math.trunc(f)) - 0.5) < 1e-9 ? Math.trunc(f) : Math.round(f);
-  const base = (k < 0 ? Math.PI : 0) - TAU * turns, lk = Math.log(Math.abs(k));
-  if (tau) own.push(1 / tau);
-  return {
-    at(w) {
-      let lm = lk, ph = base - w * tau;
-      for (let i = 0; i < n; i++) {
-        const dx = -re[i], dy = w - im[i];
-        lm += sg[i] * 0.5 * Math.log(dx * dx + dy * dy);
-        ph += sg[i] * angle(dx, dy);
-      }
-      LM = lm; PH = ph;
-    },
-    own, crit, unbounded,
-    // (A delay has no root locus that is of so many branches.)
-    locus: tau ? null : makeLocus(z, p, k),
-    time: makeTime(z, p, k, tau),
-    rational: { z, p, k, tau },
-    // How far beyond its own frequencies a curve of it is followed (a delay turns the phase
-    // without end, so not as far up).
-    reach: [1e6, tau ? 1e3 : 1e6],
-  };
-}
-
-// A system that was sent as samples of its response: read between them, along a smooth
-// curve through them (a cubic, with the slope at each sample that its neighbours give).
-function sampledSystem(s) {
-  const ok = (v) => Array.isArray(v) && v.length >= 2 && v.every(Number.isFinite);
-  if (!ok(s.w) || !ok(s.mag) || !ok(s.phase) || s.w.length !== s.mag.length || s.w.length !== s.phase.length) return null;
-  const n = s.w.length, lw = new Float64Array(n), lm = new Float64Array(n), ph = Float64Array.from(s.phase);
-  for (let i = 0; i < n; i++) {
-    if (!(s.w[i] > 0) || (i && s.w[i] <= s.w[i - 1]) || !(s.mag[i] >= 0)) return null;
-    lw[i] = Math.log(s.w[i]); lm[i] = Math.log(s.mag[i]);
-  }
-  const crit = [];
-  for (let i = 1; i < n - 1 && crit.length < 400; i++) if ((lm[i] - lm[i - 1]) * (lm[i + 1] - lm[i]) < 0) crit.push(s.w[i]);
-  const k = Math.min(10, n - 1);
-  const slope = (a, b) => (lm[b] - lm[a]) / (lw[b] - lw[a]);
-  const slopes = (y) => {
-    const d = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      const a = Math.max(i - 1, 0), b = Math.min(i + 1, n - 1);
-      if (a === i || b === i) { d[i] = (y[b] - y[a]) / (lw[b] - lw[a]); continue; }
-      const h0 = lw[i] - lw[a], h1 = lw[b] - lw[i];
-      d[i] = ((y[i] - y[a]) / h0 * h1 + (y[b] - y[i]) / h1 * h0) / (h0 + h1);
-    }
-    return d;
-  };
-  const dlm = slopes(lm), dph = slopes(ph);
-  const between = (y, d, a, b, t, h) => {
-    const t2 = t * t, t3 = t2 * t;
-    return (2 * t3 - 3 * t2 + 1) * y[a] + (t3 - 2 * t2 + t) * h * d[a] + (-2 * t3 + 3 * t2) * y[b] + (t3 - t2) * h * d[b];
-  };
-  // (The system's own frequencies, which Julia says: the samples go well beyond them.)
-  const own = Array.isArray(s.span) && s.span.length === 2 && s.span.every((w) => Number.isFinite(w) && w >= s.w[0] && w <= s.w[n - 1]) && s.span[0] <= s.span[1]
-    ? s.span : [s.w[0], s.w[n - 1]];
-  return {
-    // (Beyond the samples there is nothing to say: the curve ends.)
-    at(w) {
-      const u = Math.log(w);
-      if (!(u >= lw[0] && u <= lw[n - 1])) { LM = NaN; PH = NaN; return; }
-      let a = 0, b = n - 1;
-      while (b - a > 1) { const m = (a + b) >> 1; if (lw[m] <= u) a = m; else b = m; }
-      const h = lw[b] - lw[a], t = (u - lw[a]) / h;
-      LM = between(lm, dlm, a, b, t, h); PH = between(ph, dph, a, b, t, h);
-    },
-    own: own.slice(),
-    crit,
-    unbounded: slope(0, k) < -0.5 || slope(n - 1 - k, n - 1) > 0.5,
-    reach: [own[0] / s.w[0], s.w[n - 1] / own[1]],
-    sampled: true,
-  };
-}
-
 // A colour as BokehJS takes it, of anything that CSS takes; nothing if it is not a colour.
 const inks = document.createElement("canvas").getContext("2d");
 function cssColor(c) {
@@ -257,49 +232,339 @@ function cssColor(c) {
 const CATS = 6;
 const DASHES = { solid: [], dash: [9, 5], dot: [2, 4], dashdot: [9, 4, 2, 4] };
 
+// The Julia code that plots what the page shows: a call of control_plots for each transfer
+// function, with what the list has set of it (whether it shows and in which plots, its
+// margins, root locus, time responses and sensitivity), as far as that is not what
+// control_plots does without being told. The transfer functions are taken to be there, each
+// in a variable of its label's name. (Not the plots' layout, views and settings: those are
+// the page's.)
+const JULIA_WORDS = new Set("baremodule begin break catch const continue do else elseif end export false finally for function global if import let local macro module quote return struct true try using while".split(" "));
+const JULIA_SIGNALS = { yc: "reference", w: "input_error", v: "noise", y: "output", e: "error", u: "control" };
+function juliaCode() {
+  const text = (s) => JSON.stringify(String(s)).replace(/\$/g, "\\$");
+  const names = new Set(), lines = [];
+  const chosen = locusSystem(), first = systems.find((s) => s.listed && s.locus);
+  // The plots over time that show: named, each by its title (told apart by a number where
+  // two have the same), with what goes in. (Not the first of a kind alone, with no title of
+  // its own: that is the plot that the page has without being told.)
+  const timeNames = new Map(), JULIA_KINDS = { imp: ":impulse", step: ":step", ramp: ":ramp" };
+  const timesShown = plotsOf(prefs.split).filter((q) => kindOf(q));
+  for (const plot of timesShown) {
+    if (plot === kindOf(plot) && !prefs.titles[plot] && timesShown.length === 1) continue;
+    let title = baseTitle(plot), n = 1;
+    while ([...timeNames.values()].includes(title)) title = `${baseTitle(plot)} ${++n}`;
+    timeNames.set(plot, title);
+  }
+  if (timeNames.size) {
+    const say = ([plot, title]) => (kindOf(plot) === "step" ? text(title) : `${text(title)} => ${JULIA_KINDS[kindOf(plot)]}`);
+    // (Those whose time axes go together in a call of their own, each set.)
+    const sets = (session.synced || []).map((set) => [...timeNames].filter(([plot]) => set.includes(plot))).filter((set) => set.length > 1);
+    const alone = [...timeNames].filter(([plot]) => !sets.some((set) => set.some(([q]) => q === plot)));
+    // (And those that do not show what goes in: all of a call, or by name.)
+    const hides = (set) => { const off = set.filter(([plot]) => !option("inputs", plot)); return !off.length ? "" : off.length === set.length ? "show_input = false" : `show_input = [${off.map(([, title]) => `${text(title)} => false`).join(", ")}]`; };
+    for (const set of sets) lines.push(`control_plots_declare_timeseries([${set.map(say).join(", ")}]; ${["sync = true", hides(set)].filter(Boolean).join(", ")})`);
+    if (alone.length) lines.push(`control_plots_declare_timeseries([${alone.map(say).join(", ")}]${hides(alone) ? "; " + hides(alone) : ""})`);
+  }
+  for (const sys of systems) {
+    // (The variable: the label, if that can be the name of one; else something like it, and
+    // the label is said. control_plots finds the label from the variable only in a script.)
+    let name = sys.label.replace(/[^A-Za-z0-9_]/g, "_");
+    if (!/^[A-Za-z_]/.test(name)) name = "G_" + name;
+    while (names.has(name) || JULIA_WORDS.has(name)) name += "_";
+    names.add(name);
+    const args = name === sys.label ? [] : [`label = ${text(sys.label)}`];
+    if (sys.description) args.push(`description = ${text(sys.description)}`);
+    // (A derived one is said by what it is made of, not from a variable.)
+    const d = sys.derived, v = sys.variable, what = d ? "control_plots_derived" : v ? "control_plots_var" : "control_plots";
+    if (v) {
+      names.delete(name);
+      name = `${text(sys.label)}, [${v.offered.map(text).join(", ")}]`;
+      args.length = 0;
+      if (v.expr !== v.offered[0]) args.push(`choice = ${text(v.expr)}`);
+      if (sys.description) args.push(`description = ${text(sys.description)}`);
+    }
+    if (d) {
+      names.delete(name);
+      name = text(sys.label) + (d.closed ? "" : ", " + text(d.expr.trim()));
+      args.length = 0;
+      if (d.closed) args.push(`direct = ${text(d.direct.trim())}`, `loop = ${text(d.loop.trim())}`);
+      if (d.description) args.push(`description = ${text(d.description)}`);
+    }
+    const say = () => {
+      const call = `${what}(${name}${args.length ? "; " + args.join(", ") : ""})`;
+      lines.push(call.length <= 92 ? call : `${what}(${name};\n    ${args.join(",\n    ")})`);
+    };
+    // (One that is only there for the others: that is all there is to say of it.)
+    if (!sys.listed) { args.push("visible = false"); say(); continue; }
+    if (sys.color !== sys.sent.color) args.push(`color = ${text(sys.color)}`);
+    else if (sys.said.color !== null) args.push(`color = ${typeof sys.said.color === "string" ? text(sys.said.color) : sys.said.color}`);
+    if (sys.style !== "solid") args.push(`linestyle = :${sys.style}`);
+    if (sys.width !== sys.sent.width) args.push(`linewidth = ${sys.width}`);
+    else if (sys.said.width !== null) args.push(`linewidth = ${sys.said.width}`);
+    if (d ? isShown(sys) : !isShown(sys)) args.push(d ? "hidden = false" : "hidden = true");
+    const parts = partsOf(sys);
+    if (parts.length < PARTS.length) args.push(`plots = ${parts.length ? "" : "Symbol"}[${Object.keys(PART_OF).filter((p) => parts.includes(PART_OF[p])).map((p) => ":" + p).join(", ")}]`);
+    if (inMargins(sys)) args.push("margins = true");
+    if (sys === chosen && (session.locus === sys.label || sys.wantsLocus)) args.push("root_locus = true");
+    // (Its time responses: which, and with which controller, also of one that is not in
+    // them now but has had them chosen.)
+    const on = timeOn(sys), w = wiresOf(sys), own = on || !!session.wires[sys.label] || !!sys.wantsWires.pairs || !!sys.wantsWires.k;
+    const response = (key) => (key === "open" ? ":open" : key.split(":").map((id) => ":" + JULIA_SIGNALS[id]).join(" => "));
+    // (Each in the plots over time that it was put in, by their names; one that is where
+    // nothing but its kind says, as it is.)
+    const placedIn = (key) => { const those = timeNames.size ? placesOf(w, key).filter((q) => timeNames.has(q)) : []; return those.length ? those.map((q) => `${text(timeNames.get(q))} => ${key === "open" ? ":open" : `(${response(key)})`}`) : [response(key)]; };
+    const said = w.pairs.flatMap(placedIn);
+    if (own && said.length) args.push(`responses = ${said.length === 1 && !said[0].startsWith('"') ? said[0] : `[${said.join(", ")}]`}`);
+    if (own && w.k) args.push(`controller = ${text(w.k)}`);
+    if (on !== (own && w.pairs.length > 0)) args.push(`time_response = ${on}`);
+    if (sensOn(sys)) args.push("sensitivity = true");
+    say();
+  }
+  // (Those that could not be made are said too: what is wrong with one may be a label that
+  // is not sent yet.)
+  for (const { spec: d } of systems.broken) {
+    if (d.var) { lines.push(`control_plots_var(${text(d.label)}, [${(d.offered || []).map(text).join(", ")}])`); continue; }
+    const args = [...(d.closed ? [`direct = ${text(d.direct.trim())}`, `loop = ${text(d.loop.trim())}`] : []), ...(d.description ? [`description = ${text(d.description)}`] : [])];
+    lines.push(`control_plots_derived(${text(d.label)}${d.closed ? "" : ", " + text(d.expr.trim())}${args.length ? "; " + args.join(", ") : ""})`);
+  }
+  return lines.join("\n") + "\n";
+}
+// (To the clipboard; the button says for a moment how that went.)
+let copied = 0;
+async function copyCode() {
+  const code = juliaCode(), b = $("code"), says = b.querySelector("span");
+  let ok = true;
+  try { await navigator.clipboard.writeText(code); }
+  catch {
+    // (Where the page may not use the clipboard that way: as a selection that is copied.)
+    const box = el("textarea");
+    box.value = code; box.style.position = "fixed"; box.style.opacity = "0";
+    document.body.append(box); box.select();
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    box.remove();
+  }
+  says.textContent = ok ? "Copied" : "Could Not Copy";
+  clearTimeout(copied);
+  copied = setTimeout(() => { says.textContent = "Code"; }, 1500);
+}
+
 // What Julia wrote, as the page uses it: nothing of it is trusted to be there or to be right.
+// ---- Derived transfer functions ----------------------------------------------------------
+function derivedSpec(s, label) {
+  const text = (v) => (typeof v === "string" ? v : "");
+  const closed = s.closed === true;
+  return { label, description: text(s.description).trim(), closed, expr: closed ? "" : text(s.expr || s.expression), direct: closed ? text(s.direct) : "", loop: closed ? text(s.loop) : "" };
+}
+// (The derived ones that the file has, by label: the page can say otherwise of each.)
+let fileDerived = new Map(), fileVars = new Map();
+// What was made of the file's entries, and of the derived ones, the last time: read again
+// (another derived one, a step back), one that is as it was is the same object, with all
+// that was worked out of it (its margins, its sensitivities, its responses through time),
+// and nothing of it is worked out again.
+const READ = { sent: new WeakMap(), derived: new Map(), none: {} };
+// (Something of `o` that is worked out when it is first asked for, and kept.)
+function whenAsked(o, key, make) {
+  let made = false, value;
+  Object.defineProperty(o, key, { configurable: true, enumerable: true, get: () => { if (!made) { made = true; value = make(); } return value; }, set: (v) => { made = true; value = v; } });
+}
 function readSystems(doc) {
-  const out = [], names = new Set();
+  const out = [], names = new Set(), later = [];
   const list = doc && Array.isArray(doc.systems) ? doc.systems : [];
+  let lost = 0;
   list.forEach((s, i) => {
-    if (!s || typeof s !== "object") return;
+    if (!s || typeof s !== "object") { lost++; return; }
+    if (s.kind === "derived" || s.kind === "var") { later.push(s); return; }
+    const had = READ.sent.get(s);
+    if (had) { names.add(had.label); out.push(had); return; }
     const sys = s.kind === "samples" ? sampledSystem(s) : s.kind === "zpk" ? zpkSystem(s) : null;
-    if (!sys) return;
+    if (!sys) { lost++; return; }
+    sys.raw = s;
+    add(s, sys, i);
+    READ.sent.set(s, sys);
+  });
+  function add(s, sys, i) {
     let label = typeof s.label === "string" && s.label.trim() ? s.label.trim() : `G${i + 1}`;
     while (names.has(label)) label += "′";
     names.add(label);
-    const cat = Number.isInteger(s.color) ? s.color - 1 : out.length;
+    // (Not for the list and the plots, `visible` false: there for the others, as the
+    // controller of a loop. It takes none of the page's colours.)
+    sys.listed = s.visible !== false;
+    const cat = Number.isInteger(s.color) ? s.color - 1 : out.filter((o) => o.listed).length;
     sys.label = label;
     sys.description = typeof s.description === "string" ? s.description : "";
     sys.text = typeof s.text === "string" ? s.text : "";
     sys.tex = typeof s.tex === "string" && s.tex.length <= 20000 ? s.tex : "";
+    // (What Julia said of its colour and width, if it did: for the code that says it again.)
+    sys.said = { color: Number.isInteger(s.color) || (typeof s.color === "string" && s.color) ? s.color : null, width: Number.isFinite(s.width) && s.width > 0 ? s.width : null };
     sys.color = cssColor(s.color) || cssColor(themeColor(`--cat-${((cat % CATS) + CATS) % CATS + 1}`));
     sys.style = Object.hasOwn(DASHES, s.style) ? s.style : "solid";
     sys.width = Number.isFinite(s.width) && s.width > 0 ? clamp(s.width, 0.5, 12) : 2;
+    // (Its line as it was sent: the page can give it another, `session.looks`.)
+    sys.sent = { color: sys.color, style: sys.style, width: sys.width };
     sys.hidden = s.hidden === true;
     sys.plots = Array.isArray(s.plots) ? PARTS.filter((p) => s.plots.some((name) => PART_OF[name] === p)) : PARTS.slice();
-    const own = sys.own.filter((w) => Number.isFinite(w) && w > 0);
-    sys.span = own.length ? [Math.min(...own), Math.max(...own)] : [1, 1];
-    sys.crit = Float64Array.from(sys.crit.filter((w) => Number.isFinite(w) && w > 0)).sort();
-    sys.margins = margins(sys);
-    sys.stable = closedLoopStable(sys);
-    sys.peak = loopPeaks(sys);
+    finish(sys);
+    // What the table of the margins and the tips say of it is worked out when it is first
+    // asked for, not for every transfer function as it is read: that was half of what the
+    // page itself took to show them (`whenAsked`).
+    whenAsked(sys, "margins", () => margins(sys));
+    whenAsked(sys, "bandwidth", () => bandwidthOf(sys));
+    // (Or it is told, by the worker that worked it out: `summed`.)
+    sys.take = (r) => {
+      if (!loop.done) { loop.done = true; loop.stable = r.stable; loop.around = r.around; loop.least = r.least; }
+      sys.margins = r.margins; sys.peak = r.peak; sys.marginal = r.marginal; sys.bandwidth = r.bandwidth;
+    };
+    // (`closedLoopStable` notes `around` and `least` too.)
+    const loop = { done: false };
+    const stable = () => { if (!loop.done) { loop.done = true; loop.stable = closedLoopStable(sys); } return loop.stable; };
+    Object.defineProperty(sys, "stable", { configurable: true, enumerable: true, get: stable });
+    for (const key of ["around", "least"]) Object.defineProperty(sys, key, { configurable: true, enumerable: true, get: () => (stable(), loop[key]), set: (v) => { loop[key] = v; } });
+    whenAsked(sys, "peak", () => loopPeaks(sys));
     // (Stable, but only just: a pole of the closed loop with next to no damping, or the
     // curve next to −1. The table says so.)
-    sys.marginal = sys.stable === true && ((sys.least && sys.least.damping < 1e-3) || (sys.peak && sys.peak.s.value > 50));
+    whenAsked(sys, "marginal", () => sys.stable === true && ((sys.least && sys.least.damping < 1e-3) || (sys.peak && sys.peak.s.value > 50)));
     sys.wantsLocus = s.root_locus === true;
-    sys.wantsTime = s.time_response === true;
-    sys.wantsMargins = s.margins !== false;
+    // (Which responses: the open loop's, or of the closed loop from an input to an output,
+    // with another of them as the controller K.)
+    const pairs = Array.isArray(s.responses) ? RESPONSES.filter((key) => s.responses.includes(key)) : [];
+    sys.wantsWires = { k: typeof s.controller === "string" && s.controller ? s.controller : null, pairs: pairs.length ? pairs : null };
+    // (And in which of the plots over time that Julia named, `response_plots`: by the
+    // response, the names of the plots.)
+    if (s.response_plots && typeof s.response_plots === "object") {
+      const at = {};
+      for (const key of pairs) {
+        const names = s.response_plots[key];
+        const those = Array.isArray(names) ? [...new Set(names.map((n) => prefs.placed[n]).filter(Boolean))] : [];
+        if (those.length) at[key] = those;
+      }
+      sys.wantsWires.at = at;
+    }
+    sys.wantsTime = s.time_response === true || (pairs.length > 0 && s.time_response !== false);
+    sys.wantsSens = s.sensitivity === true;
+    sys.wantsMargins = s.margins === true;
     out.push(sys);
-  });
+  }
+  // The derived ones, after those they are made of: the file's, then the page's own
+  // (`session.derived`, which can also say another thing of one of the file's, or take it
+  // away: null). One that cannot be made is in `broken`, with what is wrong with it.
+  const specs = new Map(), sent = new Map(out.map((o) => [o.label, o]));
+  for (const s of later) {
+    const label = typeof s.label === "string" ? s.label.trim() : "";
+    if (!label || specs.has(label)) continue;
+    // (A variable: one of several of the others, `options`, the one that `choice` says.)
+    if (s.kind === "var") specs.set(label, { entry: s, spec: { label, description: typeof s.description === "string" ? s.description.trim() : "", var: true, options: (Array.isArray(s.options) ? s.options : []).filter((o) => typeof o === "string"), removed: [], choice: typeof s.choice === "string" ? s.choice : "" } });
+    else specs.set(label, { entry: s, spec: derivedSpec(s, label) });
+  }
+  fileDerived = new Map([...specs].filter(([, x]) => !x.spec.var).map(([label, x]) => [label, x.spec]));
+  fileVars = new Map([...specs].filter(([, x]) => x.spec.var).map(([label, x]) => [label, x.spec]));
+  for (const [label, d] of Object.entries(session.derived || {})) {
+    if (!d || typeof d !== "object") specs.delete(label);
+    else specs.set(label, { entry: (specs.get(label) || {}).entry || READ.none, spec: derivedSpec(d, label) });
+  }
+  // The page's variables (`session.vars`): its own, of all the others but those taken out
+  // of its list (`removed`); or which one a variable of the file is (null: taken away).
+  for (const [label, v] of Object.entries(session.vars || {})) {
+    const file = fileVars.get(label);
+    if (!v || typeof v !== "object") { if (file) specs.delete(label); continue; }
+    const choice = typeof v.choice === "string" ? v.choice : "";
+    // (One of the file's can be more than the file says: those carried onto it, `added`.)
+    const added = Array.isArray(v.added) ? v.added.filter((o) => typeof o === "string") : [];
+    if (file) specs.get(label).spec = Object.assign({}, file, { choice: choice || file.choice, added, options: [...new Set([...file.options, ...added])] });
+    else if (!specs.has(label)) specs.set(label, { entry: READ.none, spec: { label, description: "", var: true, options: null, removed: Array.isArray(v.removed) ? v.removed.filter((o) => typeof o === "string") : [], choice } });
+  }
+  const labels = [...new Set([...names, ...specs.keys()])], done = new Map(), doing = new Set();
+  // (Whether `from` is made of `target`, by way of the others too: such a one is not for a
+  // variable to be.)
+  const reaches = (from, target, seen = new Set()) => {
+    if (from === target) return true;
+    const x = specs.get(from);
+    if (!x || seen.has(from)) return false;
+    seen.add(from);
+    const d = x.spec, of = d.var ? [d.expr || d.choice] : [...namedIn(d.closed ? d.direct : d.expr, labels), ...(d.closed ? namedIn(d.loop, labels) : [])];
+    return of.some((l) => l && reaches(l, target, seen));
+  };
+  // A variable is the one it is said to be, if that is one it can be; else the first that is.
+  const settle = (d) => {
+    const all = d.options || labels.filter((l) => l !== d.label && !d.removed.includes(l));
+    d.offered = all.filter((l) => l !== d.label && (names.has(l) || specs.has(l)) && !reaches(l, d.label));
+    d.closed = false; d.direct = ""; d.loop = "";
+    d.expr = d.offered.includes(d.choice) ? d.choice : d.offered[0] || "";
+  };
+  for (const { spec } of specs.values()) if (spec.var) settle(spec);
+  const make = (label) => {
+    if (done.has(label)) return done.get(label);
+    let made;
+    if (names.has(label)) made = { problem: "Another transfer function has this label" };
+    else if (doing.has(label)) made = { problem: "It is made of itself" };
+    else {
+      doing.add(label);
+      const spec = specs.get(label).spec, key = spec.var ? JSON.stringify(["var", label, spec.expr]) : JSON.stringify(spec), had = READ.derived.get(label);
+      // (As it was, of the same ones: it is that one.)
+      if (had && had.key === key) {
+        const now = [...namedIn(spec.closed ? spec.direct : spec.expr, labels), ...(spec.closed ? namedIn(spec.loop, labels) : [])];
+        let same = now.every((l) => had.deps.has(l)) && now.length >= new Set(had.deps.keys()).size;
+        try { for (const [l, o] of had.deps) if (get(l) !== o) same = false; } catch (e) { same = false; }
+        if (same) made = { sys: had.sys, had };
+      }
+      if (!made) {
+        const deps = new Map();
+        try {
+          if (spec.var && !spec.expr) throw new Error("None of its transfer functions is there");
+          made = { sys: derive(spec, (l) => { const o = get(l); deps.set(l, o); return o; }, labels) };
+          READ.derived.set(label, { key, deps, sys: made.sys, cat: -1, entry: null });
+        } catch (e) { made = { problem: String(e.message || e) }; }
+      }
+      doing.delete(label);
+    }
+    done.set(label, made);
+    return made;
+  };
+  const get = (label) => {
+    if (sent.has(label)) return sent.get(label);
+    const made = make(label);
+    if (!made.sys) throw new Error(`${label} could not be made`);
+    return made.sys;
+  };
+  out.broken = [];
+  for (const [label, { entry, spec }] of specs) {
+    const made = make(label);
+    if (!made.sys) { out.broken.push({ spec, problem: made.problem }); continue; }
+    made.sys.derived = spec.var ? undefined : spec;
+    made.sys.variable = spec.var ? spec : undefined;
+    made.sys.made = spec.var ? spec.expr : derivedText(spec);
+    const kept = READ.derived.get(label), cat = out.filter((o) => o.listed).length;
+    if (kept && kept.sys === made.sys && kept.cat === cat && kept.entry === entry) { names.add(label); out.push(made.sys); continue; }
+    // (Not in any plot until it is shown, unless the file says so.)
+    add(Object.assign({}, entry, { label, description: spec.description, text: "", tex: "", hidden: spec.var ? entry.hidden === true : entry.hidden !== false }), made.sys, out.length);
+    if (kept && kept.sys === made.sys) { made.sys.again = kept.cat >= 0; kept.cat = cat; kept.entry = entry; }
+  }
+  out.lost = lost;
   return out;
 }
 
 let systems = [];
+// (In the plots over time, one response of it: the one pointed at there, { sys, key }.)
+let litTrace = null;
+function lightTrace(to) {
+  const same = litTrace && to ? litTrace.sys === to.sys && litTrace.key === to.key && litTrace.plot === to.plot : litTrace === to;
+  if (!same) { litTrace = to; invalidate(); }
+  if (to) light(to.sys, "plot"); else if (litBy === "plot") light(null);
+}
+// (How near a curve the mouse is, in pixels, to carry it off.)
+const GRAB = 7;
 let lit = null;   // the transfer function pointed at (in the list, or on a curve): the others are dim
-// (In the time responses: those that Julia said, or that the list has switched on.)
-const inTime = (sys) => !!sys.time && (Object.hasOwn(session.time, sys.label) ? session.time[sys.label] : sys.wantsTime);
-const isShown = (sys) => (Object.hasOwn(session.shown, sys.label) ? session.shown[sys.label] : !sys.hidden);
+let focused = null;   // the one that stands out wherever the mouse is, until it is let go (middle click)
+// (One that is carried from the list over a plot shows in it, as it would if let go there.)
+let preview = null;   // { sys, plot }
+const carriedTo = (sys, plots) => !!preview && preview.sys === sys && plots.includes(preview.plot);
+// (One that is only there for the others, `listed` false, shows nowhere.)
+const isShown = (sys) => sys.listed && (Object.hasOwn(session.shown, sys.label) ? session.shown[sys.label] : !sys.hidden);
+// (In the time responses and in the sensitivity plot: those that Julia said, or that the
+// list has switched on; of those that show, as the eye has it for every plot.)
+const timeOn = (sys) => (Object.hasOwn(session.time, sys.label) ? session.time[sys.label] : sys.wantsTime);
+const sensOn = (sys) => (Object.hasOwn(session.sens, sys.label) ? session.sens[sys.label] : sys.wantsSens);
+const inTime = (sys) => ((!!preview && preview.sys === sys && !!kindOf(preview.plot)) || (isShown(sys) && timeOn(sys))) && curvesOf(sys).length > 0;
+const inSens = (sys) => carriedTo(sys, ["sens"]) || (isShown(sys) && sensOn(sys));
 const shownSystems = () => systems.filter(isShown);
 // (Whether its margins are said: in the panel's table and in the Bode plot. They are, unless
 // Julia or the list's icon says not: one that is no loop gain has none that mean anything.)
@@ -310,101 +575,12 @@ const inMargins = (sys) => (Object.hasOwn(session.margins, sys.label) ? session.
 // icons of their own.)
 const PARTS = ["bode", "nyq", "nic"], PART_OF = { bode: "bode", nyquist: "nyq", nichols: "nic" };
 const partsOf = (sys) => (Array.isArray(session.plots[sys.label]) ? session.plots[sys.label] : sys.plots);
-const inPlot = (sys, plot) => isShown(sys) && partsOf(sys).includes(plot);
+const inPlot = (sys, plot) => carriedTo(sys, [plot]) || (isShown(sys) && partsOf(sys).includes(plot));
 const shownIn = (plot) => systems.filter((sys) => inPlot(sys, plot));
 function setPart(sys, plot, on) {
-  const parts = PARTS.filter((p) => (p === plot ? on : partsOf(sys).includes(p)));
-  if (parts.join() === sys.plots.join()) delete session.plots[sys.label]; else session.plots[sys.label] = parts;
-  if (lit === sys) light(null);
-  showList();
-  for (const g of groups) if (g.auto && laidOut(g)) g.fit();
-  saveSession();
-  invalidate();
-}
-
-// Frequencies in `n` equal steps of the logarithm from a to b, with those of `crit` between.
-function grid(a, b, n, crit) {
-  const la = Math.log(a), lb = Math.log(b), out = [];
-  for (let i = 0; i <= n; i++) out.push(la + (lb - la) * i / n);
-  for (const w of crit) { const u = Math.log(w); if (u > la && u < lb) out.push(u); }
-  return Float64Array.from(out).sort();
-}
-
-// The root of f between a and b, where it changes sign.
-function bisect(f, a, b) {
-  let fa = f(a);
-  for (let i = 0; i < 70; i++) {
-    const m = (a + b) / 2, fm = f(m);
-    if ((fm > 0) === (fa > 0)) { a = m; fa = fm; } else b = m;
-  }
-  return (a + b) / 2;
-}
-
-// The gain margin (dB) and the phase margin (°) of a system as a loop gain, each with its
-// frequency: the smallest of them, where there are several crossings. null without one.
-// `all` has every crossing, for the Bode plot: with what the curve is at there (`at`, in dB
-// or °) and the line it is measured from (`ref`: 0 dB, or −180° and a number of turns).
-function margins(sys) {
-  const us = grid(sys.span[0] / Math.min(sys.reach[0], 1e4), sys.span[1] * Math.min(sys.reach[1], 1e4), 4000, sys.crit);
-  let gm = null, pm = null, lm0 = 0, ph0 = 0;
-  const all = { gm: [], pm: [] };
-  const gain = (u) => { sys.at(Math.exp(u)); return LM; };
-  for (let i = 0; i < us.length; i++) {
-    sys.at(Math.exp(us[i]));
-    const lm = LM, ph = PH;
-    if (i && Number.isFinite(lm) && Number.isFinite(lm0)) {
-      if ((lm > 0) !== (lm0 > 0)) {
-        const u = bisect(gain, us[i - 1], us[i]);
-        sys.at(Math.exp(u));
-        let m = (PH * DEG + 180) % 360;
-        if (m > 180) m -= 360; else if (m <= -180) m += 360;
-        const one = { value: m, w: Math.exp(u), at: PH * DEG, ref: PH * DEG - m };
-        all.pm.push(one);
-        if (!pm || Math.abs(m) < Math.abs(pm.value)) pm = one;
-      }
-      const k = Math.floor((ph + Math.PI) / TAU), k0 = Math.floor((ph0 + Math.PI) / TAU);
-      if (k !== k0 && Math.abs(k - k0) === 1) {
-        const at = Math.max(k, k0) * TAU - Math.PI;
-        const u = bisect((v) => { sys.at(Math.exp(v)); return PH - at; }, us[i - 1], us[i]);
-        sys.at(Math.exp(u));
-        if (Number.isFinite(LM)) {
-          const one = { value: -LM * DB, w: Math.exp(u), at: LM * DB, ref: 0 };
-          all.gm.push(one);
-          if (!gm || Math.abs(LM) < Math.abs(gm.value / DB)) gm = one;
-        }
-      }
-    }
-    lm0 = lm; ph0 = ph;
-  }
-  // The phase can be −180° at the ends too, without crossing it: at no frequency at all, if
-  // the gain there is a number below 0 (no pole or zero at 0), and at an endless one, if as
-  // many zeros as poles leave a gain below 0. The gain margin is measured there as well.
-  const R = sys.rational;
-  if (R) {
-    const ends = [];
-    if (!R.z.some(([a, b]) => a === 0 && b === 0) && !R.p.some(([a, b]) => a === 0 && b === 0)) {
-      // (k times the product of −z over that of −p, which is real: its size and its sign.)
-      let size = Math.log(Math.abs(R.k)), turn = R.k < 0 ? Math.PI : 0;
-      for (const [a, b] of R.z) { size += Math.log(Math.hypot(a, b)); turn += Math.atan2(-b, -a); }
-      for (const [a, b] of R.p) { size -= Math.log(Math.hypot(a, b)); turn -= Math.atan2(-b, -a); }
-      if (Math.cos(turn) < 0) ends.push({ lm: size, w: 0 });
-    }
-    if (!R.tau && R.z.length === R.p.length && R.k < 0) ends.push({ lm: Math.log(Math.abs(R.k)), w: Infinity });
-    for (const end of ends) {
-      if (!Number.isFinite(end.lm)) continue;
-      const one = { value: -end.lm * DB, w: end.w, at: end.lm * DB, ref: 0 };
-      all.gm.push(one);
-      if (!gm || Math.abs(one.value) < Math.abs(gm.value)) gm = one;
-    }
-  }
-  // (Each way: how far the gain can fall, where it is above 0 dB at −180°, and how far it
-  // can rise, where it is below: the smallest of each.)
-  let down = null, up = null;
-  for (const one of all.gm) {
-    if (one.value < 0) { if (!down || one.value > down.value) down = one; }
-    else if (!up || one.value < up.value) up = one;
-  }
-  return { gm, pm, all, down, up };
+  setParts(sys, PARTS.filter((p) => (p === plot ? on : partsOf(sys).includes(p))));
+  if (lit === sys && litBy !== "focus") light(null);
+  changed();
 }
 
 // ---- The time responses ---------------------------------------------------------------
@@ -416,504 +592,243 @@ function margins(sys) {
 // the step response is the output for w(0) = u alone, the ramp response is q of that, and
 // the impulse response is the output with no input from the states that the impulse leaves.
 
-function makeTime(zeros, poles, gain, tau) {
-  if (zeros.length > poles.length || poles.length > 40) return null;   // (more zeros: no response that is a function)
-  const part = (roots) => {
-    const real = [], pairs = [];
-    for (const [a, b] of roots) {
-      if (Math.abs(b) <= 1e-9 * Math.hypot(a, b)) real.push(a); else if (b > 0) pairs.push([a, b]);
-    }
-    return { real, pairs };
-  };
-  const P = part(poles), Z = part(zeros);
-  if (2 * P.pairs.length + P.real.length !== poles.length || 2 * Z.pairs.length + Z.real.length !== zeros.length) return null;
-  // The parts, each { d: its denominator without the highest power (s + d0, or s^2 + d1 s +
-  // d0), n: its numerator, from the constant up }.
-  const parts = P.pairs.map(([a, b]) => ({ d: [a * a + b * b, -2 * a] }));
-  while (parts.length < Z.pairs.length) { const a = P.real.pop(), b = P.real.pop(); parts.push({ d: [a * b, -a - b] }); }
-  for (const a of P.real) parts.push({ d: [-a] });
-  for (const s of parts) {
-    if (s.d.length === 2 && Z.pairs.length) { const [a, b] = Z.pairs.pop(); s.n = [a * a + b * b, -2 * a, 1]; }
-    else if (s.d.length === 2 && Z.real.length > 1) { const a = Z.real.pop(), b = Z.real.pop(); s.n = [a * b, -a - b, 1]; }
-    else if (Z.real.length) s.n = s.d.length === 2 ? [-Z.real.pop(), 1, 0] : [-Z.real.pop(), 1];
-    else s.n = s.d.length === 2 ? [1, 0, 0] : [1, 0];
-  }
-  if (Z.real.length || Z.pairs.length) return null;
-  const size = 2 + poles.length, M = Array.from({ length: size }, () => new Float64Array(size));
-  let out = new Float64Array(size), at = 1;
-  out[0] = 1;   // (what goes into the next part: at first the input)
-  for (const s of parts) {
-    const next = new Float64Array(size);
-    if (s.d.length === 1) {
-      M[at].set(out); M[at][at] -= s.d[0];
-      for (let i = 0; i < size; i++) next[i] = s.n[1] * out[i];
-      next[at] += s.n[0] - s.n[1] * s.d[0];
-      at += 1;
-    } else {
-      M[at][at + 1] = 1;
-      M[at + 1].set(out); M[at + 1][at] -= s.d[0]; M[at + 1][at + 1] -= s.d[1];
-      for (let i = 0; i < size; i++) next[i] = s.n[2] * out[i];
-      next[at] += s.n[0] - s.n[2] * s.d[0]; next[at + 1] += s.n[1] - s.n[2] * s.d[1];
-      at += 2;
-    }
-    out = next;
-  }
-  for (let i = 0; i < size; i++) out[i] *= gain;
-  M[size - 1].set(out);
-  // How long it takes to show what it does: some time constants of its slowest part, or of
-  // its fastest growth if it is not stable.
-  let slow = 0, grows = 0, fast = Infinity;
-  for (const [a, b] of poles) {
-    const far = Math.hypot(a, b);
-    if (far > 0) fast = Math.min(fast, 1 / far);
-    if (a > 1e-9 * far) grows = Math.max(grows, a);
-    else if (-a > 1e-9 * far) slow = Math.max(slow, 1 / -a);
-    else if (far > 0) slow = Math.max(slow, 2 * TAU / far);
-  }
-  const least = grows ? 6 / grows : slow ? 7 * slow : 10;
-  return { M, out, size, tau, grows, least, fast: Number.isFinite(fast) ? fast : least / 100, horizons: {} };
+// ---- What the time responses are of ----------------------------------------------------
+// Of a transfer function G, the open loop's (G itself), or the closed loop's, with a
+// controller K that is another one of the list, from one of its inputs to one of its
+// outputs: the reference Yc, an error W where the control goes into G, and the noise V of
+// what is measured; the output Y (as measured), the error E = Yc − Y, and the control input
+// U (as it goes into G). Each of those is one over 1 + G K times
+//         Yc   W    V
+//    Y  [ GK   G    1 ]
+//    E  [ 1   −G   −1 ]
+//    U  [ K    1   −K ]
+const INPUTS = [["yc", "Reference", "Yc"], ["w", "Input Disturbance", "W"], ["v", "Measurement Noise", "V"]];
+const OUTPUTS = [["y", "Output", "Y"], ["e", "Control Error", "E"], ["u", "Control Input", "U"]];
+const RESPONSES = ["open", ...OUTPUTS.flatMap(([o]) => INPUTS.map(([i]) => `${i}:${o}`))];
+const signal = (id) => [...INPUTS, ...OUTPUTS].find((x) => x[0] === id);
+const responseName = (key) => (key === "open" ? "Open Loop" : `${signal(key.split(":")[0])[1]} → ${signal(key.split(":")[1])[1]}`);
+// What the list says of one (else Julia): its controller, and which responses.
+function wiresOf(sys) {
+  const own = session.wires[sys.label], wants = sys.wantsWires || { k: null, pairs: null };
+  if (own && typeof own === "object" && Array.isArray(own.pairs)) return { k: typeof own.k === "string" ? own.k : null, pairs: RESPONSES.filter((key) => own.pairs.includes(key)), at: own.at && typeof own.at === "object" ? own.at : {} };
+  return { k: wants.k, pairs: wants.pairs || [sys.time || !sys.rational ? "open" : "yc:y"], at: wants.at || {} };
 }
-// How long a response of `kind` is of interest: until it has settled, into a line (a level,
-// or the slope of a ramp), or, if it grows without end, until it is clearly on its way.
-// Found from the response itself, over twice the time again and again: its last third is
-// a line, to a hundredth of how far it ever is from that line.
-function horizonOf(T, kind) {
-  if (T.horizons[kind]) return T.horizons[kind];
-  const now = Object.assign({}, T, { tau: 0 });
-  let found = T.least, before = 0, once = false, span = Math.min(2 * T.fast, T.least);
-  for (let turn = 0; turn < 60 && span <= 40 * T.least; turn++, span *= 2) {
-    const { t, y } = timePoints(now, kind, 0, span, 400), n = y.length, from = Math.floor(0.7 * n);
-    let st = 0, sy = 0, stt = 0, sty = 0, peak = 0, ok = true;
-    for (let i = 0; i < n; i++) { peak = Math.max(peak, Math.abs(y[i])); if (!Number.isFinite(y[i])) ok = false; }
-    if (!ok) break;
-    for (let i = from; i < n; i++) { st += t[i]; sy += y[i]; stt += t[i] * t[i]; sty += t[i] * y[i]; }
-    const m = n - from, slope = (m * sty - st * sy) / (m * stt - st * st), level = (sy - slope * st) / m;
-    let scale = 0, rest = 0, settled = 0;
-    for (let i = 0; i < n; i++) { const off = Math.abs(y[i] - level - slope * t[i]); scale = Math.max(scale, off); if (i >= from) rest = Math.max(rest, off); }
-    // (Twice in a row: a stretch of it can look like a line before it has settled.)
-    const line = rest <= 0.01 * scale + 1e-9 * peak;
-    if (line && !once) { once = true; before = peak; continue; }
-    once = line;
-    if (line) {
-      for (let i = 0; i < n; i++) if (Math.abs(y[i] - level - slope * t[i]) > 0.02 * scale) settled = t[i];
-      found = Math.max(1.6 * settled, span / 12);
-      break;
-    }
-    // (Not stable, and several times what it was in the first half: far enough.)
-    if (T.grows && span * T.grows >= 2 && before > 0 && peak > 6 * before) {
-      found = span;
-      for (let i = 0; i < n; i++) if (Math.abs(y[i]) > 3 * before) { found = t[i]; break; }
-      break;
-    }
-    before = peak;
-  }
-  return T.horizons[kind] = found + T.tau;
-}
-// exp(A t), of a small matrix (rows of Float64Array): its series, of A t halved until it is
-// small, and the result squared as often.
-function expm(A, t) {
-  const n = A.length;
-  let norm = 0;
-  for (const row of A) { let sum = 0; for (let j = 0; j < n; j++) sum += Math.abs(row[j]); norm = Math.max(norm, sum); }
-  const halvings = Math.max(0, Math.ceil(Math.log2(norm * Math.abs(t) / 0.5 || 1))), scale = t / Math.pow(2, halvings);
-  const mul = (X, Y) => {
-    const Z = Array.from({ length: n }, () => new Float64Array(n));
-    for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) {
-      const x = X[i][k];
-      if (x === 0) continue;
-      const y = Y[k], z = Z[i];
-      for (let j = 0; j < n; j++) z[j] += x * y[j];
-    }
-    return Z;
-  };
-  const B = A.map((row) => row.map((v) => v * scale));
-  let E = Array.from({ length: n }, (_, i) => { const r = new Float64Array(n); r[i] = 1; return r; }), term = E;
-  for (let k = 1; k <= 18; k++) {
-    term = mul(term, B);
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { term[i][j] /= k; }
-    E = E.map((row, i) => row.map((v, j) => v + term[i][j]));
-  }
-  for (let h = 0; h < halvings; h++) E = mul(E, E);
-  return E;
-}
-// The response of `kind` ("imp", "step" or "ramp") from t0 to t1 at n times, evenly: { t, y }.
-// (Nothing comes out before time 0, nor before the delay is over.)
-function timePoints(T, kind, t0, t1, n) {
-  const t = [], y = [], size = T.size, start = Math.max(t0, T.tau);
-  if (t0 < T.tau) { t.push(t0, Math.min(t1, T.tau)); y.push(0, 0); }
-  if (t1 <= start) return { t: Float64Array.from(t), y: Float64Array.from(y) };
-  const step = (t1 - start) / n, E = expm(T.M, step), first = expm(T.M, start - T.tau);
-  let w = new Float64Array(size);
-  const w0 = new Float64Array(size);
-  if (kind === "imp") for (let i = 1; i < size - 1; i++) w0[i] = T.M[i][0]; else w0[0] = 1;
-  for (let i = 0; i < size; i++) { let sum = 0; for (let j = 0; j < size; j++) sum += first[i][j] * w0[j]; w[i] = sum; }
-  for (let q = 0; q <= n; q++) {
-    let v = 0;
-    if (kind === "ramp") v = w[size - 1]; else for (let j = 0; j < size - 1; j++) v += T.out[j] * w[j];
-    t.push(start + q * step); y.push(v);
-    const next = new Float64Array(size);
-    for (let i = 0; i < size; i++) { let sum = 0; const row = E[i]; for (let j = 0; j < size; j++) sum += row[j] * w[j]; next[i] = sum; }
-    w = next;
-  }
-  return { t: Float64Array.from(t), y: Float64Array.from(y) };
-}
-
-// ---- Whether the closed loop is stable ------------------------------------------------
-// Of a unity negative feedback loop with the transfer function as its loop gain. For a
-// rational one: whether all roots of D(s) + gain N(s) are in the left half plane. For one
-// with a delay: by Nyquist's criterion, from how often 1 + L(jw) goes around the origin
-// (not worked out with a pole on the imaginary axis). Nothing, if it is not known.
-// (It also notes how often the Nyquist curve goes around −1 clockwise, `sys.around`: as many
-// times as the closed loop has more poles in the right half plane than the open one. null
-// where that is not known, or the curve goes through −1.)
-function closedLoopStable(sys) {
-  const R = sys.rational;
-  sys.around = null; sys.least = null;
-  if (!R) return null;
-  if (!R.tau) {
-    if (!R.p.length && !R.z.length) { if (R.k !== -1) sys.around = 0; return R.k !== -1; }
-    const L = sys.locus, r = L && solveLocus(L, 1, null);
-    if (!r) return null;
-    let worst = -Infinity, right = 0, on = false;
-    for (let i = 0; i < L.n; i++) {
-      const c = r.re[i] / (Math.hypot(r.re[i], r.im[i]) || 1);
-      // (The pole of the closed loop that is damped the least: how near the loop is to not
-      // being stable.)
-      if (c > worst) sys.least = { re: r.re[i], im: Math.abs(r.im[i]), damping: -c };
-      worst = Math.max(worst, c);
-      if (Math.abs(c) <= 1e-9) on = true; else if (c > 0) right++;
-    }
-    if (!on) sys.around = right - facts(sys).unstable;
-    return worst < -1e-9;
-  }
-  let unstable = 0;
-  for (const [a, b] of R.p) {
-    const far = Math.hypot(a, b);
-    if (Math.abs(a) <= 1e-9 * far || far === 0) return null;
-    if (a > 0) unstable++;
-  }
-  const arg = (u) => { sys.at(Math.exp(u)); const r = Math.exp(LM); return Math.atan2(r * Math.sin(PH), 1 + r * Math.cos(PH)); };
-  const wrap = (d) => d - TAU * Math.round(d / TAU);
-  let total = 0, count = 0;
-  const add = (ua, a, ub, b, depth) => {
-    const d = wrap(b - a);
-    if (Math.abs(d) > 0.3 && depth < 40 && count++ < 400000) { const um = (ua + ub) / 2, m = arg(um); add(ua, a, um, m, depth + 1); add(um, m, ub, b, depth + 1); }
-    else total += d;
-  };
-  const u0 = Math.log(sys.span[0]) - 18, u1 = Math.log(sys.span[1]) + 12, n = 3000;
-  let prev = arg(u0);
-  // (From no frequency at all, where L is real, to the lowest one here.)
-  total += wrap(prev - (Math.cos(prev) < 0 ? Math.PI : 0));
-  for (let i = 1; i <= n; i++) { const u = u0 + (u1 - u0) * i / n, a = arg(u); add(u - (u1 - u0) / n, prev, u, a, 0); prev = a; }
-  sys.at(Math.exp(u1));
-  if (!(LM < -0.05)) return null;   // (not small at the top: it goes around without end)
-  const turns = total / Math.PI;
-  if (!Number.isFinite(turns) || Math.abs(turns - Math.round(turns)) > 0.1) return null;
-  sys.around = -Math.round(turns);
-  return unstable - Math.round(turns) === 0;
-}
-// The most that the sensitivity S = 1 / (1 + L) and the complementary one T = L / (1 + L) of
-// the closed loop are over all frequencies, each with its frequency: their H∞ norms, if the
-// closed loop is stable (and without end if it is not). 1 over that of S is how near the
-// Nyquist curve comes to −1. null where the closed loop is not known.
-function loopPeaks(sys) {
-  if (sys.stable === null) return null;
-  if (sys.stable === false) return { s: { value: Infinity, w: NaN }, t: { value: Infinity, w: NaN } };
-  // (A peak is by a pole of the closed loop: those frequencies are among the ones looked at.)
-  const near = [...sys.crit];
-  const L = sys.locus, r = L && solveLocus(L, 1, null);
-  if (r) for (let i = 0; i < L.n; i++) { const w = Math.hypot(r.re[i], r.im[i]); if (w > 0 && Number.isFinite(w)) near.push(w, Math.abs(r.im[i]) || w); }
-  const us = grid(sys.span[0] * 1e-6, sys.span[1] * 1e6, 6000, near.filter((w) => w > 0)), n = us.length;
-  const out = {};
-  for (const which of ["s", "t"]) {
-    // (In dB, so that a sharp peak is one to look for as well as a wide one.)
-    const size = (u) => {
-      sys.at(Math.exp(u));
-      if (!Number.isFinite(LM)) return LM > 0 ? (which === "s" ? -Infinity : 0) : (which === "s" ? 0 : -Infinity);
-      const g = Math.exp(LM), re = 1 + g * Math.cos(PH), im = g * Math.sin(PH);
-      return (which === "s" ? 0 : LM) - 0.5 * Math.log(re * re + im * im);
-    };
-    const v = new Float64Array(n);
-    let best = 0;
-    for (let i = 0; i < n; i++) { v[i] = size(us[i]); if (v[i] > v[best]) best = i; }
-    let top = v[best], at = us[best];
-    // (Every top is looked at more closely: the highest may be a narrow one.)
-    for (let i = 1; i < n - 1; i++) {
-      if (!(v[i] >= v[i - 1] && v[i] >= v[i + 1]) || v[i] < top - 3) continue;
-      let lo = us[i - 1], hi = us[i + 1];
-      for (let k = 0; k < 80; k++) { const p = lo + (hi - lo) / 3, q = hi - (hi - lo) / 3; if (size(p) < size(q)) lo = p; else hi = q; }
-      const u = (lo + hi) / 2, here = size(u);
-      if (here > top) { top = here; at = u; }
-    }
-    out[which] = { value: Math.exp(top), w: best === 0 && at === us[0] ? 0 : best === n - 1 && at === us[n - 1] ? Infinity : Math.exp(at) };
-  }
+// Which plots over time a response is in (`at` of what wiresOf gives, by its key): the first
+// of each kind, until it is put somewhere (carried to another plot, or chosen for one).
+const placesOf = (w, key) => (Array.isArray(w.at[key]) ? w.at[key].filter((p) => typeof p === "string") : KINDS);
+// The responses that show in the plot over time `g`: [{ sys, i: which of the list, c: of
+// curvesOf, n: which of its own }]. (One that is carried over it from the list: all of its.)
+function tracesIn(g) {
+  const out = [];
+  systems.forEach((sys, i) => {
+    const carried = !!preview && preview.sys === sys && preview.plot === g.name;
+    if (!carried && !(isShown(sys) && timeOn(sys))) return;
+    const w = wiresOf(sys);
+    // (`n`: which of its responses in this plot, the first of them in its own dashes.)
+    let n = 0;
+    for (const c of curvesOf(sys)) if (carried || placesOf(w, c.key).includes(g.name)) out.push({ sys, i, c, n: n++ });
+  });
   return out;
 }
-// What a transfer function that is a rational one is, in numbers: how many zeros and poles,
-// how many of them in the right half plane, and how many integrators (poles at 0 that no
-// zero there takes away). null of one that was sent as samples.
-function facts(sys) {
-  const R = sys.rational;
-  if (!R) return null;
-  const count = (roots) => {
-    let right = 0, origin = 0;
-    for (const [a, b] of roots) {
-      const far = Math.hypot(a, b);
-      if (far === 0) origin++; else if (a > 1e-9 * far) right++;
+// A response put into the plot `to`, out of `from` (or only taken out of `from`): one that
+// is in no plot any more is no response of its transfer function's.
+function placeTrace(sys, key, from, to) {
+  const w = wiresOf(sys), at = Object.assign({}, w.at);
+  const those = placesOf(w, key).filter((p) => p !== from);
+  if (to && !those.includes(to)) those.push(to);
+  at[key] = those;
+  let pairs = w.pairs;
+  if (!those.length) { pairs = pairs.filter((k) => k !== key); delete at[key]; }
+  session.wires[sys.label] = { k: w.k, pairs, at };
+  if (!pairs.length) flag(session.time, sys, false, sys.wantsTime);
+  changed();
+}
+// (A plot that is closed, or made anew: nothing is in it. What was put there, by the page
+// or by Julia; a response that is in the first plot of each kind only because nothing says
+// where it is stays in those.)
+function unplace(plot, quiet) {
+  let some = false;
+  for (const sys of systems) {
+    const w = wiresOf(sys);
+    if (!w.pairs.some((key) => Array.isArray(w.at[key]) && w.at[key].includes(plot))) continue;
+    const at = {};
+    let pairs = w.pairs;
+    for (const key of w.pairs) {
+      if (!Array.isArray(w.at[key])) continue;
+      const those = placesOf(w, key).filter((p) => p !== plot);
+      if (those.length) at[key] = those; else pairs = pairs.filter((k) => k !== key);
     }
-    return { right, origin };
-  };
-  const z = count(R.z), p = count(R.p);
-  return { zeros: R.z.length, poles: R.p.length, degree: R.p.length - R.z.length, type: Math.max(p.origin - z.origin, 0), nonMinimum: z.right, unstable: p.right, peaks: peaksOf(sys) };
-}
-// The frequencies (rad/s) of the resonant peaks of a transfer function: where its gain is
-// the most of all the frequencies about it, by a tenth of a dB at least (a pole on the
-// imaginary axis, where it is without end, is one too).
-function peaksOf(sys) {
-  if (sys.peaks) return sys.peaks;
-  const us = grid(sys.span[0] / 1e3, sys.span[1] * 1e3, 6000, sys.crit), n = us.length, lm = new Float64Array(n);
-  const gain = (u) => { sys.at(Math.exp(u)); return LM === LM ? LM * DB : -Infinity; };
-  for (let i = 0; i < n; i++) lm[i] = gain(us[i]);
-  const peaks = [];
-  for (let i = 1; i < n - 1; i++) {
-    if (!(lm[i] > lm[i - 1] && lm[i] >= lm[i + 1])) continue;
-    // (How far it stands out: down to the lowest point before a higher one, on either side.)
-    let left = lm[i], right = lm[i], a = i, b = i;
-    while (a > 0 && lm[a - 1] <= lm[i]) { a--; left = Math.min(left, lm[a]); }
-    while (b < n - 1 && lm[b + 1] <= lm[i]) { b++; right = Math.min(right, lm[b]); }
-    if (lm[i] - Math.max(left, right) < 0.1) continue;
-    // (Its top, between the points at either side of it.)
-    let lo = us[i - 1], hi = us[i + 1];
-    for (let k = 0; k < 60 && lm[i] !== Infinity; k++) { const p = lo + (hi - lo) / 3, q = hi - (hi - lo) / 3; if (gain(p) < gain(q)) lo = p; else hi = q; }
-    peaks.push(lm[i] === Infinity ? Math.exp(us[i]) : Math.exp((lo + hi) / 2));
+    session.wires[sys.label] = { k: w.k, pairs, at };
+    if (!pairs.length) flag(session.time, sys, false, sys.wantsTime);
+    some = true;
   }
-  return (sys.peaks = peaks);
+  if (some && !quiet) changed();
+  return some;
 }
+// ---- The plots over time that Julia names ---------------------------------------------------
+// `control_plots_declare_timeseries(["Output Response", "Input Response"])` names plots over time
+// (`time_plots` in the file: `name`, and `input`, what goes in), and a response says which
+// of them it is in (`response_plots` of its transfer function). Each is a plot over time of
+// the page (`prefs.placed`, by the name: never the first of a kind, which is the one that
+// the top line's button shows alone), with the name as its title. One that is named for
+// the first time is put into the layout, beside what shows; after that the layout is the
+// user's (closed, it stays so). What goes in is the user's too, once it is chosen at the
+// card's title (`rekind`), until Julia says another.
+const freeTime = (kind, taken) => { for (let n = 2; n < 100; n++) if (!taken.includes(`${kind}:${n}`)) return `${kind}:${n}`; return null; };
+function declare(doc) {
+  const KIND_OF = { impulse: "imp", imp: "imp", step: "step", ramp: "ramp" }, list = [];
+  for (const d of doc && Array.isArray(doc.time_plots) ? doc.time_plots : []) {
+    const name = d && typeof d.name === "string" ? d.name.replace(/\s+/g, " ").trim().slice(0, TITLE_MOST) : "";
+    if (name && !list.some((o) => o.name === name)) list.push({ name, kind: KIND_OF[d.input] || "step", said: d.said === true, sync: typeof d.sync === "string" ? d.sync : "", input: typeof d.show_input === "boolean" ? d.show_input : null });
+  }
+  const was = JSON.stringify([prefs.placed, prefs.declared, prefs.split]), placed = {}, fresh = [];
+  // (What the page has put where itself: a plot that has some of that is one in use.)
+  const inUse = (plot) => plot === kindOf(plot) || Object.values(session.wires || {}).some((own) => own && own.at && Object.values(own.at).some((those) => Array.isArray(those) && those.includes(plot)));
+  for (const d of list) {
+    let plot = prefs.placed[d.name];
+    if (!kindOf(plot) || plot === kindOf(plot) || Object.values(placed).includes(plot)) plot = null;
+    // A plot over time of the layout that has that name as its title is the one: Julia
+    // names what is there. (Of several, as when the page made new ones beside those that
+    // were there, the one in use; the others, with nothing put in them, go.)
+    let adopted = false;
+    const titled = plotsOf(prefs.split).filter((q) => kindOf(q) && prefs.titles[q] === d.name && !Object.values(placed).includes(q));
+    if (titled.length && !(plot && titled.length === 1 && titled[0] === plot)) {
+      const one = titled.find((q) => q !== plot && inUse(q)) || (titled.includes(plot) ? plot : titled[0]);
+      for (const q of titled) {
+        if (q === one || inUse(q)) continue;
+        const rest = without(prefs.split, q);
+        if (rest) { prefs.split = rest; delete prefs.titles[q]; }
+      }
+      adopted = one !== plot;
+      plot = one;
+      // (Not the first of its kind, which is the one that the top line's button shows alone.)
+      if (plot === kindOf(plot)) {
+        const to = freeTime(kindOf(plot), [...plotsOf(prefs.split), ...Object.values(prefs.placed), ...Object.values(placed)]);
+        if (to) { moveTime(plot, to); plot = to; }
+      }
+      prefs.placed = Object.assign({}, prefs.placed, { [d.name]: plot });
+      prefs.declared = Object.assign({}, prefs.declared, { [d.name]: prefs.declared[d.name] || kindOf(plot) });
+    }
+    const seen = Object.hasOwn(prefs.declared, d.name) && !!plot;
+    if (!plot) {
+      plot = freeTime(d.kind, [...plotsOf(prefs.split), ...Object.values(prefs.placed), ...Object.values(placed)]);
+      if (!plot) continue;
+      prefs.titles[plot] = d.name;
+    }
+    placed[d.name] = plot;
+    if (!seen) fresh.push(d.name);
+    // (Julia says another thing goes in than it did: that one.)
+    // (Or the plot that was there is of another, and Julia says which, `said`.)
+    else if (kindOf(plot) !== d.kind && (adopted ? d.said : prefs.declared[d.name] !== d.kind)) { prefs.placed = Object.assign({}, prefs.placed, placed); placed[d.name] = rekind(plot, d.kind, true) || plot; }
+  }
+  prefs.placed = placed;
+  prefs.declared = Object.fromEntries(list.map((d) => [d.name, d.kind]));
+  // (Which of them Julia says have their time axes go together, `sync`: for `declareSync`.)
+  declare.sync = list.filter((d) => d.sync && placed[d.name]).map((d) => [d.name, d.sync]);
+  // (And of which it says whether what goes in shows, `show_input`.)
+  declare.inputs = list.filter((d) => d.input !== null && placed[d.name]).map((d) => [d.name, d.input]);
+  // (New ones: into the layout, in a column at its right.)
+  const add = fresh.map((name) => placed[name]).filter((plot) => !plotsOf(prefs.split).includes(plot));
+  if (add.length) {
+    const s = prefs.split, last = s.dir === "row" && s.kids[s.kids.length - 1];
+    const timesOnly = (o) => plotsOf(o).every((q) => kindOf(q));
+    if (last && timesOnly(last)) {
+      const kids = [...(last.dir === "col" ? last.kids : [last]), ...add.map((plot) => ({ plot }))];
+      prefs.split = Object.assign({}, s, { kids: [...s.kids.slice(0, -1), { dir: "col", sizes: kids.map(() => 1 / kids.length), kids }] });
+    } else prefs.split = { dir: "row", sizes: [0.58, 0.42], kids: [s, add.length === 1 ? { plot: add[0] } : { dir: "col", sizes: add.map(() => 1 / add.length), kids: add.map((plot) => ({ plot })) }] };
+  }
+  if (JSON.stringify([prefs.placed, prefs.declared, prefs.split]) !== was || add.length) { savePrefs(); if (groups.length) showSplit(); }
+}
+// The time axes that Julia says go together (`sync` of its plots over time: those with the
+// same one): set when Julia says so for the first time or says it otherwise, after which
+// it is the page's to change (the settings' "Sync"), until another run.
+function declareSync() {
+  // (Whether what goes in shows in each, the same way: once for what Julia says.)
+  const inputs = declare.inputs || [], inputsSeen = JSON.stringify(inputs);
+  if (session.inputsSeen !== inputsSeen) {
+    session.inputsSeen = inputsSeen;
+    let some = false;
+    for (const [name, on] of inputs) {
+      const plot = prefs.placed[name];
+      if (!plot || option("inputs", plot) === on) continue;
+      prefs.per[plot] = Object.assign({}, prefs.per[plot], { inputs: on }); some = true;
+    }
+    if (some) { savePrefs(); for (const show of optionShown) show(); for (const g of groups) if (g.time && g.auto && laidOut(g)) g.fit(); }
+  }
+  const said = declare.sync || [], seen = JSON.stringify(said);
+  if (session.syncSeen === seen) return;
+  session.syncSeen = seen;
+  const sets = new Map();
+  for (const [name, group] of said) { if (!sets.has(group)) sets.set(group, []); sets.get(group).push(prefs.placed[name]); }
+  const those = [...sets.values()].filter((set) => set.length > 1), all = those.flat();
+  if (!all.length) return;
+  session.synced = (session.synced || []).map((set) => set.filter((q) => !all.includes(q))).filter((set) => set.length > 1).concat(those);
+  // (The time of the first of each in all of them.)
+  for (const set of those) { const g = timeGroupOf(set[0]); if (g && laidOut(g)) sameTime(g, g.panes[0]); }
+}
+// Another thing goes into the plot over time `plot`: it is a plot of that kind from now,
+// with all that was the one's (its place in the layout, its title and settings, what is in
+// it, what its time range goes with). The name of the plot that it is then.
+function rekind(plot, kind, quiet) {
+  const from = kindOf(plot);
+  if (!from || from === kind || !KINDS.includes(kind)) return null;
+  const shown = plotsOf(prefs.split), named = Object.values(prefs.placed);
+  // (The first of that kind, if it is free and this is the first of its own; else another.)
+  const to = plot === from && !shown.includes(kind) && !named.includes(kind) ? kind : freeTime(kind, [...shown, ...named]);
+  if (!to) return null;
+  moveTime(plot, to);
+  if (prefs.kind === from && plot === from) prefs.kind = kind;
+  if (!quiet) { savePrefs(); showSplit(); for (const g of groups) if (g.showTitle) g.showTitle(); changed(); }
+  return to;
+}
+// (The plot over time `plot` is the plot `to` from now, with all that was its.)
+function moveTime(plot, to) {
+  const kind = kindOf(to);
+  const swap = (v) => (v === plot ? to : v);
+  prefs.split = JSON.parse(JSON.stringify(prefs.split), (k, v) => (k === "plot" ? swap(v) : v));
+  for (const of of [prefs.titles, prefs.per, session.span]) if (of && Object.hasOwn(of, plot)) { of[to] = of[plot]; delete of[plot]; }
+  for (const name of Object.keys(prefs.placed)) prefs.placed[name] = swap(prefs.placed[name]);
+  session.synced = (session.synced || []).map((set) => set.map(swap));
+  // (What is in it: also what is there only as the first of its kind.)
+  for (const sys of systems) {
+    const w = wiresOf(sys), at = Object.assign({}, w.at);
+    let some = false;
+    for (const key of w.pairs) {
+      const those = placesOf(w, key);
+      if (!those.includes(plot) || (!Array.isArray(w.at[key]) && to === kind && kindOf(plot) === plot)) continue;
+      at[key] = [...new Set(those.map(swap))]; some = true;
+    }
+    if (some) session.wires[sys.label] = { k: w.k, pairs: w.pairs, at };
+  }
+  anotherTime(to);
+}
+const controllerOf = (sys, k) => (k ? systems.find((o) => o.label === k && o !== sys && o.rational) || null : null);
+// The curves of one in the time responses: [{ key, T, name }], made once for each choice.
+function curvesOf(sys) {
+  const w = wiresOf(sys), K = controllerOf(sys, w.k), of = `${K ? K.label : ""}|${w.pairs.join()}`;
+  if (sys.curves && sys.curves.of === of && sys.curves.K === K) return sys.curves.list;
+  const list = [];
+  for (const key of w.pairs) {
+    const T = responseOf(sys, K, key);
+    if (T) list.push({ key, T, name: responseName(key) });
+  }
+  sys.curves = { of, K, list };
+  return list;
+}
+// Whether it can have any.
+const hasTime = (sys) => !!sys.time || hasLoop(sys, null);
+// ---- A closed loop with a delay --------------------------------------------------------
+// Whether G has a closed loop with K whose responses the page can give.
+const hasLoop = (sys, K) => !!loopOf(sys, K) || !!delayedLoop(sys, K);
 
+// ---- Whether the closed loop is stable ------------------------------------------------
+// ---- The closed loop -------------------------------------------------------------------
 // ---- The root locus -------------------------------------------------------------------
 // Of L(s) = gain N(s) / D(s): where the poles of the closed loop of a unity negative
 // feedback are for each k >= 0, the roots of D(s) + k gain N(s). They are found for one k
 // after another, each time from where they were, which is also what makes a branch of them.
 
-// (The coefficients of the polynomial with these roots, from the constant up. The roots
-// are real or in conjugate pairs, so they are real.)
-function polynomial(roots) {
-  let re = [1], im = [0];
-  for (const [a, b] of roots) {
-    const nr = new Array(re.length + 1).fill(0), ni = nr.slice();
-    for (let i = 0; i < re.length; i++) {
-      nr[i + 1] += re[i]; ni[i + 1] += im[i];
-      nr[i] -= re[i] * a - im[i] * b; ni[i] -= re[i] * b + im[i] * a;
-    }
-    re = nr; im = ni;
-  }
-  return re;
-}
-function makeLocus(zeros, poles, gain) {
-  const n = Math.max(zeros.length, poles.length);
-  if (!n || gain === 0 || n > 60) return null;
-  const pad = (c) => Float64Array.from({ length: n + 1 }, (_, i) => c[i] || 0);
-  const d = pad(polynomial(poles)), nn = pad(polynomial(zeros).map((c) => c * gain));
-  const scale = Math.max(...poles.concat(zeros).map((r) => Math.hypot(r[0], r[1]))) || 1;
-  // The gain at which the two parts are as large as each other, at a point as far out as the
-  // poles and zeros are: around it, the branches are on their way.
-  const size = (c) => { let re = 0, im = 0; const x = 0.55 * scale, y = 1.4 * scale; for (let i = n; i >= 0; i--) { const t = re * x - im * y + c[i]; im = re * y + im * x; re = t; } return Math.hypot(re, im); };
-  const k0 = size(d) / size(nn), more = Math.abs(poles.length - zeros.length);
-  if (!(k0 > 0) || !Number.isFinite(k0)) return null;
-  return { n, d, nn, scale, poles, zeros, start: poles.length === n, kmin: k0 * 1e-6, kmax: k0 * Math.pow(10, Math.max(6, 4 * more)) };
-}
-// The roots for the gain k: { re, im }, each next to where it was in `prev` (the roots of a
-// gain near it), if that is given. Nothing, if the polynomial loses its degree there.
-function solveLocus(L, k, prev) {
-  const n = L.n, c = new Float64Array(n + 1);
-  let most = 0;
-  for (let i = 0; i <= n; i++) { c[i] = L.d[i] + k * L.nn[i]; most = Math.max(most, Math.abs(c[i])); }
-  if (!(Math.abs(c[n]) > 1e-12 * most)) return null;
-  for (let i = 0; i < n; i++) c[i] /= c[n];
-  const re = new Float64Array(n), im = new Float64Array(n), s = L.scale;
-  for (let i = 0; i < n; i++) {
-    if (prev) { re[i] = prev.re[i]; im[i] = prev.im[i]; }
-    else { const a = 0.7 + 2.4 * i; re[i] = 1.3 * s * Math.cos(a); im[i] = 1.3 * s * Math.sin(a); }
-  }
-  // (Two that start at one place, as the poles of a double integrator, could not part.)
-  for (let i = 1; i < n; i++) for (let j = 0; j < i; j++) {
-    if (Math.abs(re[i] - re[j]) + Math.abs(im[i] - im[j]) < 1e-7 * s) { re[i] += 1e-5 * s * Math.cos(1 + 2.4 * i); im[i] += 1e-5 * s * Math.sin(1 + 2.4 * i); }
-  }
-  for (let turn = 0; turn < 400; turn++) {
-    let moved = 0;
-    for (let i = 0; i < n; i++) {
-      let pr = 1, pi = 0;
-      for (let q = n - 1; q >= 0; q--) { const t = pr * re[i] - pi * im[i] + c[q]; pi = pr * im[i] + pi * re[i]; pr = t; }
-      let qr = 1, qi = 0;
-      for (let j = 0; j < n; j++) {
-        if (j === i) continue;
-        const dr = re[i] - re[j], di = im[i] - im[j], t = qr * dr - qi * di;
-        qi = qr * di + qi * dr; qr = t;
-      }
-      const den = qr * qr + qi * qi;
-      if (!(den > 0)) continue;
-      const er = (pr * qr + pi * qi) / den, ei = (pi * qr - pr * qi) / den;
-      re[i] -= er; im[i] -= ei;
-      moved = Math.max(moved, (Math.abs(er) + Math.abs(ei)) / (Math.abs(re[i]) + Math.abs(im[i]) + 1e-3 * s));
-    }
-    if (!(moved > 1e-13)) break;
-  }
-  for (let i = 0; i < n; i++) if (!Number.isFinite(re[i]) || !Number.isFinite(im[i])) return null;
-  if (prev) {
-    // Each where the nearest one of before was (they are found in that order as a rule).
-    const to = new Int32Array(n).fill(-1), used = new Uint8Array(n);
-    let same = true;
-    for (let i = 0; i < n; i++) {
-      let best = -1, bd = Infinity;
-      for (let j = 0; j < n; j++) {
-        if (used[j]) continue;
-        const dist = Math.hypot(re[j] - prev.re[i], im[j] - prev.im[i]);
-        if (dist < bd) { bd = dist; best = j; }
-      }
-      to[i] = best; used[best] = 1;
-      if (best !== i) same = false;
-    }
-    if (!same) return { re: Float64Array.from(to, (j) => re[j]), im: Float64Array.from(to, (j) => im[j]) };
-  }
-  return { re, im };
-}
-// The branches for the view of `pane`: the roots at gains so near each other that no root
-// moves more than a few pixels between two of them where it shows.
-const STEP = 4, SETS = 40000;
-function locusPoints(L, pane) {
-  const n = L.n, fr = pane.frame(), kx = fr.width / (pane.xr.end - pane.xr.start), ky = fr.height / (pane.yr.end - pane.yr.start);
-  const mx = (pane.xr.start + pane.xr.end) / 2, my = (pane.yr.start + pane.yr.end) / 2;
-  const hx = (pane.xr.end - pane.xr.start), hy = (pane.yr.end - pane.yr.start);   // (the view and half of it again around it)
-  const ks = [], res = [], ims = [], gaps = [];
-  const push = (k, r, gap) => { ks.push(k); res.push(r.re); ims.push(r.im); gaps.push(gap); };
-  // How far a root goes between two sets, in pixels, of those that are in or near the view.
-  const step = (a, b) => {
-    let far = 0;
-    for (let i = 0; i < n; i++) {
-      const lox = Math.min(a.re[i], b.re[i]), hix = Math.max(a.re[i], b.re[i]), loy = Math.min(a.im[i], b.im[i]), hiy = Math.max(a.im[i], b.im[i]);
-      if (hix < mx - hx || lox > mx + hx || hiy < my - hy || loy > my + hy) continue;
-      far = Math.max(far, Math.hypot((b.re[i] - a.re[i]) * kx, (b.im[i] - a.im[i]) * ky));
-    }
-    return far;
-  };
-  let prev = null, gap = false;
-  if (L.start) {
-    prev = { re: Float64Array.from(L.poles, (r) => r[0]), im: Float64Array.from(L.poles, (r) => r[1]) };
-    push(0, prev, false);
-  }
-  const last = Math.log(L.kmax), at = solveLocus(L, L.kmin, prev);
-  if (at) { push(L.kmin, at, !prev); prev = at; } else gap = true;
-  let u = Math.log(L.kmin), h = 0.1;
-  while (u < last && ks.length < SETS) {
-    const next = Math.min(u + h, last), r = solveLocus(L, Math.exp(next), prev);
-    if (!r) { u = next; gap = true; continue; }
-    const far = prev ? step(prev, r) : 0;
-    if (far > STEP && h > 1e-9) { h /= 2; continue; }
-    push(Math.exp(next), r, gap || !prev);
-    gap = false; prev = r; u = next;
-    if (far < STEP / 2.5) h = Math.min(h * 1.6, 0.35);
-  }
-  // The lines, one of each branch. (A point far outside is drawn where the canvas still
-  // can, in its direction.)
-  const count = ks.length, re = new Float64Array(count * n), im = new Float64Array(count * n);
-  const farx = FAR / kx, fary = FAR / ky, xs = [], ys = [];
-  for (let j = 0; j < n; j++) {
-    const x = new Float64Array(2 * count), y = new Float64Array(2 * count);
-    let o = 0;
-    for (let q = 0; q < count; q++) {
-      if (j === 0) for (let i = 0; i < n; i++) { re[q * n + i] = res[q][i]; im[q * n + i] = ims[q][i]; }
-      if (gaps[q] && q) { x[o] = NaN; y[o] = NaN; o++; }
-      x[o] = clamp(res[q][j], mx - farx, mx + farx); y[o] = clamp(ims[q][j], my - fary, my + fary); o++;
-    }
-    xs.push(x.subarray(0, o)); ys.push(y.subarray(0, o));
-  }
-  return { n, count, k: Float64Array.from(ks), gap: gaps, re, im, xs, ys };
-}
-
 // ---- The curves -----------------------------------------------------------------------
-
-// The Bode plot's points of a system, for frequencies x0 to x1 as the axis has them (rad/s
-// times `f`) on `width` pixels: two to a pixel, and those where a peak or a notch is, also
-// half a view beyond either edge (so that a pan shows a curve there at once).
-function bodePoints(sys, x0, x1, width, f) {
-  const d = Math.log(x1 / x0);
-  const us = grid(x0 * f * Math.exp(-d / 2), x1 * f * Math.exp(d / 2), Math.ceil(clamp(width, 50, 6000)) * 3, sys.crit);
-  const n = us.length, x = new Float64Array(n), m = new Float64Array(n), p = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const w = Math.exp(us[i]);
-    sys.at(w);
-    x[i] = w / f;
-    m[i] = Number.isFinite(LM) ? LM * DB : NaN;
-    p[i] = PH * DEG;
-  }
-  return { x, m, p };
-}
-
-// The points of a system's curve that is drawn against something other than the frequency
-// (Nyquist: real and imaginary part; Nichols: phase and gain), for the view of `pane`. The
-// frequency is halved between two points for as long as the curve between them, on the
-// screen, is not a straight piece shorter than a few pixels; where it is outside the view
-// (and half a view around it), it stays coarse.
-const FLAT = 0.2, PIECE = 14, MOST = 60000, FAR = 1e5;
-function curvePoints(sys, nyquist, pane, mirror) {
-  const fr = pane.frame(), xs = pane.xr.start, ys = pane.yr.start, ye = pane.yr.end;
-  const ax = fr.width / (pane.xr.end - xs), ay = fr.height / (ye - ys);
-  const L = -fr.width / 2, R = fr.width * 1.5, T = -fr.height / 2, B = fr.height * 1.5;
-  const flip = 2 * ye * ay;  // (the mirror image's y on the screen is this less the curve's)
-  const cx = fr.width / 2, cy = fr.height / 2;
-  let X = 0, Y = 0, PX = 0, PY = 0;
-  const point = (u) => {
-    sys.at(Math.exp(u));
-    if (nyquist) {
-      const r = Math.exp(Math.min(LM, 600));
-      X = r * Math.cos(PH); Y = r * Math.sin(PH);
-    } else {
-      X = PH * DEG; Y = LM * DB;
-    }
-    PX = (X - xs) * ax; PY = (ye - Y) * ay;
-    if (!Number.isFinite(PX) || !Number.isFinite(PY)) return false;
-    // (A point far outside the view is drawn nearer, in the same direction: a canvas does
-    // not draw lines to where the numbers get too large.)
-    const far = Math.max(Math.abs(PX - cx), Math.abs(PY - cy));
-    if (far > FAR) {
-      PX = cx + (PX - cx) * FAR / far; PY = cy + (PY - cy) * FAR / far;
-      X = xs + PX / ax; Y = ye - PY / ay;
-    }
-    return true;
-  };
-  const U = [], XS = [], YS = [];
-  const inView = (x0, y0, x1, y1) => !(x1 < L || x0 > R || y1 < T || y0 > B);
-  const refine = (ua, xa, ya, ub, xb, yb, depth) => {
-    if (depth > 44 || U.length > MOST) return;
-    const um = (ua + ub) / 2;
-    if (!point(um)) return;
-    const xm = PX, ym = PY, dataX = X, dataY = Y;
-    const x0 = Math.min(xa, xb, xm), x1 = Math.max(xa, xb, xm), y0 = Math.min(ya, yb, ym), y1 = Math.max(ya, yb, ym);
-    if (!inView(x0, y0, x1, y1) && !(mirror && inView(x0, flip - y1, x1, flip - y0))) return;
-    const dx = xb - xa, dy = yb - ya, len2 = dx * dx + dy * dy;
-    const t = len2 > 1e-12 ? clamp(((xm - xa) * dx + (ym - ya) * dy) / len2, 0, 1) : 0;
-    const ex = xm - xa - t * dx, ey = ym - ya - t * dy;
-    if (depth >= 2 && ex * ex + ey * ey < FLAT * FLAT && len2 < PIECE * PIECE) return;
-    refine(ua, xa, ya, um, xm, ym, depth + 1);
-    U.push(um); XS.push(dataX); YS.push(dataY);
-    refine(um, xm, ym, ub, xb, yb, depth + 1);
-  };
-  const us = grid(sys.span[0] / sys.reach[0], sys.span[1] * sys.reach[1], 800, sys.crit);
-  let was = false, xa = 0, ya = 0;
-  for (let i = 0; i < us.length; i++) {
-    const ok = point(us[i]), x = PX, y = PY, dataX = X, dataY = Y;
-    if (ok && was) {
-      // (One of the first points that is where the one before it is, to a third of a pixel,
-      // is left out: where a curve comes to rest there are hundreds of them in one place,
-      // which the browser would draw each time anything of the plot changes.)
-      if (i < us.length - 1 && Math.abs(x - xa) < 0.33 && Math.abs(y - ya) < 0.33) continue;
-      refine(us[i - 1], xa, ya, us[i], x, y, 0);
-    }
-    U.push(us[i]); XS.push(ok ? dataX : NaN); YS.push(ok ? dataY : NaN);
-    was = ok; xa = x; ya = y;
-  }
-  return { u: Float64Array.from(U), x: Float64Array.from(XS), y: Float64Array.from(YS) };
-}
 
 // ---- The plots ------------------------------------------------------------------------
 // A pane is one BokehJS figure in a .stage, with its two ranges. A group is the panes of one
@@ -921,7 +836,7 @@ function curvePoints(sys, nyquist, pane, mirror) {
 
 const FONT = getComputedStyle(document.documentElement).fontFamily;
 const groups = [];
-let bode, nyq, nic, rl;
+let bode, sens, nyq, nic, rl;
 let drawPending = false;
 // Draw again soon: before the browser paints, so a view that changes shows its curves at once.
 function invalidate() {
@@ -934,7 +849,7 @@ function makePane(stage, group, o) {
   const B = Bokeh;
   const xr = new B.Range1d(o.logx ? { start: 0.1, end: 10 } : { start: -1, end: 1 });
   const yr = new B.Range1d({ start: -1, end: 1 });
-  const fig = B.Plotting.figure({
+  const fig = atOnce(B.Plotting.figure({
     x_range: xr, y_range: yr, x_axis_type: o.logx ? "log" : "linear", sizing_mode: "stretch_both",
     toolbar_location: null, tools: "", min_border_left: 70, min_border_right: 18, min_border_top: 8,
     min_border_bottom: o.xlabel ? 44 : 6,
@@ -945,7 +860,7 @@ function makePane(stage, group, o) {
     stylesheets: [".bk-Canvas { --outline-width: 0px; }"],
     // (Nor does it draw a curve of many points coarser, and grey, while its plot is moved.)
     lod_threshold: null,
-  });
+  }));
   const axes = fig.below.concat(fig.left).filter((a) => a instanceof B.Axis);
   for (const a of axes) {
     a.axis_line_color = null;
@@ -975,6 +890,24 @@ function makePane(stage, group, o) {
     // Where the data is drawn, in pixels of the stage. (Not laid out yet, or not shown: no size.)
     frame() { const b = !group.el.hidden && this.view && this.view.frame.bbox; return b && b.width > 1 && b.height > 1 ? b : null; },
     // Set the view from here (not the user's doing: it stays `auto` if it was).
+    // The view's y range made what `o.follow` says the curves in view need, if it says so.
+    // (From a fit until the user sets the y range: by the wheel over the y axis, or a box.)
+    ownY(on) {
+      const key = `${group.name}|${group.panes.indexOf(this)}`;
+      if (on && !(session.ownY || {})[key]) { session.ownY = Object.assign({}, session.ownY, { [key]: true }); saveSession(); }
+      return !!(session.ownY || {})[key];
+    },
+    follow() {
+      if (!o.follow || !option("autoY", group.name) || this.following || this.ownY()) return;
+      const to = o.follow(this);
+      if (!to || !(to[0] < to[1])) return;
+      const tiny = 1e-9 * (yr.end - yr.start);
+      if (Math.abs(to[0] - yr.start) <= tiny && Math.abs(to[1] - yr.end) <= tiny) return;
+      const was = this.setting;
+      this.following = true; this.setting = true;
+      yr.setv({ start: to[0], end: to[1] });
+      this.setting = was; this.following = false;
+    },
     set(x0, x1, y0, y1) {
       this.setting = true;
       if (x0 !== xr.start || x1 !== xr.end) xr.setv({ start: x0, end: x1 });
@@ -989,14 +922,47 @@ function makePane(stage, group, o) {
   };
   pane.setTool(prefs.tool);
   const moved = () => {
-    // (A plot over time starts at 0, whatever is done to its view: only how long a time
-    // it is of changes.)
-    if (o.from0 && xr.start !== 0) { xr.setv({ start: 0, end: Math.max(xr.end - xr.start, 1e-12) }); return; }
+    // (What is up and down follows the curves in view, where the plot has that and it is
+    // not turned off: at once, so that no frame shows it otherwise.)
+    pane.follow();
+    // (It is zoomed out only as far as its axes can still be drawn, and their numbers worked
+    // with: the same for every transfer function.)
+    if (o.limits && (bounded(xr, o.limits.x, o.logx) || bounded(yr, o.limits.y, false))) return;
     if (!pane.setting) { group.auto = false; if (o.moved) o.moved(pane); saveSession(); }
     invalidate();
   };
   xr.change.connect(moved);
   yr.change.connect(moved);
+  // (The time that shows in a plot whose time range goes with others is the same in all of
+  // them, whatever moved it.)
+  if (group.time) xr.change.connect(() => sameTime(group, pane));
+  // (Over the x axis of a plot over time, the wheel makes the time that shows longer or
+  // shorter from where it starts: the left edge stays. Before BokehJS has the wheel, which
+  // zooms about the mouse.)
+  // (The wheel over the y axis sets the y range: it is the user's from then, until a fit.)
+  if (o.follow) stage.addEventListener("wheel", (e) => {
+    const fr = pane.frame();
+    if (fr && e.deltaY && e.clientX - stage.getBoundingClientRect().left < fr.left) pane.ownY(true);
+  }, true);
+  if (o.fromLeft) stage.addEventListener("wheel", (e) => {
+    const fr = pane.frame();
+    if (!fr || e.ctrlKey || !e.deltaY) return;
+    const r = stage.getBoundingClientRect();
+    if (e.clientY - r.top <= fr.top + fr.height) return;
+    e.preventDefault(); e.stopPropagation();
+    const by = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1;
+    const long = Math.max((xr.end - xr.start) * Math.exp(0.00186 * clamp(e.deltaY * by, -600, 600)), 1e-12);
+    xr.setv({ start: xr.start, end: xr.start + long });
+  }, { capture: true, passive: false });
+  // (A response of a plot over time is carried off by its curve: before the view is moved
+  // by the press, or a box is drawn.)
+  if (group.time) stage.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !pane.curves || !pane.frame()) return;
+    const r = stage.getBoundingClientRect(), at = timeTraceAt(pane, e.clientX - r.left, e.clientY - r.top, GRAB, litTrace);
+    if (!at) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    carryTrace(group, at.sys, at.key, at.curve, e);
+  }, true);
   // The Zoom tool: a box is dragged, and the view becomes what is in it. With Ctrl the box
   // has the plot's shape (so that what was a circle stays one), with Shift it grows about
   // where the drag starts, not from its corner there. (The page's own, before BokehJS has
@@ -1027,7 +993,8 @@ function makePane(stage, group, o) {
       zoom.remove();
       if (u.type !== "pointerup" || !rect || rect[2] < 4 || rect[3] < 4) return;
       const xa = pane.dx(rect[0]), xb = pane.dx(rect[0] + rect[2]), ya = pane.dy(rect[1] + rect[3]), yb = pane.dy(rect[1]);
-      xr.setv(o.from0 ? { start: 0, end: xb } : { start: xa, end: xb });
+      if (o.follow) pane.ownY(true);
+      xr.setv({ start: xa, end: xb });
       yr.setv({ start: ya, end: yb });
     };
     stage.addEventListener("pointermove", move);
@@ -1037,7 +1004,62 @@ function makePane(stage, group, o) {
   return pane;
 }
 
+// Keep a range within the limits `[lo, hi, most]` (the most it can be across, if less than
+// hi - lo): moved back in, or made as small as that about its middle. Of a logarithmic axis,
+// in the logarithm. Whether it had to be changed.
+function bounded(range, limit, log) {
+  if (!limit) return false;
+  const f = log ? Math.log : (v) => v, g = log ? Math.exp : (v) => v;
+  let a = f(range.start), b = f(range.end);
+  const lo = f(limit[0]), hi = f(limit[1]), most = Math.min(hi - lo, limit[2] ? (log ? Math.log(limit[2]) : limit[2]) : Infinity);
+  if (!(a < b)) return false;
+  if (a >= lo && b <= hi && b - a <= most) { range.ok = [a, b]; return false; }
+  // (Zoomed out beyond the most: about the middle of the view as it was, not of where the
+  // mouse has it go, which would move it a little more at each step.)
+  if (b - a > most) { const m = clamp(range.ok ? (range.ok[0] + range.ok[1]) / 2 : (a + b) / 2, lo + most / 2, hi - most / 2); a = m - most / 2; b = m + most / 2; }
+  if (a < lo) { b += lo - a; a = lo; }
+  if (b > hi) { a -= b - hi; b = hi; }
+  range.ok = [a, b];
+  range.setv({ start: g(a), end: g(b) });
+  return true;
+}
+// How far out a plot can be zoomed: [lo, hi, most across] of x and of y.
+const LIMITS = {
+  // (Frequencies in rad/s or Hz: 40 decades; the gain and phase as far as numbers can say.)
+  bode: [{ x: [1e-20, 1e20], y: [-1e5, 1e5] }, { x: [1e-20, 1e20], y: [-1e7, 1e7] }],
+  plane: { x: [-1e12, 1e12], y: [-1e12, 1e12] },
+  // (Of the phase, 40 turns at most: the chart's grid is drawn for each of them. Of the gain,
+  // as far as a curve goes: one with a pole at 0 is past ±6000 dB at ω = 1e∓304.)
+  nic: { x: [-1e6, 1e6, 360 * 40], y: [-5000, 5000, 1e4] },
+  time: { x: [0, 1e12], y: [-1e200, 1e200] },
+};
+
 // A line of the page's own in a pane: of a transfer function, or something the plot has.
+// ---- Lines handed to BokehJS together ---------------------------------------------------------
+// BokehJS lays a plot out again, twice, for every line that it is given: with a hundred
+// lines that was most of the time the page took to show (0.8 of 1.7 s). So what is made in
+// one go (`together`: all the lines of new transfer functions, what a frame adds) is given
+// to each figure at once, when that is done.
+const HELD = { depth: 0, waiting: new Map() };
+function atOnce(fig) {
+  fig.add_renderers = function (...made) {
+    if (!HELD.depth) { this.renderers = [...this.renderers, ...made]; return; }
+    if (!HELD.waiting.has(this)) HELD.waiting.set(this, []);
+    HELD.waiting.get(this).push(...made);
+  };
+  return fig;
+}
+function together(work) {
+  HELD.depth++;
+  try { return work(); }
+  finally {
+    if (!--HELD.depth) {
+      const waiting = [...HELD.waiting];
+      HELD.waiting.clear();
+      for (const [fig, made] of waiting) fig.renderers = [...fig.renderers, ...made];
+    }
+  }
+}
 function addLine(pane, data, props) {
   const source = new Bokeh.ColumnDataSource({ data });
   const line = pane.fig.line({ field: "x" }, { field: "y" }, { source, line_join: "round", ...props });
@@ -1078,74 +1100,409 @@ function degreeTicks(pane, axis, grid, lo, hi, key) {
   axis.ticker = ticker; grid.ticker = ticker;
 }
 
-// The Nichols chart's grid: where a unity feedback loop around the curve has the same
-// closed loop gain (a line for each of M, in dB) or closed loop phase (N, in degrees), for
-// one turn of the phase, from -360° to 0°.
-const NICHOLS_M = [-40, -20, -12, -6, -3, -1, -0.5, 0, 0.25, 0.5, 1, 3, 6, 12];
-const NICHOLS_N = [-1, -2, -5, -10, -20, -30, -60, -90, -120, -150, -180, -210, -240, -270, -300, -330, -340, -350, -355, -358, -359];
-const nicholsGrid = (() => {
-  // (`phase`: which of the lines, and of the names, are of a closed loop phase.)
-  const xs = [], ys = [], labels = [], phase = [];
-  for (const M of NICHOLS_M) {
-    const m = Math.pow(10, M / 20), x = [], y = [];
-    let last = 0, turn = 0, mid = 0;
-    // (More of its points at the ends of the turn, where the closed loop is near 1 and the
-    // open one far up the chart: the line would have corners there.)
-    const steps = 2880, angle = (i) => -TAU * (1 + Math.cos(Math.PI * i / steps)) / 2, nearest = (to) => Math.round(Math.acos(-2 * to / TAU - 1) / Math.PI * steps) - 1;
-    for (let i = 1; i < steps; i++) {
-      const th = angle(i);
-      const re = 1 - m * Math.cos(th), im = -m * Math.sin(th);
-      let a = Math.atan2(im, re);
-      if (i > 1) turn += Math.round((last - a) / TAU) * TAU;  // (not wrapped along the line)
-      last = a; a += turn;
-      if (i === steps / 2) mid = (th - a) * DEG + 180;
-      x.push((th - a) * DEG); y.push(20 * Math.log10(m / Math.hypot(re, im)));
+// ---- The Nichols chart's grid -----------------------------------------------------------
+// Where a unity feedback loop around the curve has the same closed loop gain (an M contour,
+// in dB) or closed loop phase (an N contour, in degrees). It is not made of lines that were
+// followed: it is drawn again with every frame, straight from what the closed loop is at
+// each place of the view (`paintGrid`, in the plot's own canvas, under the curves), so it
+// costs the same at any zoom and never has to catch up with the view.
+//
+// Which contours show is a matter of levels, each a step of which the next coarser one is a
+// multiple (1, 5, 10, 50… dB; 1°, 5°, 10°, 30°, 90°, 180°, 360°): so a contour that shows
+// stays when the view is zoomed in, and those of the next finer level come up between them,
+// faint at first. At each place the finest level that shows is the one whose parent's lines
+// are more than GRID_GAP pixels apart there, and it is as faint as it needs to be for the
+// chart to be as dense everywhere, at any zoom (see `ladder`): where the closed loop
+// changes fast, about the critical point, the fine contours fade out, they do not end.
+const GRID_GAP = 56;                 // pixels between a contour and the next, where a level is all there
+const RAIL_GAP = 4 * GRID_GAP;       // and between the contours along which the others are named
+const GRID_CELL = 10;                // pixels: the grid is worked out at the corners of squares this size
+const GRID_PAD = 56;                 // pixels around the view that it is worked out in too, for the names
+const GRID_SHADES = 20;              // how many steps of faintness a contour is drawn in
+const GRID_REACH = 140;              // pixels that the contours go on towards a critical point, where they close in
+const GRID_EXACT = 180;              // pixels about a critical point in which a contour is found exactly
+const GRID_CLOSE = 64, GRID_CLOSER = 4;   // and those in which a square is drawn as 4 by 4 smaller ones
+const KA = DB / DEG;
+const wrapDeg = (d) => d - 360 * Math.round(d / 360);
+
+// The levels of one kind of contour (`phase`: of N, which has a coarsest one, 360°; of M
+// there is always a coarser one). `find(q)`, for q in the contour's unit (GRID_GAP pixels'
+// worth of it at some place), sets: `sf`, the step of the finest level that shows there;
+// `sp`, that of its parent; `r`, how many of the one are a step of the other; and `t`, how
+// much of the finest level's own contours shows: none when the parent's are just GRID_GAP
+// apart, all once its own are, in between so that the ink on the chart stays the same.
+// (The coarsest level of N, of the lines of 0°, has no parent: it fades only where its own
+// lines are nearer than `least` pixels, and is all there at twice that.)
+function ladder(phase, least) {
+  const L = { lo: 1, hi: 0, sf: 1, sp: 1, r: 1, t: 1 };
+  const step = (i) => (phase && i > 2 ? [30, 90, 180, 360][i - 3] : (i & 1 ? 5 : 1) * Math.pow(10, (i - (i & 1)) / 2));
+  L.find = (q) => {
+    // (The same level as last time, mostly: one place is next to the last.)
+    if (!(q >= L.lo && q < L.hi)) {
+      let p;
+      if (phase && q >= 10) p = q < 30 ? 3 : q < 90 ? 4 : q < 180 ? 5 : q < 360 ? 6 : 7;
+      else { p = 2 * Math.floor(Math.log10(q)); while (step(p) <= q) p++; while (step(p - 1) > q) p--; }
+      if (p === 7) { L.sf = 360; L.sp = Infinity; L.r = Infinity; L.lo = 360; L.hi = Infinity; }
+      else { L.sf = step(p - 1); L.sp = step(p); L.r = Math.round(L.sp / L.sf); L.lo = L.sf; L.hi = L.sp; }
     }
-    xs.push(x.map((v) => v - mid)); ys.push(y); phase.push(false);
-    // (Its name where it is easy to find: at a quarter of the turn, 0 dB's higher up, or on top
-    // of a closed line.)
-    const at = m < 1 ? nearest(-0.75 * TAU) : m === 1 ? nearest(-TAU * 11 / 12) : y.indexOf(Math.max(...y));
-    // (The ones between 0 and −3 dB at the other side, apart: there they are not on top of
-    // each other.)
-    if (M < 0 && M > -3) { const to = nearest(-TAU * (M === -1 ? 0.25 : 0.14)); labels.push({ x: x[to] - mid, y: y[to], text: `${String(M).replace("-", "−")} dB` }); }
-    else labels.push({ x: x[at] - mid, y: y[at], text: `${M > 0 ? "+" : ""}${String(M).replace("-", "−")} dB` });
+    L.t = L.sp === Infinity ? clamp(360 * L.gap / (q * least) - 1, 0, 1) : (L.sp / q - 1) / (L.r - 1);
+  };
+  L.gap = GRID_GAP;
+  return L;
+}
+const usable = (q) => q > 1e-250 && q < 1e250;
+// All contours run into the critical points, nearer to each other the nearer they are to
+// one. So that they do not fade far out from it, a place `r` pixels from one counts as one
+// GRID_REACH pixels further out, where they are that much wider apart: by this much.
+function towardsCritical(x, y, sx, sy) {
+  const r = Math.hypot((x - (-180 + 360 * Math.round((x + 180) / 360))) * sx, y * sy);
+  return r / (r + GRID_REACH);
+}
+// How much of a contour of the value `v` shows where its kind changes by `g` a pixel, with
+// `gap` pixels between contours (0 to 1; `shade` makes a faintness of it).
+function levelAlpha(L, v, g, gap) {
+  const q = gap * g;
+  if (!usable(q)) return 0;
+  L.find(q);
+  const kk = v / L.sf, k = Math.round(kk);
+  if (Math.abs(kk - k) > 1e-6 * Math.max(1, Math.abs(k))) return 0;
+  return L.sp !== Infinity && k % L.r === 0 ? 1 : L.t;
+}
+// (A level that comes up is not seen until it is some way there: so the eye meets it later
+// and then faster than the ink says.)
+const shade = (t) => { const u = clamp((t - 0.12) / 0.88, 0, 1); return u * u * (3 - 2 * u); };
+
+// The closed loop at a point of the chart (x in degrees, y in dB): its gain in dB and phase
+// in degrees (not wrapped), and the sensitivity S = 1/(1 + L), which is how fast the two
+// change there: d(ln T)/d(ln L) = S. Into AT. Each is worked out the way that keeps its
+// digits: by the critical point from how far it is, at a high gain from 1/L.
+const AT = { m: 0, n: 0, sr: 0, si: 0 };
+function nicholsAt(x, y) {
+  const ph = (x - (-180 + 360 * Math.round((x + 180) / 360))) / DEG, c = Math.cos(ph), s = Math.sin(ph), u = y / DB;
+  if (u > 2.75) {
+    const ig = Math.exp(-u), zr = -ig * c, zi = ig * s, d = (1 + zr) * (1 + zr) + zi * zi;
+    AT.m = -(DB / 2) * Math.log1p(2 * zr + zr * zr + zi * zi); AT.n = -Math.atan2(zi, 1 + zr) * DEG;
+    AT.sr = (zr * (1 + zr) + zi * zi) / d; AT.si = zi / d;
+  } else {
+    const g = Math.exp(u), h = Math.sin(ph / 2), a = -(Math.expm1(u) * c - 2 * h * h), b = -g * s, d = a * a + b * b;
+    AT.m = y - (DB / 2) * Math.log(d); AT.n = x - Math.atan2(b, a) * DEG;
+    AT.sr = a / d; AT.si = -b / d;
   }
-  for (const N of NICHOLS_N) {
-    const ph = N / DEG, x = [], y = [];
-    // (More of its points where the closed loop's gain is near 1, for the same reason.)
-    for (let i = 0; i <= 2000; i++) {
-      const t = 2 * i / 2000 - 1, r = Math.exp(18.4 * t * t * t);
-      const re = 1 - r * Math.cos(ph), im = -r * Math.sin(ph);
-      x.push(N - Math.atan2(im, re) * DEG); y.push(20 * Math.log10(r / Math.hypot(re, im)));
-    }
-    // (Far down, where the loop's gain is small, it is a line straight down, without end.)
-    // Its name: of one near 0° where those fan out, up where the closed loop's gain is 1
-    // (the middle of the line), of the others low down, where they are a way apart.
-    const near = Math.min(-N, 360 + N) < 20, to = near ? x.length >> 1 : y.findIndex((v) => v >= -30);
-    if (to >= 0) labels.push({ x: x[to], y: y[to], text: `${N < -180 ? "+" + (N + 360) : String(N).replace("-", "−")}°`, phase: true });
-    x.unshift(x[0]); y.unshift(-1e5);
-    xs.push(x); ys.push(y); phase.push(true);
+  return AT;
+}
+// Where the contours M = a dB and N = b degrees cross: x (in degrees, in some turn), y, and
+// S there. Into AT (as x in `n`, y in `m`); whether there is such a place.
+function gridCrossing(a, b) {
+  const A = a / DB, B = b / DEG, h = Math.sin(B / 2);
+  const sr = -(Math.expm1(A) * Math.cos(B) - 2 * h * h), si = -Math.exp(A) * Math.sin(B), d = sr * sr + si * si;
+  AT.n = b - Math.atan2(si, sr) * DEG; AT.m = a - (DB / 2) * Math.log(d); AT.sr = sr; AT.si = si;
+  return d > 0 && Number.isFinite(AT.m);
+}
+// How fast M (dB) and N (degrees) change for a pixel right and a pixel down, from S (sx, sy:
+// pixels for a degree and a dB). Into SLOPE.
+const SLOPE = { mx: 0, my: 0, nx: 0, ny: 0, gm: 0, gn: 0 };
+function slopes(sr, si, sx, sy) {
+  SLOPE.mx = -si * KA / sx; SLOPE.my = -sr / sy; SLOPE.nx = sr / sx; SLOPE.ny = -si / (KA * sy);
+  SLOPE.gm = Math.hypot(SLOPE.mx, SLOPE.my); SLOPE.gn = Math.hypot(SLOPE.nx, SLOPE.ny);
+  return SLOPE;
+}
+
+// The names of the contours, as the chart has them.
+const SUPER = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+function gridNumber(v, step) {
+  v = Number(v.toFixed(clamp(1 - Math.floor(Math.log10(step)), 0, 15))) || 0;
+  const a = Math.abs(v);
+  if (a > 0 && a < 1e-4) {
+    const e = Math.floor(Math.log10(a) + 1e-9), m = Number((a / Math.pow(10, e)).toPrecision(6));
+    return `${v < 0 ? "−" : ""}${m === 1 ? "" : m + "×"}10⁻${String(-e).replace(/\d/g, (d) => SUPER[d])}`;
   }
-  // The lines were followed finely, to find their bends; drawn, each needs only the points
-  // that it is not straight between (to 0.004 of a degree or a dB: a third of a pixel in a
-  // view of 5° across). The browser draws every point of them whenever the chart changes.
-  for (let k = 0; k < xs.length; k++) {
-    const x = xs[k], y = ys[k], keep = new Uint8Array(x.length), todo = [[0, x.length - 1]];
-    keep[0] = keep[x.length - 1] = 1;
-    while (todo.length) {
-      const [a, b] = todo.pop();
-      const dx = x[b] - x[a], dy = y[b] - y[a], len = Math.hypot(dx, dy) || 1;
-      let far = 0, at = -1;
-      for (let i = a + 1; i < b; i++) {
-        const d = len > 1e-12 ? Math.abs((x[i] - x[a]) * dy - (y[i] - y[a]) * dx) / len : Math.hypot(x[i] - x[a], y[i] - y[a]);
-        if (d > far) { far = d; at = i; }
+  return String(v).replace("-", "−");
+}
+const mName = (M, step) => `${M > 0 ? "+" : ""}${gridNumber(M, step)} dB`;
+// (A phase from −180° up to, not with, 180°.)
+const nPhase = (N) => { const v = Number(wrapDeg(N).toPrecision(15)) || 0; return v >= 180 ? v - 360 : v; };
+const nName = (N, step) => { const v = nPhase(N); return `${v > 0 ? "+" : ""}${gridNumber(v, step)}°`; };
+
+const GRID = {
+  m: ladder(false), n: ladder(true, 14), atM: ladder(false), atN: ladder(true, 14), bit: [], shades: [], railM: ladder(false), railN: Object.assign(ladder(true, 70), { gap: RAIL_GAP }),
+  M: new Float64Array(0), N: new Float64Array(0), col: new Float64Array(0),
+  segs: [0, 1].map(() => Array.from({ length: GRID_SHADES + 1 }, () => [])),
+  closeM: new Float64Array((GRID_CLOSER + 1) ** 2), closeN: new Float64Array((GRID_CLOSER + 1) ** 2),
+  names: [], seen: new Set(), widths: new Map(), hot: null,
+};
+
+// The contour nearest a point of the chart, within `reach` pixels, of those that show
+// there well enough to be seen: { kind: 0 for one of a gain, 1 of a phase, value, d }, or
+// null.
+// (`kept`: the one that was pointed at until now, which it stays within `keep` pixels.)
+function gridLineAt(x, y, sx, sy, reach, kept, keep) {
+  const p = nicholsAt(x, y), m = p.m, n = p.n, sl = slopes(p.sr, p.si, sx, sy), near = towardsCritical(x, y, sx, sy);
+  if (kept) {
+    const d = Math.abs(kept.kind ? wrapDeg(n - kept.value) : m - kept.value) / (kept.kind ? sl.gn : sl.gm);
+    if (d <= keep) return { ...kept, d };
+  }
+  let best = null;
+  [[GRID.m, m, sl.gm], [GRID.n, n, sl.gn]].forEach(([L, v, g], kind) => {
+    const q = GRID_GAP * g * near;
+    if (!usable(q)) return;
+    L.find(q);
+    // (Of the finest level if it shows by now, else of its parent, whose contours all do.)
+    const st = shade(L.t) >= 0.3 ? L.sf : L.sp;
+    if (st === Infinity) return;
+    const value = Math.round(v / st) * st, d = Math.abs(v - value) / g;
+    if (d <= reach && (!best || d < best.d)) best = { kind, value: kind ? nPhase(value) : Number(value.toPrecision(15)) || 0, step: st, d };
+  });
+  return best;
+}
+
+// One square of the grid, with the values at its corners (left and right above, left and
+// right below): the part of the contour of `v` that is in it, into `out` (x, y of its two
+// ends, in pixels). Where it crosses a side is read between the corners, or, with
+// `exact(X, Y, ex, ey, da, db)` (how far along the side from X, Y it is), found.
+function contourIn(out, v, a00, a10, a01, a11, X, Y, h, exact) {
+  const d00 = a00 - v, d10 = a10 - v, d01 = a01 - v, d11 = a11 - v;
+  if (exact) {
+    if ((d00 < 0) !== (d10 < 0)) out.push(X + h * exact(v, X, Y, h, 0, d00, d10), Y);
+    if ((d10 < 0) !== (d11 < 0)) out.push(X + h, Y + h * exact(v, X + h, Y, 0, h, d10, d11));
+    if ((d01 < 0) !== (d11 < 0)) out.push(X + h * exact(v, X, Y + h, h, 0, d01, d11), Y + h);
+    if ((d00 < 0) !== (d01 < 0)) out.push(X, Y + h * exact(v, X, Y, 0, h, d00, d01));
+    return;
+  }
+  if ((d00 < 0) !== (d10 < 0)) out.push(X + h * d00 / (d00 - d10), Y);
+  if ((d10 < 0) !== (d11 < 0)) out.push(X + h, Y + h * d10 / (d10 - d11));
+  if ((d01 < 0) !== (d11 < 0)) out.push(X + h * d01 / (d01 - d11), Y + h);
+  if ((d00 < 0) !== (d01 < 0)) out.push(X, Y + h * d00 / (d00 - d01));
+}
+
+// Draw the grid for the view as it is: `box` is the plot's frame in the canvas. The closed
+// loop's gain and phase are worked out at the corners of squares of GRID_CELL pixels, and
+// each square draws the part of every contour that crosses it, as faint as its level is
+// there. Then the names: an M contour is named beside every N contour that is a "rail"
+// (those of a level whose lines are RAIL_GAP apart), an N contour beside every M rail: so
+// the names of a kind stand in a row along a contour of the other, and they move with the
+// chart. A name is on its contour, which is not drawn behind it.
+function paintGrid(ctx, pane, box) {
+  const x0 = pane.xr.start, y1 = pane.yr.end, fx = box.left, fy = box.top, fw = box.width, fh = box.height;
+  const sx = fw / (pane.xr.end - x0), sy = fh / (y1 - pane.yr.start);
+  if (!(sx > 0 && sy > 0 && Number.isFinite(sx + sy))) return;
+  const h = GRID_CELL, pad = GRID_PAD, nx = Math.ceil((fw + 2 * pad) / h), ny = Math.ceil((fh + 2 * pad) / h), cols = nx + 1;
+  if (GRID.M.length < cols * (ny + 1)) { GRID.M = new Float64Array(cols * (ny + 1)); GRID.N = new Float64Array(cols * (ny + 1)); }
+  if (GRID.col.length < 5 * cols) GRID.col = new Float64Array(5 * cols);
+  const M = GRID.M, N = GRID.N, col = GRID.col, half = DB / 2;
+  // (What depends on the phase alone, once for each column.)
+  for (let i = 0; i <= nx; i++) {
+    const x = x0 + (i * h - pad) / sx, off = x - (-180 + 360 * Math.round((x + 180) / 360)), ph = off / DEG, hs = Math.sin(ph / 2);
+    col[5 * i] = x; col[5 * i + 1] = Math.cos(ph); col[5 * i + 2] = Math.sin(ph); col[5 * i + 3] = -2 * hs * hs;
+    // (How far the middle of a square of this column is from the critical point, across.)
+    col[5 * i + 4] = off * sx + h / 2;
+  }
+  for (let j = 0, at = 0; j <= ny; j++) {
+    const y = y1 - (j * h - pad) / sy, u = y / DB;
+    if (u > 2.75) {
+      const ig = Math.exp(-u);
+      for (let i = 0; i <= nx; i++, at++) {
+        const zr = -ig * col[5 * i + 1], zi = ig * col[5 * i + 2];
+        M[at] = -half * Math.log1p(2 * zr + zr * zr + zi * zi); N[at] = -Math.atan2(zi, 1 + zr) * DEG;
       }
-      if (far > 0.004) { keep[at] = 1; todo.push([a, at], [at, b]); }
+    } else {
+      const g = Math.exp(u), em = Math.expm1(u);
+      for (let i = 0; i <= nx; i++, at++) {
+        const a = -(em * col[5 * i + 1] + col[5 * i + 3]), b = -g * col[5 * i + 2];
+        M[at] = y - half * Math.log(a * a + b * b); N[at] = col[5 * i] - Math.atan2(b, a) * DEG;
+      }
     }
-    xs[k] = x.filter((_, i) => keep[i]); ys[k] = y.filter((_, i) => keep[i]);
   }
-  return { xs, ys, labels, phase };
-})();
+  const segs = GRID.segs, names = GRID.names, seen = GRID.seen, LM_ = GRID.m, LN_ = GRID.n, RM = GRID.railM, RN = GRID.railN;
+  for (const kind of segs) for (const s of kind) s.length = 0;
+  names.length = 0; seen.clear();
+  const hot = GRID.hot, HOT = GRID_SHADES, rails = RAIL_GAP / GRID_GAP;
+  const bucket = (t) => Math.min(GRID_SHADES - 1, Math.floor(shade(t) * GRID_SHADES));
+  // (With so many turns of the phase in view that one is a few pixels, what has a turn's
+  // period goes: the contours of a phase, and those of a gain above where they lie flat.)
+  const turns = clamp((360 * sx - 40) / 80, 0, 1);
+  // (Where a contour crosses the side of a square near a critical point, found from the
+  // closed loop itself, in two steps: read between the corners, it is a pixel off there,
+  // and the contour has corners.)
+  const exact = (kind) => (v, X, Y, ex, ey, da, db) => {
+    let ta = 0, tb = 1, t = da / (da - db);
+    for (let n = 0; n < 2; n++) {
+      const p = nicholsAt(x0 + (X + t * ex - fx) / sx, y1 - (Y + t * ey - fy) / sy), d = kind ? wrapDeg(p.n - v) : p.m - v;
+      if (!Number.isFinite(d)) break;
+      if ((d < 0) === (da < 0)) { ta = t; da = d; } else { tb = t; db = d; }
+      if (da === db) break;
+      t = ta + (tb - ta) * da / (da - db);
+    }
+    return t;
+  }, exactM = exact(0), exactN = exact(1);
+  // One square (its corner X, Y, its side s, the gain and the phase at its corners): the
+  // parts of the contours in it, unless `draw` is not so. Leaves which contours those are
+  // (km0 to km1 and kn0 to kn1 times sfm and sfn) and qm, qn, for the names.
+  let km0 = 1, km1 = 0, sfm = 1, kn0 = 1, kn1 = 0, sfn = 1, qm = 0, qn = 0;
+  // How far apart the contours are changes within a square, most of all near a critical
+  // point, and the squares move over the chart with the view: were a part of a contour as
+  // faint as its square has it, it would be fainter and less so, back and forth, while the
+  // view is zoomed. A part is as faint as the closed loop says where the part itself is:
+  // the same place of the chart is then only ever fainter, or only ever less so. (Where
+  // the parts are is read between the corners first: only one that shows is found exactly.)
+  const bit = GRID.bit, shades = GRID.shades, AM = GRID.atM, AN = GRID.atN;
+  const each = (kind, v, a00, a10, a01, a11, X, Y, s, flat, fine) => {
+    bit.length = 0;
+    contourIn(bit, v, a00, a10, a01, a11, X, Y, s, false);
+    let any = false;
+    for (let i = 0; i + 3 < bit.length; i += 4) {
+      const x = x0 + ((bit[i] + bit[i + 2]) / 2 - fx) / sx, y = y1 - ((bit[i + 1] + bit[i + 3]) / 2 - fy) / sy;
+      const p = nicholsAt(x, y), sl = slopes(p.sr, p.si, sx, sy);
+      const a = levelAlpha(kind ? AN : AM, v, (kind ? sl.gn : sl.gm) * towardsCritical(x, y, sx, sy), GRID_GAP);
+      const b = Math.round((a >= 1 ? GRID_SHADES - 1 : bucket(a)) * flat);
+      shades[i >> 2] = b;
+      if (b > 0) any = true;
+    }
+    if (!any) return;
+    if (fine) { const n = bit.length; bit.length = 0; contourIn(bit, v, a00, a10, a01, a11, X, Y, s, kind ? exactN : exactM); if (bit.length !== n) return; }
+    for (let i = 0; i + 3 < bit.length; i += 4) {
+      const b = shades[i >> 2];
+      if (b > 0) segs[kind][b].push(bit[i], bit[i + 1], bit[i + 2], bit[i + 3]);
+    }
+  };
+  const square = (X, Y, s, a00, a10, a01, a11, b00, n10, n01, n11, near, fine, flat, draw) => {
+    // The contours of a gain.
+    let gx = a10 - a00 + a11 - a01, gy = a01 - a00 + a11 - a10;
+    qm = Math.sqrt(gx * gx + gy * gy) * (GRID_GAP / (2 * s)) * near;
+    km0 = 1; km1 = 0;
+    if (usable(qm)) {
+      LM_.find(qm);
+      sfm = LM_.sf;
+      const rm = LM_.r;
+      km0 = Math.ceil(Math.min(a00, a10, a01, a11) / sfm); km1 = Math.floor(Math.max(a00, a10, a01, a11) / sfm);
+      if (km1 - km0 > 8) km1 = km0 - 1;
+      const faint = km1 >= km0 ? bucket(LM_.t) : 0;
+      if (draw) for (let k = km0; k <= km1; k++) {
+        const v = k * sfm;
+        // (Away from a critical point, what the square says is near enough to tell one
+        // that is all there, and one that does not show, without asking of each part.)
+        if (fine || (k % rm !== 0 && faint > 0)) each(0, v, a00, a10, a01, a11, X, Y, s, flat, fine);
+        else if (k % rm === 0) { const b = Math.round((GRID_SHADES - 1) * flat); if (b > 0) contourIn(segs[0][b], v, a00, a10, a01, a11, X, Y, s, false); }
+      }
+    }
+    // Those of a phase, which is on a circle: at the corners as near the first one's as it is.
+    let b10 = n10 - b00, b01 = n01 - b00, b11 = n11 - b00;
+    if (b10 > 180 || b10 < -180) b10 = wrapDeg(b10);
+    if (b01 > 180 || b01 < -180) b01 = wrapDeg(b01);
+    if (b11 > 180 || b11 < -180) b11 = wrapDeg(b11);
+    gx = b10 + b11 - b01; gy = b01 + b11 - b10;
+    qn = Math.sqrt(gx * gx + gy * gy) * (GRID_GAP / (2 * s)) * near;
+    b10 += b00; b01 += b00; b11 += b00;
+    kn0 = 1; kn1 = 0;
+    if (usable(qn)) {
+      LN_.find(qn);
+      sfn = LN_.sf;
+      const rn = LN_.r;
+      kn0 = Math.ceil(Math.min(b00, b10, b01, b11) / sfn); kn1 = Math.floor(Math.max(b00, b10, b01, b11) / sfn);
+      if (kn1 - kn0 > 8) kn1 = kn0 - 1;
+      const faint = kn1 >= kn0 ? bucket(LN_.t) : 0;
+      if (draw) for (let k = kn0; k <= kn1; k++) {
+        const v = k * sfn, full = LN_.sp !== Infinity && k % rn === 0;
+        if (fine || (!full && faint > 0)) each(1, v, b00, b10, b01, b11, X, Y, s, 1, fine);
+        else if (full) contourIn(segs[1][GRID_SHADES - 1], v, b00, b10, b01, b11, X, Y, s, false);
+      }
+    }
+    // (The contour that is pointed at, all of it, whatever shows of its level.)
+    if (hot && draw) {
+      if (hot.kind === 0) contourIn(segs[0][HOT], hot.value, a00, a10, a01, a11, X, Y, s, fine && exactM);
+      else if (b10 - b00 < 90 && b00 - b10 < 90 && b01 - b00 < 90 && b00 - b01 < 90) contourIn(segs[1][HOT], hot.value + 360 * Math.round((b00 - hot.value) / 360), b00, b10, b01, b11, X, Y, s, fine && exactN);
+    }
+  };
+  // (Right by a critical point the contours turn within a few pixels: a square there is
+  // drawn as GRID_CLOSER by GRID_CLOSER smaller ones.)
+  const C = GRID_CLOSER, hs = h / C, CM = GRID.closeM, CN = GRID.closeN;
+  const closer = (X, Y, flat) => {
+    for (let v = 0, at = 0; v <= C; v++) for (let u = 0; u <= C; u++, at++) {
+      const p = nicholsAt(x0 + (X + u * hs - fx) / sx, y1 - (Y + v * hs - fy) / sy);
+      CM[at] = p.m; CN[at] = p.n;
+    }
+    for (let v = 0; v < C; v++) for (let u = 0; u < C; u++) {
+      const at = v * (C + 1) + u, XX = X + u * hs, YY = Y + v * hs;
+      square(XX, YY, hs, CM[at], CM[at + 1], CM[at + C + 1], CM[at + C + 2], CN[at], CN[at + 1], CN[at + C + 1], CN[at + C + 2],
+        towardsCritical(x0 + (XX + hs / 2 - fx) / sx, y1 - (YY + hs / 2 - fy) / sy, sx, sy), true, flat, true);
+    }
+  };
+  for (let j = 0; j < ny; j++) {
+    const down = -pad + j * h + h / 2 - y1 * sy;
+    const Y = fy - pad + j * h, flat = turns < 1 ? Math.max(turns, clamp((-6 - (y1 - (Y + h / 2 - fy) / sy)) / 12, 0, 1)) : 1;
+    for (let i = 0; i < nx; i++) {
+      const at = j * cols + i, X = fx - pad + i * h, far = Math.sqrt(col[5 * i + 4] * col[5 * i + 4] + down * down), close = far < GRID_CLOSE;
+      if (close) closer(X, Y, flat);
+      square(X, Y, h, M[at], M[at + 1], M[at + cols], M[at + cols + 1], N[at], N[at + 1], N[at + cols], N[at + cols + 1], far / (far + GRID_REACH), far < GRID_EXACT, flat, !close);
+      // Where one of each cross in this square: a name's place, if one of the two is a rail.
+      if (km1 < km0 || kn1 < kn0) continue;
+      RM.find(qm * rails); RN.find(qn * rails);
+      const everyM = Math.round(RM.sf / sfm), everyN = Math.round(RN.sf / sfn);
+      for (let k = km0; k <= km1; k++) for (let l = kn0; l <= kn1; l++) {
+        const railM = k % everyM === 0, railN = l % everyN === 0;
+        if (!railM && !railN) continue;
+        // (Once, though the squares next to this one may have the place too.)
+        const key = `${k}|${sfm}|${l}|${sfn}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        names.push(k * sfm, nPhase(l * sfn), X + h / 2, railN ? 1 : 0, railM ? 1 : 0);
+      }
+    }
+  }
+  ctx.save();
+  ctx.beginPath(); ctx.rect(fx, fy, fw, fh); ctx.clip();
+  // (Flat ends: round ones show as a dot wherever two parts of a contour meet.)
+  ctx.lineWidth = 1; ctx.lineCap = "butt"; ctx.lineJoin = "round"; ctx.setLineDash([]);
+  for (const kind of [0, 1]) {
+    if (kind && !turns) continue;
+    ctx.strokeStyle = nic.colors.line[kind];
+    for (let b = 1; b <= HOT; b++) {
+      const s = segs[kind][b];
+      if (!s.length) continue;
+      ctx.globalAlpha = (b === HOT ? nic.colors.hot : nic.colors.alpha[kind] * (b + 1) / GRID_SHADES) * (kind ? turns : 1);
+      ctx.lineWidth = b === HOT ? 1.5 : 1;
+      ctx.beginPath();
+      for (let i = 0; i < s.length; i += 4) { ctx.moveTo(s[i], s[i + 1]); ctx.lineTo(s[i + 2], s[i + 3]); }
+      ctx.stroke();
+    }
+  }
+  // The names.
+  ctx.font = `10px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const widthOf = (text) => { let w = GRID.widths.get(text); if (w === undefined) { if (GRID.widths.size > 4000) GRID.widths.clear(); GRID.widths.set(text, w = ctx.measureText(text).width); } return w; };
+  const placed = [];
+  const name = (kind, a, b, near) => {
+    // (Where the two cross, and how the chart runs there.)
+    if (!gridCrossing(a, b)) return;
+    // (A name only where its contour would show of itself, not where it runs on towards a
+    // critical point: there they are too near each other for names.)
+    const sl = slopes(AT.sr, AT.si, sx, sy), own = kind ? sl.gn : sl.gm, other = kind ? sl.gm : sl.gn;
+    const shows = shade(levelAlpha(kind ? LN_ : LM_, kind ? b : a, own, GRID_GAP)), step = (kind ? LN_ : LM_).sf, rail = levelAlpha(kind ? RM : RN, kind ? a : b, other, RAIL_GAP);
+    let alpha = clamp((shows - 0.5) / 0.4, 0, 1) * clamp((rail - 0.45) / 0.35, 0, 1) * turns;
+    if (alpha < 0.03) return;
+    const text = kind ? nName(b, step) : mName(a, step), w = widthOf(text) + 6;
+    // (On its contour, to the side where the other kind grows, clear of the rail.)
+    const tx = kind ? -sl.ny : -sl.my, ty = kind ? sl.nx : sl.mx, tl = Math.hypot(tx, ty), away = (Math.abs(tx) * w / 2 + Math.abs(ty) * 6.5) / tl + 6;
+    const along = (kind ? sl.mx : sl.nx) * tx + (kind ? sl.my : sl.ny) * ty, by = away * Math.abs(along) / tl;
+    if (!gridCrossing(kind ? a + by : a, kind ? b : b + by)) return;
+    const x = AT.n + 360 * Math.round((x0 + (near - fx) / sx - AT.n) / 360), X = fx + (x - x0) * sx, Y = fy + (y1 - AT.m) * sy;
+    // (Faint by the edge of the view, where it would be cut off.)
+    alpha *= clamp((Math.min(X - fx, fx + fw - X, Y - fy, fy + fh - Y) - 12) / 20, 0, 1);
+    if (!(alpha >= 0.03)) return;
+    // (Not on another name: the first keeps its place.)
+    for (let i = 0; i < placed.length; i += 3) if (Math.abs(placed[i] - X) < (placed[i + 2] + w) / 2 + 2 && Math.abs(placed[i + 1] - Y) < 14) return;
+    placed.push(X, Y, w);
+    ctx.globalAlpha = Math.min(1, 1.5 * alpha); ctx.fillStyle = nic.colors.page;
+    ctx.fillRect(X - w / 2, Y - 6.5, w, 13);
+    ctx.globalAlpha = nic.colors.name * alpha; ctx.fillStyle = nic.colors.line[kind];
+    ctx.fillText(text, X, Y + 0.5);
+  };
+  for (let i = 0; i < names.length; i += 5) {
+    if (names[i + 3]) name(0, names[i], names[i + 1], names[i + 2]);
+    if (names[i + 4]) name(1, names[i], names[i + 1], names[i + 2]);
+  }
+  // (BokehJS goes on with the path that is there, for the plot's outline.)
+  ctx.beginPath();
+  ctx.restore();
+}
 
 async function makePlots() {
   Bokeh.set_log_level("warn");
@@ -1153,13 +1510,19 @@ async function makePlots() {
   // The Bode plot: gain over phase.
   bode = { name: "bode", el: $("pane-bode"), auto: true, panes: [], fit: fitBode };
   const both = (pane) => { const other = bode.panes[pane === bode.panes[0] ? 1 : 0]; other.set(pane.xr.start, pane.xr.end); };
-  bode.panes.push(makePane($("bode-mag"), bode, { logx: true, ylabel: "Magnitude (dB)", moved: both }));
-  bode.panes.push(makePane($("bode-phase"), bode, { logx: true, xlabel: "Frequency", ylabel: "Phase (°)", moved: both }));
+  bode.panes.push(makePane($("bode-mag"), bode, { logx: true, ylabel: "Magnitude (dB)", moved: both, limits: LIMITS.bode[0], follow: followBode }));
+  bode.panes.push(makePane($("bode-phase"), bode, { logx: true, xlabel: "Frequency", ylabel: "Phase (°)", moved: both, limits: LIMITS.bode[1], follow: followBode }));
   rule(bode.panes[0], "width", 0);
   rule(bode.panes[1], "width", -180);
+  // The sensitivity plot: the Bode plot of S and of T of each that is in it.
+  sens = { name: "sens", el: $("pane-sens"), auto: true, panes: [], fit: fitSens };
+  const bothSens = (pane) => { const other = sens.panes[pane === sens.panes[0] ? 1 : 0]; other.set(pane.xr.start, pane.xr.end); };
+  sens.panes.push(makePane($("sens-mag"), sens, { logx: true, ylabel: "Magnitude (dB)", moved: bothSens, limits: LIMITS.bode[0] }));
+  sens.panes.push(makePane($("sens-phase"), sens, { logx: true, xlabel: "Frequency", ylabel: "Phase (°)", moved: bothSens, limits: LIMITS.bode[1] }));
+  rule(sens.panes[0], "width", 0);
   // The Nyquist plot: the axes, the unit circle and the point -1.
   nyq = { name: "nyq", el: $("pane-nyq"), auto: true, panes: [], fit: fitNyquist };
-  const ny = makePane($("nyq"), nyq, { square: true, xlabel: "Real", ylabel: "Imaginary" });
+  const ny = makePane($("nyq"), nyq, { square: true, xlabel: "Real", ylabel: "Imaginary", limits: LIMITS.plane });
   nyq.panes.push(ny);
   rule(ny, "width", 0); rule(ny, "height", 0);
   const turn = Array.from({ length: 361 }, (_, i) => i / DEG);
@@ -1167,19 +1530,11 @@ async function makePlots() {
   ny.fig.scatter({ value: -1 }, { value: 0 }, { marker: "cross", size: 11, line_color: themeColor("--critical-point"), line_width: 2 });
   // The Nichols chart: its grid, and the points (-180° + a turn, 0 dB).
   nic = { name: "nic", el: $("pane-nic"), auto: true, panes: [], fit: fitNichols, turns: "" };
-  const nc = makePane($("nic"), nic, { xlabel: "Phase (°)", ylabel: "Magnitude (dB)" });
+  const nc = makePane($("nic"), nic, { xlabel: "Phase (°)", ylabel: "Magnitude (dB)", limits: LIMITS.nic });
   nic.panes.push(nc);
-  nic.gridSource = new Bokeh.ColumnDataSource({ data: { xs: [], ys: [], color: [], alpha: [] } });
-  nic.grid = nc.fig.multi_line({ field: "xs" }, { field: "ys" }, { source: nic.gridSource, line_width: 1, line_color: { field: "color" }, line_alpha: { field: "alpha" } });
-  // (The lines of a gain and those of a phase, each kind in its colour, as their names are;
-  // a name is in its line, which is not drawn behind it.)
-  nic.colors = { line: [themeColor("--plot-contour-gain"), themeColor("--plot-contour-phase")], alpha: [0.16, 0.2] };
-  // (The names of the two kinds apart: BokehJS's text takes one colour for all of it.)
-  nic.labelSources = [0, 1].map(() => new Bokeh.ColumnDataSource({ data: { x: [], y: [], text: [] } }));
-  nic.labels = nic.labelSources.map((source, kind) => nc.fig.text({ field: "x" }, { field: "y" }, { field: "text" }, {
-    source, text_color: nic.colors.line[kind], text_alpha: 0.6, text_font: FONT, text_font_size: "10px", text_align: "center", text_baseline: "middle",
-    background_fill_color: themeColor("--page"), padding: 2,
-  }));
+  // (The contours of a gain and those of a phase, grey and faint, so that the curves stand
+  // clear of them: how faint one is that is all there, its name, and the one pointed at.)
+  nic.colors = { line: [themeColor("--plot-contour-gain"), themeColor("--plot-contour-phase")], alpha: [0.3, 0.3], name: 0.75, hot: 0.9, page: themeColor("--page") };
   // (The margins that a loop should keep, as a box about each of those points: a curve
   // that stays out of it has them.)
   nic.needSource = new Bokeh.ColumnDataSource({ data: { left: [], right: [], bottom: [], top: [] } });
@@ -1190,36 +1545,113 @@ async function makePlots() {
   nc.fig.scatter({ field: "x" }, { field: "y" }, { source: nic.pointSource, marker: "cross", size: 11, line_color: themeColor("--critical-point"), line_width: 2 });
   // The root locus: the axes, of which the imaginary one parts the stable from the unstable.
   rl = { name: "rl", el: $("pane-rl"), auto: true, panes: [], fit: fitLocus };
-  const rp = makePane($("rl"), rl, { square: true, xlabel: "Real", ylabel: "Imaginary" });
+  const rp = makePane($("rl"), rl, { square: true, xlabel: "Real", ylabel: "Imaginary", limits: LIMITS.plane });
   rl.panes.push(rp);
   rule(rp, "width", 0); rule(rp, "height", 0);
-  groups.push(bode, nyq, nic, rl);
+  groups.push(bode, sens, nyq, nic, rl);
   // The time responses: what comes out over time, for an impulse, a step and a ramp.
-  for (const kind of KINDS) {
-    const g = { name: kind, el: $("pane-" + kind), auto: true, panes: [], time: kind, fit: () => fitTime(g) };
-    const pane = makePane($(kind), g, { xlabel: "Time (s)", ylabel: "Amplitude", from0: true });
-    g.panes.push(pane);
-    rule(pane, "width", 0);
-    // (What goes in, faint: the impulse at 0, the step to 1, or the ramp.)
-    g.input = addLine(pane, { x: [], y: [] }, { line_color: themeColor("--plot-input"), line_width: 1.5, line_dash: [6, 5] });
-    g.input.line.visible = false;
-    groups.push(g);
-  }
-  for (const g of groups) for (const pane of g.panes) {
+  for (const kind of KINDS) timeGroup(kind, $(kind));
+  for (const g of groups) await showPanes(g);
+}
+// A plot over time, in `stage`: the first of its kind, or another one (`name` "step:2").
+function timeGroup(name, stage) {
+  const g = { name, el: stage.closest("section"), auto: true, panes: [], time: kindOf(name), fit: () => fitTime(g) };
+  const pane = makePane(stage, g, { xlabel: "Time (s)", ylabel: "Amplitude", limits: LIMITS.time, follow: followTime, fromLeft: true });
+  g.panes.push(pane);
+  rule(pane, "width", 0);
+  // (What goes in, faint: the impulse at 0, the step to 1, or the ramp.)
+  g.input = addLine(pane, { x: [], y: [] }, { line_color: themeColor("--plot-input"), line_width: 1.5, line_dash: [6, 5] });
+  g.input.line.visible = false;
+  groups.push(g);
+  return g;
+}
+async function showPanes(g) {
+  for (const pane of g.panes) {
     pane.view = await Bokeh.Plotting.show(pane.fig, pane.stage);
+    // (The Nichols chart's grid is drawn with the plot, by the page: after what is behind
+    // the plot, before all that is in it.)
+    if (g === nic) {
+      const empty = pane.view._paint_empty.bind(pane.view);
+      pane.view._paint_empty = (ctx, box) => { empty(ctx, box); if (prefs.grid) paintGrid(ctx, pane, box); };
+    }
     pane.stage.appendChild(pane.over);
     new ResizeObserver(() => { resized(g); }).observe(pane.stage);
     listen(pane);
   }
 }
+// Another plot over time of a kind, which a layout has: made when it is first needed, as
+// the first of its kind is, after that one on the page.
+let equipping = false;   // (once the plots that are there from the start have their buttons and settings)
+function anotherTime(name) {
+  const kind = kindOf(name);
+  if (!kind || name === kind || !groups.length || groups.some((g) => g.name === name)) return;
+  const first = $("pane-" + kind), section = first.cloneNode(true), stage = section.querySelector(".stage");
+  section.id = "pane-" + name; section.hidden = true;
+  stage.id = name;
+  stage.replaceChildren(...[...stage.children].filter((c) => c.matches(".hint")));
+  section.querySelector("button.gear").setAttribute("aria-pressed", "false");
+  first.after(section);
+  const g = timeGroup(name, stage);
+  g.panes[0].lines = []; g.panes[0].curves = new Map();
+  if (equipping) equip(g);
+  showPanes(g).then(() => { showSplit(); invalidate(); });
+}
+// The lowest name of another plot of a kind that the layout does not have yet.
+function freshTime(kind) {
+  const there = plotsOf(prefs.split);
+  let n = 2;
+  while (there.includes(`${kind}:${n}`)) n++;
+  return `${kind}:${n}`;
+}
 
 // The lines of the transfer functions, in every plot: made again when Julia sends others.
-function makeLines() {
+function makeLines() { return together(makeLinesNow); }
+function makeLinesNow() {
   for (const g of groups) for (const pane of g.panes) {
     if (g === rl) continue;   // (its lines are of one transfer function: makeLocusLines)
-    const old = new Set(pane.lines.flatMap((l) => [l.line, l.mirror && l.mirror.line]).concat((pane.marks || []).flatMap((m) => [m.all.line, m.main.line])));
-    pane.fig.renderers = pane.fig.renderers.filter((r) => !old.has(r));
+    // (Only what is another is told to BokehJS: the lines of a transfer function that is
+    // still there, the same object, stay as they are, and only those of one that is gone
+    // are taken away. With a dozen of them, making them all again is seconds.)
+    const was = pane.madeOf || [], at = new Map(was.map((sys, i) => [sys, i])), stays = (i) => systems.includes(was[i]);
+    pane.madeOf = systems.slice();
+    const old = new Set();
+    if (g.time) {
+      for (const [key, l] of pane.curves || []) if (!systems.includes(l.sys)) { old.add(l.line); pane.curves.delete(key); }
+    } else if (g === sens) {
+      pane.lines.forEach((l, j) => { if (!stays(j >> 1)) old.add(l.line); });
+      (pane.roots || []).forEach((r, i) => { if (!stays(i)) { old.add(r.unstable.line); old.add(r.nonminimum.line); } });
+    } else {
+      pane.lines.forEach((l, i) => { if (!stays(i)) { old.add(l.line); if (l.mirror) old.add(l.mirror.line); } });
+      (pane.marks || []).forEach((m, i) => { if (!stays(i)) for (const x of [m.all, m.main, m.caps]) old.add(x.line); });
+    }
+    if (old.size) pane.fig.renderers = pane.fig.renderers.filter((r) => !old.has(r));
+    // (A time response's are made when they are first needed: curveLine.)
+    if (g.time) { pane.lines = []; pane.curves = pane.curves || new Map(); continue; }
+    if (g === sens) {
+      // Of each, two: S solid, T dashed (whatever its own line is like: here that is what
+      // tells the two apart, as the plot's title says).
+      pane.lines = systems.flatMap((sys) => {
+        if (at.has(sys)) return [pane.lines[2 * at.get(sys)], pane.lines[2 * at.get(sys) + 1]];
+        const props = { line_color: sys.color, line_width: sys.width };
+        return [addLine(pane, { x: [], y: [] }, { ...props, line_dash: [] }), addLine(pane, { x: [], y: [] }, { ...props, line_dash: DASHES.dash })];
+      });
+      // (Where its loop gain has a pole or a zero in the right half plane: a line across, at
+      // its frequency, dashed for a pole, dotted for a zero. From beyond the view to beyond
+      // it: told again when the view goes up or down.)
+      pane.roots = systems.map((sys) => {
+        if (at.has(sys) && pane.roots && pane.roots[at.get(sys)]) return pane.roots[at.get(sys)];
+        const rh = rightHalf(sys), of = (list, dash) => {
+          const source = new Bokeh.ColumnDataSource({ data: { x: [], y0: [], y1: [] } });
+          const line = pane.fig.segment({ field: "x" }, { field: "y0" }, { field: "x" }, { field: "y1" }, { source, line_color: sys.color, line_width: 1.5, line_alpha: 0.8, line_dash: { value: dash } });
+          dimmable(line, 0.8);
+          return { list, source, line, of: "" };
+        };
+        return { unstable: of(rh.poles, [7, 4]), nonminimum: of(rh.zeros, [1.5, 3.5]) };
+      });
+      continue;
+    }
     pane.lines = systems.map((sys) => {
+      if (at.has(sys)) return pane.lines[at.get(sys)];
       const props = { line_color: sys.color, line_width: sys.width, line_dash: DASHES[sys.style] };
       const l = addLine(pane, { x: [], y: [] }, props);
       // (The Nyquist plot's other half, for negative frequencies: the same line, fainter.)
@@ -1227,18 +1659,26 @@ function makeLines() {
       return l;
     });
     // The Bode plot's margins, of each: where they are measured, from the line they are
-    // measured from to the curve. All of them thin and dotted, the one that counts (the
-    // smallest: the one of the panel's table) solid and wider.
+    // measured from to the curve, drawn as a measure is on a drawing, not as a curve: all
+    // of them thin and in sparse dots, the one that counts (the smallest: the one of the
+    // panel's table) dashed, with a short bar across each end.
     if (g === bode) {
       const mark = (props) => {
         const source = new Bokeh.ColumnDataSource({ data: { x: [], y0: [], y1: [] } });
         const line = pane.fig.segment({ field: "x" }, { field: "y0" }, { field: "x" }, { field: "y1" }, { source, ...props });
+        dimmable(line, props.line_alpha);
+        return { source, line };
+      };
+      const caps = (props) => {
+        const source = new Bokeh.ColumnDataSource({ data: { x: [], y: [] } });
+        const line = pane.fig.scatter({ field: "x" }, { field: "y" }, { source, marker: "dash", size: 11, ...props });
         dimmable(line);
         return { source, line };
       };
-      pane.marks = systems.map((sys) => ({
-        all: mark({ line_color: sys.color, line_width: 1, line_dash: { value: "dotted" } }),
-        main: mark({ line_color: sys.color, line_width: 2.5, line_cap: "round" }),
+      pane.marks = systems.map((sys) => (at.has(sys) && pane.marks && pane.marks[at.get(sys)]) || ({
+        all: mark({ line_color: sys.color, line_width: 1, line_alpha: 0.8, line_dash: { value: [1.5, 5] }, line_cap: "round" }),
+        main: mark({ line_color: sys.color, line_width: 1.5, line_dash: { value: [5, 3] } }),
+        caps: caps({ line_color: sys.color, line_width: 1.5 }),
       }));
       bode.marked = "";
     }
@@ -1251,8 +1691,15 @@ function makeLines() {
 // cross) to a zero (a ring) of that colour. The two branches from a pair of complex poles
 // have one colour, the lower one in dots.
 // (The one chosen in the list, else the last that Julia said, else the first that has one.)
-const locusSystem = () => systems.find((s) => s.locus && s.label === session.locus) || systems.filter((s) => s.locus && s.wantsLocus).pop() || systems.find((s) => s.locus) || null;
-function makeLocusLines() {
+// (Of the one that the list chose, `session.locus`: "" is none, said there; else of the one
+// that Julia asked for; else, only while the root locus shows, of the first that has one,
+// so that the plot is not empty. With the plot away and nothing asked, it is of none.)
+const locusSystem = () => (preview && preview.plot === "rl" && preview.sys.locus ? preview.sys : null)
+  || (session.locus === "" ? null
+    : systems.find((s) => s.listed && s.locus && s.label === session.locus) || systems.filter((s) => s.listed && s.locus && s.wantsLocus).pop()
+      || (prefs.split && plotsOf(prefs.split).includes("rl") ? systems.find((s) => s.listed && s.locus) : null) || null);
+function makeLocusLines() { return together(makeLocusLinesNow); }
+function makeLocusLinesNow() {
   const pane = rl.panes[0], sys = locusSystem();
   const old = new Set((rl.branches || []).map((l) => l.line).concat(rl.marks || []));
   pane.fig.renderers = pane.fig.renderers.filter((r) => !old.has(r));
@@ -1295,16 +1742,241 @@ function setMargined(sys, on) {
   invalidate();
 }
 function setTimed(sys, on) {
-  if (on === sys.wantsTime) delete session.time[sys.label]; else session.time[sys.label] = on;
+  flag(session.time, sys, on, sys.wantsTime);
+  changed();
+}
+// A transfer function into the sensitivity plot, or out of it.
+function setSensed(sys, on) {
+  flag(session.sens, sys, on, sys.wantsSens);
+  changed();
+}
+// (What the list says, kept only where it is not what Julia said.)
+const flag = (map, sys, on, wants) => { if (on === wants) delete map[sys.label]; else map[sys.label] = on; };
+function setParts(sys, parts) {
+  if (parts.join() === sys.plots.join()) delete session.plots[sys.label]; else session.plots[sys.label] = parts;
+}
+// (After any of that: the plots that are fitted follow.)
+// (In no plot at all: not of the three, nor a time response, nor in the sensitivity plot.)
+const nowhere = (sys) => !partsOf(sys).length && !(timeOn(sys) && curvesOf(sys).length > 0) && !sensOn(sys);
+function changed() {
+  // (One that was taken out of every plot is hidden: the list says so, not "in some".)
+  for (const sys of systems) if (isShown(sys) && nowhere(sys)) flag(session.shown, sys, false, !sys.hidden);
+  if (focused && !isShown(focused)) setFocus(null);
   saveSession();
   showList();
-  for (const g of groups) if (g.time && g.auto && laidOut(g)) g.fit();
+  for (const g of groups) if (g.auto && laidOut(g)) g.fit();
   invalidate();
 }
+// A transfer function carried from the list onto a plot shows in it. One that was hidden
+// shows in that plot alone; the root locus is of it.
+function putIn(sys, plot) {
+  if (plot === "rl") { setLocus(sys); return; }
+  // (Which of its time responses: the dialog asks.)
+  if (kindOf(plot)) { wiresDialog(sys, plot); return; }
+  if (!isShown(sys)) {
+    flag(session.shown, sys, true, !sys.hidden);
+    setParts(sys, PARTS.includes(plot) ? [plot] : []);
+    flag(session.time, sys, false, sys.wantsTime);
+    flag(session.sens, sys, plot === "sens", sys.wantsSens);
+  } else if (PARTS.includes(plot)) setParts(sys, PARTS.filter((p) => p === plot || partsOf(sys).includes(p)));
+  else if (plot === "sens") flag(session.sens, sys, true, sys.wantsSens);
+  changed();
+}
+// Which time responses of one show: asked in a dialog, as a node editor has it. The inputs
+// of its closed loop are on the left, the outputs on the right: a link dragged from one to
+// one of the other side (or clicked, one then the other) is that response, and a link
+// clicked is taken away. The open loop's is a choice of its own, and so is the controller K.
+// `plot`: the time response it was carried onto, if it was (it is then shown, if it was not).
+function wiresDialog(sys, plot) {
+  if (document.querySelector("dialog[open]")) return;
+  // (The open loop's response, or the closed loop's: those linked in the node editor.)
+  // (Asked for one plot over time, `plot`, it is of the responses in that plot; else of all.)
+  const here = kindOf(plot) ? plot : null, all = wiresOf(sys);
+  const now = here && !timeOn(sys) ? { k: all.k, pairs: [], at: {} } : all, inHere = (key) => !here || placesOf(now, key).includes(here);
+  const pairs = new Set(now.pairs.filter((key) => key !== "open" && inHere(key)));
+  let k = controllerOf(sys, now.k) ? now.k : null, closed = pairs.size > 0 || !sys.time;
+  const box = el("dialog", "dialog wires-dialog"), form = el("form");
+  form.method = "dialog";
+  const head = el("h2");
+  head.innerHTML = ui.lineIcon(KIND_ICONS[kindOf(plot) || prefs.kind], 18) + "<span></span>";
+  head.lastChild.textContent = here ? `${titleOf(here)} for ${sys.label}` : `Time Responses of ${sys.label}`;
+  const say = el("p", "say");
+  // Open or closed loop; of the closed loop, the controller.
+  const ks = systems.filter((o) => o !== sys && o.rational);
+  const kRow = el("div"), kName = el("span", "lbl", "Controller K"), kPick = el("span");
+  const loopRow = el("div"), loopSeg = el("span", "seg");
+  loopRow.append(el("span", "lbl", "Loop"), loopSeg);
+  const loopBtn = (label, on, tip) => {
+    const b = el("button", "", label);
+    b.type = "button"; b.dataset.label = label; b.dataset.tip = tip;
+    b.onclick = () => { closed = on; draft = null; refresh(); };
+    return b;
+  };
+  const openBtn = loopBtn("Open Loop", false, `The response of ${sys.label} itself, without feedback`);
+  const closedTip = `Responses of a feedback loop around ${sys.label}, from an input to an output`;
+  const closedBtn = loopBtn("Closed Loop", true, closedTip);
+  loopSeg.append(openBtn, closedBtn);
+  kRow.append(kName, kPick);
+  const picker = ui.dropdown(kPick, {
+    label: "Controller K", most: 5,
+    face: () => ({ html: el("span", "", k || "1 (none)").outerHTML, tip: `The controller in the loop with ${sys.label}` }),
+    items: () => [
+      { label: "1 (none)", selected: !k, run: () => { k = null; refresh(); } },
+      ...ks.map((o) => ({ label: o.label, selected: k === o.label, run: () => { k = o.label; refresh(); } })),
+    ],
+  });
+  const pairsBox = el("div", "pairs");
+  pairsBox.append(loopRow, kRow);
+  // The nodes, and the links between them.
+  const graph = el("div", "wires"), lines = document.createElementNS(SVG, "svg"), ins = el("div", "col in"), outs = el("div", "col out");
+  lines.setAttribute("class", "links");
+  graph.append(lines, ins, outs);
+  const node = ([id, name, sym], side) => {
+    const b = el("button", "node " + side);
+    b.type = "button"; b.dataset.id = id;
+    b.innerHTML = `<span class="sym"></span><span class="name"></span><span class="port"></span>`;
+    b.querySelector(".sym").textContent = sym;
+    b.querySelector(".name").textContent = name;
+    return b;
+  };
+  for (const x of INPUTS) ins.append(node(x, "in"));
+  for (const x of OUTPUTS) outs.append(node(x, "out"));
+  const note = el("p", "note problem");
+  const buttons = el("div", "buttons"), cancel = el("button", "", "Cancel"), clear = el("button", "", "Clear"), go = el("button", "primary");
+  cancel.type = "button"; clear.type = "button"; go.type = "submit";
+  const goIcon = ui.lineIcon(KIND_ICONS[kindOf(plot) || prefs.kind]);
+  go.innerHTML = goIcon + "<span>Show</span>";
+  // (With every link taken away, it takes those that show out of the plots: if any do.)
+  const had = timeOn(sys) && curvesOf(sys).some((c) => inHere(c.key));
+  clear.dataset.tip = "Remove every link";
+  buttons.append(clear, cancel, go);
+  form.append(head, say, pairsBox, graph, note, buttons);
+  box.append(form);
+  document.body.append(box);
+  // Where a node's port is, in the graph.
+  const port = (b) => {
+    const g = graph.getBoundingClientRect(), r = b.querySelector(".port").getBoundingClientRect();
+    return [r.left + r.width / 2 - g.left, r.top + r.height / 2 - g.top];
+  };
+  const curve = ([x1, y1], [x2, y2]) => { const d = Math.max(40, Math.abs(x2 - x1) / 2); return `M${x1} ${y1}C${x1 + d} ${y1} ${x2 - d} ${y2} ${x2} ${y2}`; };
+  const nodeOf = (side, id) => graph.querySelector(`.node.${side}[data-id="${id}"]`);
+  let draft = null;
+  function refresh() {
+    picker && picker.show && picker.show();
+    openBtn.setAttribute("aria-pressed", !closed); closedBtn.setAttribute("aria-pressed", closed);
+    openBtn.disabled = !sys.time; closedBtn.disabled = !hasLoop(sys, null);
+    // (Why there is no closed loop to choose, where there is none: it says so.)
+    const R = sys.rational, why = !closedBtn.disabled ? "" : !R ? "it was sent as samples" : R.z.length > R.p.length ? "it has more zeros than poles" : "its closed loop could not be worked out";
+    closedBtn.dataset.tip = why ? `Not available for ${sys.label}: ${why}` : closedTip;
+    // (Of the open loop, nothing more to choose.)
+    kRow.hidden = graph.hidden = clear.hidden = !closed;
+    say.textContent = closed ? "Drag from an input to an output to plot its response. Click a link to remove it." : `The response of ${sys.label} itself, without feedback.${why ? ` The closed loop's responses are not available: ${why}.` : ""}`;
+    const none = closed && !pairs.size;
+    go.disabled = none && !had;
+    if (go.classList.contains("danger") !== (none && had)) {
+      go.className = none && had ? "danger" : "primary";
+      go.innerHTML = none && had ? ui.lineIcon(X_ICON) + "<span>Remove All</span>" : goIcon + "<span>Show</span>";
+    }
+    const K = controllerOf(sys, k), can = (key) => !!responseOf(sys, K, key);
+    lines.textContent = "";
+    if (!closed) { note.textContent = ""; return; }
+    const g = graph.getBoundingClientRect();
+    lines.setAttribute("width", g.width); lines.setAttribute("height", g.height);
+    for (const key of RESPONSES.slice(1)) {
+      if (!pairs.has(key)) continue;
+      const [i, o] = key.split(":"), d = curve(port(nodeOf("in", i)), port(nodeOf("out", o)));
+      const seen = document.createElementNS(SVG, "path"), hit = document.createElementNS(SVG, "path");
+      seen.setAttribute("d", d); seen.setAttribute("class", "link" + (can(key) ? "" : " cannot"));
+      hit.setAttribute("d", d); hit.setAttribute("class", "hit");
+      hit.dataset.tip = `${responseName(key)}: click to remove`;
+      hit.onpointerenter = () => seen.classList.add("going");
+      hit.onpointerleave = () => seen.classList.remove("going");
+      hit.onclick = () => { pairs.delete(key); ui.tip.hide && ui.tip.hide(); refresh(); };
+      lines.append(seen, hit);
+    }
+    if (draft) {
+      const p = document.createElementNS(SVG, "path");
+      const a = port(draft.from), b = draft.to ? port(draft.to) : draft.at;
+      p.setAttribute("d", draft.from.classList.contains("in") ? curve(a, b) : curve(b, a)); p.setAttribute("class", "link draft");
+      lines.append(p);
+    }
+    for (const b of graph.querySelectorAll(".node")) {
+      const id = b.dataset.id, side = b.classList.contains("in") ? "in" : "out";
+      b.classList.toggle("linked", [...pairs].some((key) => key !== "open" && key.split(":")[side === "in" ? 0 : 1] === id));
+      b.classList.toggle("armed", !!draft && draft.from === b);
+      b.classList.toggle("target", !!draft && draft.to === b);
+      b.dataset.tip = side === "in" ? `Drag to an output to plot the response to ${b.querySelector(".name").textContent}` : `Drag to an input to plot the ${b.querySelector(".name").textContent} it gives`;
+    }
+    const bad = [...pairs].filter((key) => !can(key));
+    note.textContent = bad.length ? `${bad.map(responseName).join(", ")}: not a time response that can be worked out${K || sys.rational ? "" : ` (${sys.label} is not rational)`}` : "";
+  }
+  // A link: dragged from a node to one of the other side, or clicked on one then the other.
+  const link = (a, b) => {
+    const [i, o] = a.classList.contains("in") ? [a, b] : [b, a];
+    pairs.add(`${i.dataset.id}:${o.dataset.id}`);
+  };
+  graph.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest(".node");
+    if (!b || e.button !== 0) return;
+    e.preventDefault();
+    if (draft && !draft.moved && draft.from !== b && draft.from.classList.contains("in") !== b.classList.contains("in")) { link(draft.from, b); draft = null; refresh(); return; }
+    const g = graph.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    draft = { from: b, to: null, at: [e.clientX - g.left, e.clientY - g.top], moved: false };
+    graph.setPointerCapture(e.pointerId);
+    const move = (m) => {
+      if (Math.hypot(m.clientX - x0, m.clientY - y0) > 4) draft.moved = true;
+      draft.at = [m.clientX - g.left, m.clientY - g.top];
+      const under = document.elementFromPoint(m.clientX, m.clientY), t = under && under.closest(".node");
+      draft.to = t && t.classList.contains("in") !== b.classList.contains("in") ? t : null;
+      refresh();
+    };
+    const up = () => {
+      graph.removeEventListener("pointermove", move); graph.removeEventListener("pointerup", up);
+      if (draft.to) { link(draft.from, draft.to); draft = null; }
+      else if (draft.moved) draft = null;   // (let go elsewhere: no link; a click arms it)
+      refresh();
+    };
+    graph.addEventListener("pointermove", move); graph.addEventListener("pointerup", up);
+    refresh();
+  });
+  box.addEventListener("keydown", (e) => { if (e.key === "Escape" && draft) { e.preventDefault(); draft = null; refresh(); } }, true);
+  clear.onclick = () => { pairs.clear(); draft = null; refresh(); };
+  cancel.onclick = () => box.close("");
+  form.onsubmit = (e) => { e.preventDefault(); box.close("ok"); };
+  box.onclose = () => {
+    ui.tip.hide && ui.tip.hide();
+    box.remove();
+    if (box.returnValue !== "ok") return;
+    const list = closed ? RESPONSES.filter((key) => pairs.has(key)) : ["open"], wants = sys.wantsWires || {};
+    // (Where each is: those that stay, where they were; a new one in this plot, or, asked
+    // for none, in the first of each kind; one taken out of this plot stays in the others.)
+    const at = {}, keep = new Set(list);
+    if (here) for (const key of now.pairs) {
+      const those = placesOf(now, key).filter((p) => p !== here || keep.has(key));
+      if (those.length) { keep.add(key); at[key] = those; }
+    }
+    for (const key of list) {
+      if (!now.pairs.includes(key)) { if (here) at[key] = [here]; }
+      else if (here) at[key] = [...new Set([...placesOf(now, key), here])];
+      else if (Array.isArray(now.at[key])) at[key] = now.at[key];
+    }
+    const every = RESPONSES.filter((key) => keep.has(key));
+    if (!Object.keys(at).length && (k || null) === (wants.k || null) && every.join() === (wants.pairs || [sys.time || !sys.rational ? "open" : "yc:y"]).join()) delete session.wires[sys.label];
+    else session.wires[sys.label] = { k, pairs: every, at };
+    if (plot && !isShown(sys) && list.length) { flag(session.shown, sys, true, !sys.hidden); setParts(sys, []); flag(session.sens, sys, false, sys.wantsSens); }
+    flag(session.time, sys, every.length > 0, sys.wantsTime);
+    changed();
+  };
+  box.showModal();
+  refresh();
+  go.focus();
+}
+
 // Another transfer function for the root locus: all of it in view.
 function setLocus(sys) {
-  if (!sys.locus) return;
-  session.locus = sys.label;
+  // (Without one: the root locus is of none.)
+  if (sys && !sys.locus) return;
+  session.locus = sys ? sys.label : "";
   rl.auto = true;
   saveSession();
   makeLocusLines();
@@ -1315,8 +1987,8 @@ function setLocus(sys) {
 
 // Fit the view of a plot to its curves again: all of them, as far as they are of interest.
 const decade = (v, up) => Math.pow(10, up ? Math.ceil(Math.log10(v) - 1e-9) + 1 : Math.floor(Math.log10(v) + 1e-9) - 1);
-function bodeSpan() {
-  const shown = shownIn("bode"), f = prefs.hz ? TAU : 1;
+function bodeSpan(shown = shownIn("bode")) {
+  const f = prefs.hz ? TAU : 1;
   if (!shown.length) return [0.1, 10];
   return [decade(Math.min(...shown.map((s) => s.span[0])) / f, false), decade(Math.max(...shown.map((s) => s.span[1])) / f, true)];
 }
@@ -1328,22 +2000,73 @@ const padded = (lo, hi, least, by = 0.07) => {
 };
 // (A delay turns the phase without end: only so many turns of it, from its highest, are fitted.)
 const TURNS = 3;
-function fitBode() {
-  const [x0, x1] = bodeSpan(), f = prefs.hz ? TAU : 1;
+// What of y the curves in a pane's view need (as a fit has it, of what is in view from left
+// to right only): of the Bode plot's gain or phase, and of a time response. Nothing, with
+// no curve in view.
+function followBode(pane) {
+  const phase = pane === bode.panes[1], x0 = pane.xr.start, x1 = pane.xr.end;
+  let lo = Infinity, hi = -Infinity;
+  // (Of the one held in view only, if it is in this plot and the option says so.)
+  const only = focused && option("focusY") && inPlot(focused, "bode") ? focused : null;
+  systems.forEach((sys, i) => {
+    if (!inPlot(sys, "bode") || !pane.lines[i] || (only && sys !== only)) return;
+    const { x, y } = pane.lines[i].source.data;
+    for (let j = 0; j < x.length; j++) {
+      const v = y[j];
+      if (x[j] < x0 || x[j] > x1 || !Number.isFinite(v)) continue;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  });
+  if (!(lo <= hi)) return null;
+  if (!phase) return padded(Math.max(Math.min(lo, 400), -400), Math.min(Math.max(hi, -400), 400), 20);
+  lo = Math.max(lo, hi - TURNS * 360);
+  return padded(Math.floor((lo + 1e-6) / 45) * 45, Math.ceil((hi - 1e-6) / 45) * 45, 90);
+}
+function followTime(pane) {
+  const x0 = pane.xr.start, x1 = pane.xr.end;
+  let lo = Infinity, hi = -Infinity, some = false;
+  if (!pane.curves) return null;
+  const lines = [...pane.curves.values()], only = focused && option("focusY") && lines.some((l) => l.on && l.sys === focused) ? focused : null;
+  for (const l of lines) {
+    if (!l.on || !l.points || (only && l.sys !== only)) continue;
+    const { t, y } = l.points;
+    for (let j = 0; j < t.length; j++) {
+      const v = y[j];
+      if (t[j] < x0 || t[j] > x1 || !Number.isFinite(v)) continue;
+      some = true;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  }
+  if (!some) return null;
+  // (Of the responses only: what goes in would keep a small one from showing.)
+  return padded(lo, hi, 1e-9 + 1e-3 * Math.max(Math.abs(lo), Math.abs(hi), 1e-300), 0.08);
+}
+const fitBode = () => fitFrequency(bode, shownIn("bode"), shownIn("bode"), 400);
+// (Of the sensitivities: the frequencies of their loops; how small S is far down is not of
+// interest beyond a point.)
+const fitSens = () => {
+  const loops = systems.filter((sys) => inSens(sys) && sensOf(sys));
+  fitFrequency(sens, loops, loops.flatMap((sys) => [sensOf(sys).s, sensOf(sys).t]), 80);
+};
+function fitFrequency(g, loops, curves, deep) {
+  const [x0, x1] = bodeSpan(loops), f = prefs.hz ? TAU : 1;
   let m0 = Infinity, m1 = -Infinity, p0 = Infinity, p1 = -Infinity;
-  for (const sys of shownIn("bode")) {
+  for (const sys of curves) {
     const us = grid(x0 * f, x1 * f, 600, sys.crit);
     for (let i = 0; i < us.length; i++) {
       sys.at(Math.exp(us[i]));
       const m = LM * DB, p = PH * DEG;
-      if (Number.isFinite(m)) { m0 = Math.min(m0, Math.max(m, -400)); m1 = Math.max(m1, Math.min(m, 400)); }
+      if (Number.isFinite(m)) { m0 = Math.min(m0, Math.max(m, -deep)); m1 = Math.max(m1, Math.min(m, 400)); }
       if (Number.isFinite(p)) { p0 = Math.min(p0, p); p1 = Math.max(p1, p); }
     }
   }
   p0 = Math.max(p0, p1 - TURNS * 360);
   if (p0 <= p1) { p0 = Math.floor((p0 + 1e-6) / 45) * 45; p1 = Math.ceil((p1 - 1e-6) / 45) * 45; }
-  bode.panes[0].set(x0, x1, ...padded(m0, m1, 20));
-  bode.panes[1].set(x0, x1, ...padded(p0, p1, 90));
+  if (g === sens && m0 <= m1) { m0 = Math.min(m0, -20); m1 = Math.max(m1, 6); }
+  g.panes[0].set(x0, x1, ...padded(m0, m1, 20));
+  g.panes[1].set(x0, x1, ...padded(p0, p1, 90));
 }
 // (The same scale along both axes, for the frame that the plot has now: the smaller of the
 // two is made longer about its middle.)
@@ -1371,43 +2094,62 @@ function fitNyquist() {
   const pane = nyq.panes[0];
   pane.set(...squared(pane, ...padded(x0, x1, 0.5, 0.1), ...padded(y0, y1, 0.5, 0.1)));
 }
+// The Nichols chart is fitted about the critical point that the loops pass: the turn of the
+// phase about it (−180° of it to each side), and the gain to ±60 dB, as far as the curves
+// are there. So a delay, which turns the phase on and on, or a gain that falls without end,
+// does not make the part by the critical point small. Which critical point is a loop's:
+// the one its phase is nearest to where its gain crosses 0 dB (or, if it never does, where
+// its gain is nearest to that).
+const NICHOLS_FIT = { turn: 180, gain: 60 };
 function fitNichols() {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  const found = [];
   for (const sys of shownIn("nic")) {
-    const us = grid(decade(sys.span[0], false), decade(sys.span[1], true), 1200, sys.crit);
+    const us = grid(decade(sys.span[0], false), decade(sys.span[1], true), 1200, sys.crit), found = [];
+    let turn = NaN, off = Infinity, least = Infinity, px = NaN, py = NaN;
     for (let i = 0; i < us.length; i++) {
       sys.at(Math.exp(us[i]));
       const x = PH * DEG, y = LM * DB;
       if (!Number.isFinite(y) || !Number.isFinite(x)) continue;
       found.push(x, y);
-      x1 = Math.max(x1, x);
+      // (A crossing of 0 dB between the point before and this one: how far its phase is
+      // from a critical point. Without one, the point nearest to 0 dB counts.)
+      if (px === px && (py < 0) !== (y < 0)) {
+        const xc = px + (x - px) * py / (py - y), k = Math.round((xc + 180) / 360), d = Math.abs(xc + 180 - 360 * k);
+        if (d < off) { off = d; turn = k; }
+      } else if (off === Infinity && Math.abs(y) < least) { least = Math.abs(y); turn = Math.round((x + 180) / 360); }
+      px = x; py = y;
     }
-  }
-  // (Of a phase that a delay turns on and on, the first turns from its highest count.)
-  for (let i = 0; i < found.length; i += 2) {
-    if (found[i] < x1 - (TURNS - 1) * 360) continue;
-    x0 = Math.min(x0, found[i]); y0 = Math.min(y0, Math.max(found[i + 1], -400)); y1 = Math.max(y1, Math.min(found[i + 1], 400));
+    if (turn !== turn) continue;
+    const c = -180 + 360 * turn, lo = c - NICHOLS_FIT.turn, hi = c + NICHOLS_FIT.turn;
+    for (let i = 0; i < found.length; i += 2) {
+      if (found[i] < lo || found[i] > hi) continue;
+      x0 = Math.min(x0, found[i]); x1 = Math.max(x1, found[i]);
+      y0 = Math.min(y0, Math.max(found[i + 1], -NICHOLS_FIT.gain)); y1 = Math.max(y1, Math.min(found[i + 1], NICHOLS_FIT.gain));
+    }
+    // (With the critical point and the margins that a loop should keep about it.)
+    x0 = Math.min(x0, c - 1.5 * prefs.need.pm); x1 = Math.max(x1, c + 1.5 * prefs.need.pm);
+    y0 = Math.min(y0, -1.5 * prefs.need.gm); y1 = Math.max(y1, 1.5 * prefs.need.gm);
   }
   if (!(x0 <= x1)) { x0 = -270; x1 = -90; y0 = -40; y1 = 40; }
   nic.panes[0].set(...padded(x0, x1, 90), ...padded(y0, y1, 20));
 }
 // A time response: from the start to where the slowest of them has done what it does.
 function fitTime(g) {
-  const those = systems.filter(inTime);
+  const those = tracesIn(g);
   let end = 0, y0 = 0, y1 = 0;
-  for (const sys of those) end = Math.max(end, horizonOf(sys.time, g.time));
+  const curves = those.map((r) => r.c);
+  for (const c of curves) end = Math.max(end, horizonOf(c.T, g.time));
   if (!(end > 0)) end = 10;
   // (Or as long as its settings say.)
   g.found = end;
   if (session.span[g.name] > 0) end = session.span[g.name];
   showSettings(g);
-  for (const sys of those) {
-    const pts = timePoints(sys.time, g.time, 0, end, 500);
+  for (const c of curves) {
+    const pts = timePoints(c.T, g.time, 0, end, 500);
     for (const v of pts.y) if (Number.isFinite(v)) { y0 = Math.min(y0, v); y1 = Math.max(y1, v); }
   }
   // (With what goes in, if that shows: the step's 1, the ramp as far as the time goes.)
-  if (those.length && prefs.input[g.time] !== false) y1 = Math.max(y1, g.time === "step" ? 1 : g.time === "ramp" ? end : 0);
+  if (those.length && option("inputs", g.name)) y1 = Math.max(y1, g.time === "step" ? 1 : g.time === "ramp" ? end : 0);
   g.panes[0].set(0, end, ...padded(y0, y1, 1e-9 + 1e-3 * Math.max(Math.abs(y0), Math.abs(y1), 1e-300), 0.08));
 }
 // The root locus: the poles and zeros show, and of the branches what is not far beyond them.
@@ -1433,8 +2175,9 @@ function fitLocus() {
   pane.set(...squared(pane, ...padded(x0, x1, far, 0.1), ...padded(y0, y1, far, 0.1)));
 }
 const laidOut = (g) => g.panes.every((p) => p.frame());
+const fittedY = (g) => { if (!session.ownY) return; for (const key of Object.keys(session.ownY)) if (key.startsWith(g.name + "|")) delete session.ownY[key]; };
 function fit(g, byUser) {
-  if (byUser) { g.auto = true; saveSession(); }
+  if (byUser) { g.auto = true; fittedY(g); saveSession(); }
   if (laidOut(g)) g.fit();
   invalidate();
 }
@@ -1447,7 +2190,7 @@ function resized(g) {
   if (!laidOut(g)) return;
   // (Only those two are fitted to their shape: the others have the same view at any size,
   // unless they show something else than when they were fitted last.)
-  const of = `${version}|${prefs.hz}|${systems.map((sys) => +isShown(sys) + 2 * inTime(sys)).join("")}|${session.span[g.name] || 0}`;
+  const of = `${version}|${prefs.hz}|${systems.map((sys) => +isShown(sys) + 2 * inTime(sys) + 4 * inSens(sys)).join("")}|${session.span[g.name] || 0}|${g.time ? tracesIn(g).map((r) => `${r.i}:${r.c.key}`).join() : ""}`;
   if (g.auto && (g === nyq || g === rl || g.fittedOf !== of)) { g.fittedOf = of; g.fit(); }
   invalidate();
 }
@@ -1509,6 +2252,14 @@ function kept(g, content, both) {
   return false;
 }
 
+// The values of a curve, of those that are far outside the view (a delay's phase at a
+// frequency far up) as far as a canvas can draw: beyond that they are not on the screen.
+function near(pane, v) {
+  const span = pane.yr.end - pane.yr.start, lo = pane.yr.start - 1e4 * span, hi = pane.yr.end + 1e4 * span;
+  for (let i = 0; i < v.length; i++) if (v[i] < lo) v[i] = lo; else if (v[i] > hi) v[i] = hi;
+  return v;
+}
+
 // Whether a curve shows, and how faint: told to BokehJS only when it is another than before
 // (told again, it goes through all the curve's points again, the same or not).
 function look(l, on, dim) {
@@ -1516,39 +2267,128 @@ function look(l, on, dim) {
   if (l.dim !== dim) { l.dim = dim; l.line.muted = dim; }
 }
 
+// The line of a time response's curve: the `n`th of its transfer function, in its colour,
+// the first as its own line is, the others each in another dash.
+function curveLine(pane, sys, i, c, n) {
+  const id = `${i}|${c.key}`;
+  let l = pane.curves.get(id);
+  if (!l) pane.curves.set(id, l = addLine(pane, { x: [], y: [] }, { line_color: sys.color, line_width: sys.width }));
+  l.key = c.key;
+  const order = [sys.style, ...Object.keys(DASHES).filter((d) => d !== sys.style)], dash = order[n % order.length];
+  if (l.dash !== dash) { l.dash = dash; l.line.glyph.line_dash = DASHES[dash]; l.line.muted_glyph.line_dash = DASHES[dash]; }
+  return l;
+}
+
 // Draw the curves for the views as they are now.
-function draw() {
+// ---- Plots that are on their way ------------------------------------------------------------
+// New transfer functions (the page opened, or Julia sent others) take a moment to work out.
+// Until a plot has its own, it says so: lit, what is in it blurred, "Loading Data" in its
+// middle (`.pane.loading`, with a `.loading-note`). They are said to be loading, the page
+// is left a moment to show that, and then they are worked out one with each frame.
+const LOADING = { wait: new Set() };
+function loadingAll() {
+  for (const g of groups) {
+    if (!places[g.name]) continue;
+    LOADING.wait.add(g);
+    if (!g.loadNote) {
+      g.loadNote = el("div", "loading-note");
+      g.loadNote.innerHTML = '<span><i class="spinner"></i>Loading Data</span>';
+      g.el.append(g.loadNote);
+    }
+    g.el.classList.add("loading");
+  }
+}
+function loaded(g) {
+  LOADING.wait.delete(g);
+  g.el.classList.remove("loading");
+  // (The next one, once this one shows.)
+  if (LOADING.wait.size) shownNext().then(invalidate);
+}
+// (Once the page has shown what it was told: a frame, or a moment in a tab that does not show.)
+const shownNext = () => new Promise((done) => { let did = false; const go = () => { if (!did) { did = true; done(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 120); });
+function draw() { return together(drawNow); }
+function drawNow() {
+  // (Plots that wait for what is worked out of new transfer functions, `LOADING`: one of
+  // them with each frame, so that each shows as soon as it is there, and the others say
+  // that they are on their way.)
+  // (A plot that shows again takes the time of those that its time range goes with.)
+  for (const g of groups) {
+    if (!g.time) continue;
+    const out = !laidOut(g), came = g.wasOut && !out;
+    g.wasOut = out;
+    if (!came) continue;
+    const peer = syncedWith(g.name).map(timeGroupOf).find((o) => o && !o.wasOut && places[o.name] && laidOut(o));
+    if (peer) { g.auto = false; sameTime(peer, peer.panes[0]); }
+  }
+  // (The root locus is of another now, as when its plot comes into the layout or goes.)
+  if (locusSystem() !== rl.sys) { makeLocusLines(); showList(); if (rl.auto && laidOut(rl)) rl.fit(); }
+  const loading = [...LOADING.wait][0] || null;
+  const ready = (g) => laidOut(g) && (!LOADING.wait.has(g) || g === loading);
+  // (A plot that was not there when a line was given another look: told now.)
+  for (const g of groups) if (g.relook && ready(g)) { for (const sys of g.relook) if (systems.includes(sys)) dress(g, sys, systems.indexOf(sys)); g.relook = null; }
   const f = prefs.hz ? TAU : 1;
   const alpha = (sys) => !!lit && lit !== sys;   // (whether it is dim: another one stands out)
-  const shows = `${version}|${prefs.hz}|${prefs.mirror}|${systems.map((sys) => (isShown(sys) ? partsOf(sys).join("") + +inMargins(sys) : "-")).join("|")}`;
-  if (laidOut(bode)) {
+  const shows = `${version}|${prefs.hz}|${prefs.mirror}|${systems.map((sys) => PARTS.map((p) => +inPlot(sys, p)).join("") + +inMargins(sys)).join("|")}`;
+  if (ready(bode)) {
     const [mag, phase] = bode.panes, width = mag.frame().width, same = kept(bode, shows, false);
     systems.forEach((sys, i) => {
       const on = inPlot(sys, "bode");
       for (const pane of bode.panes) { look(pane.lines[i], on, alpha(sys)); }
       if (!on || same) return;
       const pts = bodePoints(sys, mag.xr.start, mag.xr.end, width, f);
-      mag.lines[i].source.data = { x: pts.x, y: pts.m };
-      phase.lines[i].source.data = { x: pts.x, y: pts.p };
+      mag.lines[i].source.data = { x: pts.x, y: near(mag, pts.m) };
+      phase.lines[i].source.data = { x: pts.x, y: near(phase, pts.p) };
     });
     // (The margins are where they are whatever the view: told again only for other ones.)
-    const marked = `${version}|${prefs.hz}`, again = bode.marked !== marked;
+    const marked = `${version}|${prefs.hz}|${WORKER.told}`, again = bode.marked !== marked;
     bode.marked = marked;
     systems.forEach((sys, i) => {
-      const on = inPlot(sys, "bode") && prefs.margins !== false && !!sys.margins && inMargins(sys);
+      const on = inPlot(sys, "bode") && prefs.margins !== false && inMargins(sys) && known(sys) && !!sys.margins;
       [[mag, "gm"], [phase, "pm"]].forEach(([pane, which]) => {
         const m = pane.marks[i];
-        look(m.all, on, alpha(sys)); look(m.main, on, alpha(sys));
+        look(m.all, on, alpha(sys)); look(m.main, on, alpha(sys)); look(m.caps, on, alpha(sys));
         if (!again || !sys.margins) return;
         const data = (every) => { const list = every.filter((c) => c.w > 0 && Number.isFinite(c.w)); return { x: list.map((c) => c.w / f), y0: list.map((c) => c.ref), y1: list.map((c) => c.at) }; };
-        m.all.source.data = data(sys.margins.all ? sys.margins.all[which] : []);
-        m.main.source.data = data(sys.margins[which] && sys.margins[which].ref !== undefined ? [sys.margins[which]] : []);
+        // (The one of the table is not dotted too.)
+        const main = sys.margins[which] && sys.margins[which].ref !== undefined ? [sys.margins[which]] : [];
+        m.all.source.data = data(sys.margins.all ? sys.margins.all[which].filter((c) => !main.includes(c)) : []);
+        const d = data(main);
+        m.main.source.data = d;
+        m.caps.source.data = { x: [...d.x, ...d.x], y: [...d.y0, ...d.y1] };
       });
+    });
+    for (const pane of bode.panes) pane.follow();
+    degreeTicks(phase, phase.yaxis, phase.ygrid, phase.yr.start, phase.yr.end, "y");
+  }
+  if (ready(sens)) {
+    const [mag, phase] = sens.panes, width = mag.frame().width;
+    sens.el.querySelector(".hint").hidden = systems.some(inSens);
+    const same = kept(sens, `${version}|${prefs.hz}|${systems.map((sys) => +inSens(sys)).join("")}`, false);
+    systems.forEach((sys, i) => {
+      const on = inSens(sys), pair = on ? sensOf(sys) : null;
+      for (const pane of sens.panes) for (const k of [0, 1]) look(pane.lines[2 * i + k], !!pair, alpha(sys));
+      if (!pair || same) return;
+      [pair.s, pair.t].forEach((x, k) => {
+        const pts = bodePoints(x, mag.xr.start, mag.xr.end, width, f);
+        mag.lines[2 * i + k].source.data = { x: pts.x, y: near(mag, pts.m) };
+        phase.lines[2 * i + k].source.data = { x: pts.x, y: near(phase, pts.p) };
+      });
+    });
+    // (The lines of the loop's poles and zeros in the right half plane.)
+    for (const pane of sens.panes) systems.forEach((sys, i) => {
+      for (const kind of ["unstable", "nonminimum"]) {
+        const r = pane.roots[i][kind], on = inSens(sys) && option(kind) && r.list.length > 0;
+        look(r, on, alpha(sys));
+        const span = pane.yr.end - pane.yr.start, of = `${f}|${pane.yr.start}|${pane.yr.end}`;
+        if (!on || r.of === of) continue;
+        r.of = of;
+        r.source.data = { x: r.list.map((q) => q.w / f), y0: r.list.map(() => pane.yr.start - span), y1: r.list.map(() => pane.yr.end + span) };
+      }
     });
     degreeTicks(phase, phase.yaxis, phase.ygrid, phase.yr.start, phase.yr.end, "y");
   }
   for (const g of [nyq, nic]) {
-    if (!laidOut(g)) continue;
+    if (!ready(g)) continue;
     const pane = g.panes[0], same = kept(g, shows, true);
     systems.forEach((sys, i) => {
       const on = inPlot(sys, g.name), l = pane.lines[i];
@@ -1561,7 +2401,7 @@ function draw() {
       if (l.mirror && prefs.mirror) l.mirror.source.data = { x: pts.x, y: pts.y.map((v) => -v) };
     });
   }
-  if (laidOut(rl)) {
+  if (ready(rl)) {
     const pane = rl.panes[0];
     if (rl.sys && !kept(rl, `${version}|${rl.sys.label}`, true)) {
       const L = rl.sys.locus, s = rl.sets = locusPoints(L, pane);
@@ -1581,19 +2421,32 @@ function draw() {
   }
   for (const g of groups) {
     if (!g.time) continue;
-    g.el.querySelector(".hint").hidden = systems.some(inTime);
-    if (!laidOut(g)) continue;
-    const pane = g.panes[0], width = pane.frame().width, same = kept(g, `${version}|${systems.map((sys) => +inTime(sys)).join("")}`, false);
-    systems.forEach((sys, i) => {
-      const on = inTime(sys), l = pane.lines[i];
-      look(l, on, alpha(sys));
-      if (!on) { l.points = null; return; }
-      if (same) return;
+    const traces = tracesIn(g);
+    g.el.querySelector(".hint").hidden = traces.length > 0;
+    if (!ready(g)) continue;
+    syncMark(g, g.panes[0]);
+    const pane = g.panes[0], width = pane.frame().width, same = kept(g, `${version}|${traces.map((r) => `${r.i}:${r.c.key}:${r.sys.curves.of}`).join("|")}`, false);
+    const used = new Set(), held = !!focused && traces.some((r) => r.sys === focused);
+    for (const { sys, i, c, n } of traces) {
+      const l = curveLine(pane, sys, i, c, n);
+      used.add(l);
+      l.sys = sys; l.curve = c;
+      // (Dim while another response stands out: the one pointed at in a plot over time,
+      // else those of the transfer function that does.)
+      // (In that plot: the other plots over time are left as they are.)
+      // (With one held in view, a plot that has none of its responses is left as it is too:
+      // there is nothing in it to stand out. And what the mouse does in another plot over
+      // time changes nothing here, whether it is near a curve there or not.)
+      const here = litTrace && litTrace.plot === g.name;
+      look(l, true, here ? !(litTrace.sys === sys && litTrace.key === c.key) : focused ? held && sys !== focused : litTrace ? false : alpha(sys));
+      if (same && l.points) continue;
       // (Two to a pixel, and half a view more at each side, for a pan.)
-      const span = pane.xr.end - pane.xr.start, pts = l.points = timePoints(sys.time, g.time, pane.xr.start - span / 2, pane.xr.end + span / 2, 4 * Math.ceil(width));
+      const span = pane.xr.end - pane.xr.start, pts = l.points = timePoints(c.T, g.time, pane.xr.start - span / 2, pane.xr.end + span / 2, 4 * Math.ceil(width));
       l.source.data = { x: pts.t, y: pts.y };
-    });
-    const input = g.input, on = prefs.input[g.time] !== false && systems.some(inTime);
+    }
+    for (const l of pane.curves.values()) if (!used.has(l)) { look(l, false, false); l.points = null; l.sys = null; }
+    pane.follow();
+    const input = g.input, on = option("inputs", g.name) && traces.length > 0;
     if (input.line.visible !== on) input.line.visible = on;
     // (Drawn to beyond the view, each time that has become another.)
     const of = `${pane.xr.end}|${pane.yr.end}`;
@@ -1603,39 +2456,29 @@ function draw() {
       input.source.data = g.time === "imp" ? { x: [0, 0], y: [0, high] } : g.time === "step" ? { x: [0, 0, far], y: [0, 1, 1] } : { x: [0, far], y: [0, far] };
     }
   }
-  if (laidOut(nic)) {
+  if (ready(nic)) {
     const pane = nic.panes[0];
     degreeTicks(pane, pane.xaxis, pane.xgrid, pane.xr.start, pane.xr.end, "x");
-    // The grid, for each turn of the phase that shows (not for so many that it is all lines).
+    // The grid, in the place of the plot's own (see paintGrid).
     const first = Math.floor(pane.xr.start / 360) + 1, last = Math.ceil(pane.xr.end / 360);
-    const some = prefs.grid && last - first < 4, need = prefs.need, turns = `${first}:${last}:${some}:${need.show}:${need.gm}:${need.pm}`;
+    const some = prefs.grid, need = prefs.need, turns = `${first}:${last}:${need.show}:${need.gm}:${need.pm}`;
     if (nic.need.visible !== need.show) nic.need.visible = need.show;
-    if (nic.grid.visible !== some) nic.grid.visible = some;
-    // (The chart's grid is in the place of the plot's own, not over it.)
     for (const own of [pane.xgrid, pane.ygrid]) if (own.visible !== !some) own.visible = !some;
-    for (const names of nic.labels) if (names.visible !== (some && last - first < 3)) names.visible = some && last - first < 3;
+    if (nic.gridWas !== some) { nic.gridWas = some; pane.view.request_paint(); }
     if (turns !== nic.turns) {
       nic.turns = turns;
-      const xs = [], ys = [], px = [], color = [], alpha = [], names = [0, 1].map(() => ({ x: [], y: [], text: [] }));
-      for (let k = first; k <= last && some; k++) {
-        for (let i = 0; i < nicholsGrid.xs.length; i++) {
-          xs.push(nicholsGrid.xs[i].map((v) => v + 360 * k)); ys.push(nicholsGrid.ys[i]);
-          color.push(nic.colors.line[+nicholsGrid.phase[i]]); alpha.push(nic.colors.alpha[+nicholsGrid.phase[i]]);
-        }
-        for (const l of nicholsGrid.labels) { const to = names[+!!l.phase]; to.x.push(l.x + 360 * k); to.y.push(l.y); to.text.push(l.text); }
-      }
+      const px = [];
       for (let k = first - 1; k <= last + 1 && last - first < 40; k++) px.push(-180 + 360 * k);
       nic.needSource.data = { left: px.map((x) => x - need.pm), right: px.map((x) => x + need.pm), bottom: px.map(() => -need.gm), top: px.map(() => need.gm) };
-      nic.gridSource.data = { xs, ys, color, alpha };
-      nic.labelSources.forEach((source, kind) => { source.data = names[kind]; });
       nic.pointSource.data = { x: px, y: px.map(() => 0) };
     }
   }
   settle();
   if (nyq.circle.visible !== prefs.circle) nyq.circle.visible = prefs.circle;
   const hz = prefs.hz ? "Frequency (Hz)" : "Frequency (rad/s)";
-  if (bode.panes[1].xaxis.axis_label !== hz) bode.panes[1].xaxis.axis_label = hz;
+  for (const g of [bode, sens]) if (g.panes[1].xaxis.axis_label !== hz) g.panes[1].xaxis.axis_label = hz;
   pointed();
+  if (loading) loaded(loading);
 }
 
 // ---- What is pointed at ---------------------------------------------------------------
@@ -1653,8 +2496,18 @@ function listen(pane) {
     pointed();
   });
   // (The curve that was pointed at when the button went down: the one that a menu is of.)
-  let picked = null;
-  stage.addEventListener("pointerdown", () => { picked = litBy === "plot" ? lit : null; pointer = null; pointed(); });
+  let picked = null, trace = null;
+  stage.addEventListener("pointerdown", (e) => {
+    trace = null;
+    picked = litBy === "plot" || litBy === "focus" ? lit : null;
+    // (In a time response: the curve nearest the mouse, of the one held in view if one is.)
+    if (pane.group.time) { const r = stage.getBoundingClientRect(); trace = timeTraceAt(pane, e.clientX - r.left, e.clientY - r.top); picked = (trace && trace.sys) || (focused && inTime(focused) ? focused : null); }
+    // A middle click holds the curve that stands out in view, or lets the one that is go.
+    if (e.button === 1) { e.preventDefault(); setFocus(focused ? null : picked); return; }
+    pointer = null; pointed();
+  });
+  // (Not the browser's scrolling by the middle button.)
+  stage.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
   stage.addEventListener("pointerleave", () => { if (pointer && pointer.pane === pane) { pointer = null; pointed(); } });
   stage.addEventListener("dblclick", () => fit(pane.group, true));
   // (Before BokehJS gets it, which keeps it to itself.)
@@ -1662,17 +2515,115 @@ function listen(pane) {
     e.preventDefault(); e.stopPropagation();
     const g = pane.group, one = !!prefs.split.plot, parted = PARTS.includes(g.name);
     ui.openMenu(e.clientX, e.clientY, [
+      ...(focused ? [{ label: `Let Go of ${focused.label} (Middle Click)`, icon: UNFOCUS_ICON, run: () => setFocus(null) }]
+        : picked ? [((sys) => ({ label: `Hold ${sys.label} in View (Middle Click)`, icon: FOCUS_ICON, run: () => setFocus(sys) }))(picked)] : []),
       // (The same as the list's eye, held, sets: which plots a transfer function shows in.)
       ...(parted && picked && inPlot(picked, g.name) ? [{ label: `Hide ${picked.label} in This Plot`, icon: EYE_OFF_ICON, run: ((sys) => () => setPart(sys, g.name, false))(picked) }] : []),
+      // (Of a time response: which of them, asked again in its dialog.)
+      ...(g.time && picked ? [{ label: `Edit Time Responses of ${picked.label}…`, icon: KIND_ICONS[g.time], run: ((sys) => () => wiresDialog(sys, g.name))(picked) }] : []),
+      // (And the one under the mouse taken out of this plot.)
+      ...(g.time && trace && trace.key ? [((sys, key) => ({ label: `Remove ${responseName(key)} of ${sys.label}`, icon: X_ICON, danger: true, run: () => placeTrace(sys, key, g.name, null) }))(trace.sys, trace.key)] : []),
       { label: "Fit This Plot", icon: FIT_ICON, run: () => fit(g, true) },
-      { label: "Fit All Plots (F)", icon: FIT_ICON, run: fitAll },
-      ...(one ? [] : [
-        { label: "Show Only This Plot", icon: ONLY_ICON, run: () => setLayout(g.name) },
-        { label: "Hide This Plot", icon: X_ICON, run: () => setSplit(without(prefs.split, g.name)) },
-      ]),
-      { label: "Default Plots (1)", icon: PLOTS_ICON, run: () => setLayout("default") },
+      ...(one ? [] : [{ label: "Show Only This Plot", icon: ONLY_ICON, run: () => setLayout(g.name) }]),
     ]);
   }, true);
+}
+
+// The transfer function whose curve in a time response is nearest (x, y) of its stage, up or
+// down at that time, within reach of the mouse.
+const timeCurveAt = (pane, x, y) => { const at = timeTraceAt(pane, x, y); return at && at.sys; };
+// (The same, with which of its responses that curve is: { sys, key }.)
+// How far the point x, y of the stage is from a response's curve, in pixels, if it is
+// within `reach` of it (else more than that): from the pieces of the curve themselves, to
+// either side as far as `reach`. (Not from the curve's slope at the mouse's time: at a crest
+// of a response that swings fast, that says the curve is far, with the next swing a pixel away.)
+function awayFrom(pane, pts, x, y, reach) {
+  const f = pane.frame(), t = pts.t, n = t.length;
+  if (!f || n < 2) return Infinity;
+  const x0 = pane.xr.start, ax = f.width / (pane.xr.end - x0), y1 = pane.yr.end, ay = f.height / (y1 - pane.yr.start);
+  const t0 = x0 + (x - reach - f.left) / ax, t1 = x0 + (x + reach - f.left) / ax;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (t[mid] <= t0) lo = mid; else hi = mid; }
+  let best = Infinity, px = f.left + (t[lo] - x0) * ax, py = f.top + (y1 - pts.y[lo]) * ay;
+  for (let j = lo + 1; j < n; j++) {
+    const qx = f.left + (t[j] - x0) * ax, qy = f.top + (y1 - pts.y[j]) * ay;
+    if (Number.isFinite(py) && Number.isFinite(qy)) {
+      const dx = qx - px, dy = qy - py, len = dx * dx + dy * dy;
+      const s = len > 0 ? clamp(((x - px) * dx + (y - py) * dy) / len, 0, 1) : 0;
+      const d = Math.hypot(px + s * dx - x, py + s * dy - y);
+      if (d < best) best = d;
+    }
+    px = qx; py = qy;
+    if (t[j] > t1) break;
+  }
+  return best;
+}
+function timeTraceAt(pane, x, y, reach = 28, prefer = null) {
+  const t = pane.dx(x);
+  let best = null;
+  for (const l of pane.curves.values()) {
+    const pts = l.points;
+    if (!pts || !l.sys || !(t >= pts.t[0] && t <= pts.t[pts.t.length - 1])) continue;
+    let lo = 0, hi = pts.t.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts.t[mid] <= t) lo = mid; else hi = mid; }
+    const v = pts.y[lo] + (pts.y[hi] - pts.y[lo]) * (pts.t[hi] > pts.t[lo] ? (t - pts.t[lo]) / (pts.t[hi] - pts.t[lo]) : 0);
+    // (How far from the curve, not only up or down.)
+    const d = Math.min(Math.abs(pane.sy(v) - y), awayFrom(pane, pts, x, y, reach));
+    if (!Number.isFinite(d) || d >= reach) continue;
+    // (The one that stands out, if it is within reach: it is the one that is meant.)
+    if (prefer && prefer.sys === l.sys && prefer.key === l.key) return { d, sys: l.sys, key: l.key, curve: l.curve };
+    if (!best || d < best.d) best = { d, sys: l.sys, key: l.key, curve: l.curve };
+  }
+  return best;
+}
+// A response is carried from its plot over time to another one, by its curve: it goes out
+// of the one and into the other. Over a plot it says what letting go does; Escape puts it
+// down where it was.
+function carryTrace(g, sys, key, curve, e) {
+  const x0 = e.clientX, y0 = e.clientY, work = $("work"), name = `${curve.name} of ${sys.label}`;
+  let chip = null, drop = null, into = null;
+  document.body.classList.add("carrying");
+  tip.hide(); pointer = null;
+  const end = (to) => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", cancel);
+    window.removeEventListener("keydown", esc, true);
+    document.body.classList.remove("carrying");
+    if (chip) { chip.remove(); drop.remove(); }
+    if (to) placeTrace(sys, key, g.name, to); else pointed();
+  };
+  const move = (m) => {
+    if (!chip) {
+      if (Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
+      chip = el("div", "carried");
+      chip.append(ui.keyDot(sys.color), el("span", "", name));
+      drop = el("div", "drop into");
+      drop.append(el("span", "say"));
+      drop.hidden = true;
+      document.body.append(chip);
+      work.append(drop);
+    }
+    chip.style.left = m.clientX + 12 + "px"; chip.style.top = m.clientY + 14 + "px";
+    const r = work.getBoundingClientRect(), x = m.clientX - r.left, y = m.clientY - r.top;
+    const hit = Object.entries(places).find(([plot, p]) => plot !== g.name && x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h);
+    into = null;
+    if (hit) {
+      const [plot, p] = hit, there = placesOf(wiresOf(sys), key).includes(plot), can = !!kindOf(plot);
+      Object.assign(drop.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px" });
+      drop.classList.toggle("cannot", !can);
+      drop.firstChild.textContent = !can ? "A time response goes into a plot over time" : there ? `${name} is here: take it out of the other plot` : `Move ${name} here`;
+      if (can) into = plot;
+    }
+    drop.hidden = !hit;
+  };
+  const up = () => end(into);
+  const cancel = () => end(null);
+  const esc = (k) => { if (k.key === "Escape") { k.preventDefault(); k.stopPropagation(); end(null); } };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", cancel);
+  window.addEventListener("keydown", esc, true);
 }
 
 function clearMarks() {
@@ -1681,22 +2632,23 @@ function clearMarks() {
 }
 // A dot on a curve, at a point of the data (if that is in the plot's view, and the plot shows).
 // With `value`, the plot is not the one pointed at: a small tip by the dot says the value.
-function mark(pane, x, y, sys, value) {
+function mark(pane, x, y, sys, value, title) {
   const fr = pane.frame(), color = sys.color;
   if (!fr) return;
   const px = pane.sx(x), py = pane.sy(y);
   if (!(px >= fr.left && px <= fr.left + fr.width && py >= fr.top && py <= fr.top + fr.height)) return;
   // (Rows: all that the plot's own tip would say of the point, under the name.)
-  if (value) { const r = pane.stage.getBoundingClientRect(), whole = Array.isArray(value); tip.mark(r.left + px, r.top + py, whole ? value : [[named(sys), value]], whole ? named(sys) : null); }
+  if (value) { const r = pane.stage.getBoundingClientRect(), whole = Array.isArray(value); tip.mark(r.left + px, r.top + py, whole ? value : [[named(sys), value]], whole ? title || named(sys) : null); }
   const c = document.createElementNS(SVG, "circle");
   c.setAttribute("cx", px); c.setAttribute("cy", py); c.setAttribute("r", 4.5); c.setAttribute("fill", color);
   pane.over.appendChild(c);
 }
-// The line of a frequency (as the axis has it) across both parts of the Bode plot.
-function frequencyLine(x) {
-  for (const pane of bode.panes) {
+// The line of a frequency (as the axis has it) across both parts of the Bode plot, and of the
+// sensitivity plot (with Sync on, or the one pointed at).
+function frequencyLine(x, from) {
+  for (const pane of [bode, sens].filter((g) => g === from || prefs.sync).flatMap((g) => g.panes)) {
     const f = pane.frame();
-    if (!f) return;
+    if (!f) continue;
     const px = pane.sx(x);
     if (!(px >= f.left && px <= f.left + f.width)) continue;
     const line = document.createElementNS(SVG, "line");
@@ -1720,7 +2672,27 @@ function markAt(sys, w, where, from, sign = 1) {
     mark(bode.panes[0], x, lm * DB, sys, rows);
     mark(bode.panes[1], x, ph * DEG, sys, rows);
   }
+  // (In the sensitivity plot, a dot on S and on T: by the gain's, what its own tip says.)
+  const pair = where.includes(sens) && inSens(sys) && sensOf(sys);
+  if (pair) for (const which of ["s", "t"]) {
+    pair[which].at(w);
+    const m = LM * DB, p = PH * DEG;
+    mark(sens.panes[0], x, m, sys, from === sens ? null : sensRows(sys, which, w), sensName(sys, which));
+    mark(sens.panes[1], x, p, sys);
+  }
 }
+// What the sensitivity plot's tip says of S or T of a loop at a frequency.
+function sensRows(sys, which, w) {
+  sensOf(sys)[which].at(w);
+  return [["Frequency", frequency(w)], ["Magnitude", `${num(LM * DB)} dB`], ["Phase", `${num(PH * DEG)}°`]];
+}
+const sensName = (sys, which) => {
+  const s = el("span", "tag");
+  s.append(keyDot(sys.color), which === "s" ? `S = 1 / (1 + ${sys.label})` : `T = ${sys.label} / (1 + ${sys.label})`);
+  return s;
+};
+// A pole or zero, as a number.
+const root = (r) => (r.im ? `${num(r.re, 3)} ± ${num(r.im, 3)}j` : num(r.re, 3));
 // What a tip says of a transfer function at a frequency: in the Nyquist plot also where the
 // point is, and how often the curve has gone around −1 by then, and does in all.
 function pointRows(sys, w, sign, nyquist) {
@@ -1774,12 +2746,59 @@ function around(sys, w) {
 // (In the unit that the Bode plot's axis has: rad/s, or Hz if the View menu says so.)
 const frequency = (w, sign = 1) => (prefs.hz ? `${num(sign * w / TAU)} Hz` : `${num(sign * w)} rad/s`);
 const named = (sys) => { const s = el("span", "tag"); s.append(keyDot(sys.color), sys.label); return s; };
-const nothingPointed = () => { tip.hide("plot"); if (litBy === "plot") light(null); };
+// (A curve of a time response: of which transfer function, and which response of it, with
+// the controller it is with.)
+const curveName = (sys, c) => {
+  const s = named(sys), K = sys.curves && sys.curves.K;
+  s.append(el("span", "what", `${c.name}${K && c.key !== "open" ? ` (K = ${K.label})` : ""}`));
+  return s;
+};
+const nothingPointed = () => { tip.hide("plot"); if (litTrace) { litTrace = null; invalidate(); } if (litBy === "plot") light(null); };
 
-// With Sync on, what is pointed at in one plot shows in the others too: the frequency under
+// With Tooltips on (`prefs.sync`), what is pointed at in one plot shows in the others too: the frequency under
 // the mouse in the Bode plot is a dot on every curve of the other two, and the point of a
 // curve there is a dot on that curve in the other plots, on the line of its frequency.
+// What the tip is of does not change with every pixel that the mouse moves. The curve that
+// stands out keeps doing so while the mouse is within `reach` pixels of it. Another one
+// takes its place only when it is clearly nearer (by `stick` pixels, or less than half as
+// far) and has been so for `dwell` milliseconds: so the mouse can follow a curve, a little
+// off it, across the others without the tip going to each that it crosses, and to have
+// another one it is moved onto that and left there for a moment (or away from the first,
+// out of its reach, which is at once). On the Nichols chart's grid, a curve is taken up
+// only from `take` pixels (a contour does not take the tip from the curve that has it), and
+// a contour that is pointed at stays so within `contour` pixels, unless a curve is right there.
+const HOLD = { stick: 5, reach: 28, take: 14, contour: 10, dwell: 300, on: 6 };
+// Of the nearest curve (`best`) and the one that stands out by now (`mine`), each { d: how
+// far in pixels, … }: the one that the tip is of.
+let rival = null;   // { sys, since, timer }: the one that is clearly nearer, and since when
+function steady(best, mine) {
+  const wins = mine && best && mine.sys !== best.sys && (best.d < mine.d - HOLD.stick || (mine.d > 3 && best.d < 0.4 * mine.d));
+  if (!wins || mine.d > HOLD.reach) {
+    if (rival) { clearTimeout(rival.timer); rival = null; }
+    return wins || !mine ? best : mine.sys === best.sys ? best : mine;
+  }
+  const now = performance.now();
+  if (!rival || rival.sys !== best.sys) {
+    if (rival) clearTimeout(rival.timer);
+    // (Looked at again when it has been long enough, though the mouse may rest by then.)
+    rival = { sys: best.sys, since: now, timer: setTimeout(pointed, HOLD.dwell + 5) };
+  }
+  if (now - rival.since < HOLD.dwell) return mine;
+  rival = null;
+  return best;
+}
+let hotContour = null;
 function pointed() {
+  hotContour = null;
+  pointedAt();
+  // (The contour of the Nichols chart's grid that is pointed at, if another than before.)
+  const was = GRID.hot, now = hotContour;
+  if ((was && was.kind) !== (now && now.kind) || (was && was.value) !== (now && now.value)) {
+    GRID.hot = now;
+    if (nic.panes[0].view) nic.panes[0].view.request_paint();
+  }
+}
+function pointedAt() {
   clearMarks();
   const at = pointer, fr = at && at.pane.frame();
   if (!fr || !ui.menusClosed() || at.x < fr.left || at.x > fr.left + fr.width || at.y < fr.top || at.y > fr.top + fr.height) {
@@ -1787,11 +2806,15 @@ function pointed() {
     return;
   }
   const shown = shownSystems(), others = prefs.sync ? groups : [at.pane.group];
+  if (!at.pane.group.time && litTrace) { litTrace = null; invalidate(); }
   if (at.pane.group.time) {
-    // A time: what each response is then, also in the other time responses that show.
-    if (litBy === "plot") light(null);
+    // A time: what each response is then, also in the other time responses that show. The
+    // response nearest the mouse stands out, the others dim; near enough, it can be carried
+    // to another plot over time.
     const t = at.pane.dx(at.x), rows = [];
-    for (const g of prefs.sync ? groups.filter((o) => o.time) : [at.pane.group]) {
+    let best = null, mine = null;
+    // (Of this plot only: another plot over time is of other responses, at times of its own.)
+    for (const g of [at.pane.group]) {
       const pane = g.panes[0], f = pane.frame();
       if (!f) continue;
       if (g === at.pane.group) {
@@ -1799,49 +2822,95 @@ function pointed() {
         line.setAttribute("x1", at.x); line.setAttribute("x2", at.x); line.setAttribute("y1", f.top); line.setAttribute("y2", f.top + f.height);
         pane.over.appendChild(line);
       }
-      systems.forEach((sys, i) => {
-        const pts = pane.lines[i] && pane.lines[i].points;
-        if (!pts || !inTime(sys)) return;
+      for (const l of pane.curves.values()) {
+        const pts = l.points, sys = l.sys;
+        if (!pts || !sys || !inTime(sys) || (focused && sys !== focused)) continue;
         // (Read between the two points of the line around it.)
         let lo = 0, hi = pts.t.length - 1;
-        if (!(t >= pts.t[lo] && t <= pts.t[hi])) return;
+        if (!(t >= pts.t[lo] && t <= pts.t[hi])) continue;
         while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts.t[mid] <= t) lo = mid; else hi = mid; }
         const v = pts.y[lo] + (pts.y[hi] - pts.y[lo]) * (pts.t[hi] > pts.t[lo] ? (t - pts.t[lo]) / (pts.t[hi] - pts.t[lo]) : 0);
-        if (!Number.isFinite(v)) return;
-        if (g === at.pane.group) rows.push([named(sys), num(v)]);
-        mark(pane, t, v, sys, g === at.pane.group ? null : num(v));
-      });
+        if (!Number.isFinite(v)) continue;
+        if (g === at.pane.group) {
+          const row = [curveName(sys, l.curve), num(v)], dot = () => mark(pane, t, v, sys, null);
+          // (How far from the curve, not only up or down: a steep one is near where it is.)
+          // (But one that the mouse is on, right over or under it at this time, comes before
+          // one that only passes close by: a response that swings so fast that it fills the
+          // plot is close by everywhere, and would take the tip from any other that is
+          // followed across it.)
+          const up = Math.abs(pane.sy(v) - at.y), by = Math.min(up, awayFrom(pane, pts, at.x, at.y, HOLD.reach));
+          const d = up <= HOLD.on ? up : HOLD.on + 2 + by, id = `${sys.label}|${l.key}`;
+          if (Number.isFinite(d) && (!best || d < best.d)) best = { d, sys: id, of: sys, key: l.key, row, dot };
+          if (Number.isFinite(d) && litTrace && litTrace.sys === sys && litTrace.key === l.key) mine = { d, sys: id, of: sys, key: l.key, row, dot };
+          continue;
+        }
+        mark(pane, t, v, sys, num(v));
+      }
     }
+    best = steady(best, mine);
+    // (The tip and the dot are of one response: the one that stands out, else the nearest.)
+    if (best) { rows.push(best.row); best.dot(); }
+    if (best && best.d > HOLD.reach) best = null;
+    lightTrace(best ? { sys: best.of, key: best.key, plot: at.pane.group.name } : null);
     if (rows.length) tip.at(at.cx, at.cy, "plot", `${num(t)} s`, rows); else tip.hide("plot");
     return;
   }
   if (at.pane.group === bode) {
     // At the frequency under the mouse, the curve that is nearest to it (up or down, in the
     // part that the mouse is in): it stands out, and the tips are of it alone.
-    const x = at.pane.dx(at.x), w = x * (prefs.hz ? TAU : 1), phase = at.pane === bode.panes[1];
-    let best = null;
-    for (const sys of shownIn("bode")) {
+    const x = at.pane.dx(at.x), f = prefs.hz ? TAU : 1, w = x * f, phase = at.pane === bode.panes[1];
+    // (Of the one that is held in view, if it is: whatever is near the mouse.)
+    const those = focused ? shownIn("bode").filter((sys) => sys === focused) : shownIn("bode");
+    let best = null, mine = null;
+    for (const sys of those) {
       sys.at(w);
       const d = Math.abs(at.pane.sy(phase ? PH * DEG : LM * DB) - at.y);
       if (Number.isFinite(d) && (!best || d < best.d)) best = { d, sys };
+      if (Number.isFinite(d) && sys === lit && litBy === "plot") mine = { d, sys };
     }
+    best = steady(best, mine);
+    // Where the margins are measured, near the mouse: the tip is of that one, and says them.
+    // (Of the part the mouse is in, a mark that it is on; of the other part, one at that
+    // frequency, whichever curve is nearest.)
+    const near = [];
+    if (prefs.margins !== false) for (const sys of those) {
+      if (!inMargins(sys) || !known(sys) || !sys.margins || !sys.margins.all) continue;
+      for (const which of ["gm", "pm"]) for (const c of sys.margins.all[which]) {
+        if (!(c.w > 0 && Number.isFinite(c.w))) continue;
+        const dx = Math.abs(at.pane.sx(c.w / f) - at.x), own = (which === "pm") === phase;
+        if (dx > 8) continue;
+        if (own) { const ya = at.pane.sy(c.ref), yb = at.pane.sy(c.at); if (at.y < Math.min(ya, yb) - 8 || at.y > Math.max(ya, yb) + 8) continue; }
+        near.push({ sys, which, c, own, dx });
+      }
+    }
+    const on = near.filter((n) => n.own).sort((a, b) => a.dx - b.dx)[0];
+    if (on) best = { sys: on.sys };
     if (!best) { nothingPointed(); return; }
-    frequencyLine(x);
+    frequencyLine(x, bode);
     light(best.sys, "plot");
-    tip.at(at.cx, at.cy, "plot", named(best.sys), pointRows(best.sys, w, 1, false));
+    const rows = pointRows(best.sys, w, 1, false);
+    // (Of the curve the tip is of, every margin measured near this frequency, in either part.)
+    {
+      const M = best.sys.margins, counts = (c) => c === M.gm || c === M.pm || c === M.down || c === M.up;
+      for (const n of near.filter((n) => n.sys === best.sys).sort((a, b) => (a.which > b.which ? 1 : -1))) {
+        rows.push([n.which === "gm" ? "Gain margin" : "Phase margin", `${num(n.c.value, 3)}${n.which === "gm" ? " dB" : "°"}${counts(n.c) ? " (in the table)" : ""}`]);
+      }
+    }
+    tip.at(at.cx, at.cy, "plot", named(best.sys), rows);
     markAt(best.sys, w, others, bode);
     return;
   }
+  if (at.pane.group === sens) { pointedSens(at, others); return; }
   if (at.pane.group === rl) { pointedLocus(at); return; }
   // The nearest point of a curve, within reach of the mouse.
   const pane = at.pane, nyquist = pane.group === nyq;
-  let best = null;
+  let best = null, mine = null;
   // (Where a point of the data is on the screen, worked out here once: these plots' axes
   // are plain ones, and there are thousands of points to go through at each move.)
   const box = pane.frame(), x0 = pane.xr.start, y1 = pane.yr.end;
   const ax = box.width / (pane.xr.end - x0), ay = box.height / (y1 - pane.yr.start), fx = box.left, fy = box.top;
   systems.forEach((sys, i) => {
-    const pts = inPlot(sys, pane.group.name) && pane.lines[i].points;
+    const pts = inPlot(sys, pane.group.name) && (!focused || sys === focused) && pane.lines[i].points;
     if (!pts) return;
     for (const sign of nyquist && prefs.mirror ? [1, -1] : [1]) {
       let xa = 0, ya = 0, was = false;
@@ -1852,19 +2921,68 @@ function pointed() {
           const t = len2 > 1e-12 ? clamp(((at.x - xa) * dx + (at.y - ya) * dy) / len2, 0, 1) : 0;
           const d = Math.hypot(at.x - xa - t * dx, at.y - ya - t * dy);
           if (!best || d < best.d) best = { d, sys, sign, u: pts.u[j - 1] + t * (pts.u[j] - pts.u[j - 1]) };
+          if (sys === lit && litBy === "plot" && (!mine || d < mine.d)) mine = best.d === d && best.sys === sys ? best : { d, sys, sign, u: pts.u[j - 1] + t * (pts.u[j] - pts.u[j - 1]) };
         }
         xa = xb; ya = yb; was = ok;
       }
     }
   });
-  if (!best || best.d > 28) { nothingPointed(); return; }
+  // (By a contour of the Nichols chart's grid, away from the curves: which one that is. It
+  // stands out while it is pointed at.)
+  const grid = !nyquist && prefs.grid && !focused, holds = !focused && !!mine && mine.d <= HOLD.reach;
+  if (holds) best = steady(best, mine);
+  if (grid && !holds) {
+    const X = x0 + (at.x - fx) / ax, Y = y1 - (at.y - fy) / ay, line = (!best || best.d > 8) && gridLineAt(X, Y, ax, ay, 6, GRID.hot, HOLD.contour);
+    if (line) {
+      nothingPointed();
+      hotContour = line;
+      tip.at(at.cx, at.cy, "plot", line.kind ? "Constant Phase N-Contour" : "Constant Magnitude M-Contour",
+        [[line.kind ? "Closed-loop phase" : "Closed-loop magnitude", line.kind ? nName(line.value, line.step) : mName(line.value, line.step)]]);
+      return;
+    }
+  }
+  // (Within reach of the mouse; of the one held in view, wherever the mouse is.)
+  if (!best || (!focused && best.d > (grid && !holds ? HOLD.take : HOLD.reach))) { nothingPointed(); return; }
   const w = Math.exp(best.u), sys = best.sys;
-  if (prefs.sync) frequencyLine(w / (prefs.hz ? TAU : 1));
+  frequencyLine(w / (prefs.hz ? TAU : 1), null);
   sys.at(w);
   const r = Math.exp(LM), re = r * Math.cos(PH), im = best.sign * r * Math.sin(PH);
   light(sys, "plot");
   tip.at(at.cx, at.cy, "plot", named(sys), pointRows(sys, w, best.sign, nyquist));
   markAt(sys, w, others, pane.group, best.sign);
+}
+
+// Over the sensitivity plot: at the frequency under the mouse, the curve of S or T that is
+// nearest to it, as over the Bode plot; by a line of a loop's pole or zero in the right half
+// plane, also what that is.
+function pointedSens(at, others) {
+  const x = at.pane.dx(at.x), f = prefs.hz ? TAU : 1, w = x * f, phase = at.pane === sens.panes[1];
+  const those = systems.filter((sys) => inSens(sys) && sensOf(sys) && (!focused || sys === focused));
+  let best = null, mine = null;
+  const roots = [];
+  for (const sys of those) {
+    for (const which of ["s", "t"]) {
+      sensOf(sys)[which].at(w);
+      const d = Math.abs(at.pane.sy(phase ? PH * DEG : LM * DB) - at.y);
+      if (Number.isFinite(d) && (!best || d < best.d)) best = { d, sys, which };
+      if (Number.isFinite(d) && sys === lit && litBy === "plot" && (!mine || d < mine.d)) mine = { d, sys, which };
+    }
+    for (const kind of ["unstable", "nonminimum"]) {
+      const r = at.pane.roots[systems.indexOf(sys)][kind];
+      if (r.on) for (const q of r.list) if (Math.abs(at.pane.sx(q.w / f) - at.x) <= 5) roots.push({ ...q, kind, sys });
+    }
+  }
+  best = steady(best, mine);
+  if (roots.length && !roots.some((r) => best && r.sys === best.sys)) best = { sys: roots[0].sys, which: "s" };
+  if (!best) { nothingPointed(); return; }
+  frequencyLine(x, sens);
+  light(best.sys, "plot");
+  const rows = sensRows(best.sys, best.which, w);
+  for (const r of roots.filter((r) => r.sys === best.sys)) {
+    rows.push([r.kind === "unstable" ? "Unstable pole of the loop" : "Non-minimum phase zero", `${root(r)} (${frequency(r.w)})`]);
+  }
+  tip.at(at.cx, at.cy, "plot", sensName(best.sys, best.which), rows);
+  markAt(best.sys, w, others, sens);
 }
 
 // Over the root locus: the nearest point of a branch, with the gain that puts a pole of the
@@ -1941,11 +3059,13 @@ function factored(sys) {
     return [...parts].sort((p, q) => p[1].size - q[1].size).map(([key, p]) => (p.count > 1 ? `${key}^{${p.count}}` : key)).join("");
   };
   const top = side(R.z), bottom = side(R.p), k = Number(R.k.toPrecision(4));
-  const delay = R.tau ? `e^{-${n(R.tau)}s}` : "";
+  // (The delay stands in front: after the gain, before the fraction.)
+  const delay = R.tau ? `e^{-${Number(R.tau.toPrecision(4)) === 1 ? "" : n(R.tau)}s}` : "";
   // (A gain of 1 is not written, nor one of −1 but for its sign, where there is something else.)
-  const gain = (top || !bottom) && Math.abs(k) === 1 ? (k < 0 ? "-" : "") : n(R.k);
-  if (!bottom) return `${gain}${top || (gain === "" || gain === "-" ? "1" : "")}${delay}`;
-  return top ? `${gain}\\frac{${top}}{${bottom}}${delay}` : `\\frac{${gain}}{${bottom}}${delay}`;
+  const bare = Math.abs(k) === 1 ? (k < 0 ? "-" : "") : n(R.k);
+  if (!bottom) return `${top || delay ? bare : n(R.k)}${delay}${top}`;
+  if (delay) return `${bare}${delay}\\frac{${top || "1"}}{${bottom}}`;
+  return top ? `${bare}\\frac{${top}}{${bottom}}` : `\\frac{${n(R.k)}}{${bottom}}`;
 }
 function written(sys) {
   // (As its factors, unless the View menu says as Julia wrote it.)
@@ -1968,12 +3088,13 @@ function written(sys) {
 
 // A transfer function of the list has a tip too: its description, and what it is, as Julia
 // prints it.
-tip.also = "#systems li:not(.none)";
+tip.also = "#systems li:not(.none), .derived-dialog .avail tbody tr, .sync-mark";
 tip.content = (target) => {
+  if (target.classList.contains("sync-mark")) return syncTip(target);
   const sys = target.system;
   if (!sys) return null;
   // (Not its name again: the entry it is beside has that.)
-  const nodes = [...(sys.description ? [el("div", "d", sys.description)] : []), ...written(sys)];
+  const nodes = [...(sys.description ? [el("div", "d", sys.description)] : []), ...(sys.made ? [el("div", "d made", `${sys.label} = ${sys.made}`)] : []), ...written(sys)];
   // (Under it, what it is in numbers: a table without lines.)
   const f = facts(sys);
   if (f) {
@@ -1981,31 +3102,184 @@ tip.content = (target) => {
     for (const [name, value] of [["Zeros", f.zeros], ["Poles", f.poles], ["Non-minimum phase zeros", f.nonMinimum], ["Unstable poles", f.unstable], ["Relative degree", f.degree], ["System type", f.type]]) {
       table.append(el("span", "", name), el("span", "n", String(value).replace("-", "−")));
     }
+    // (Its delay, in a line of its own, as the peaks are.)
+    table.append(el("span", "", "Delay"), el("span", "all", f.delay ? `${num(f.delay, 4)} s` : "None"));
     // (Where its resonant peaks are, in the unit of the Bode plot's axis.)
     // (How many, then where: to three digits each.)
     const at = f.peaks.map((w) => num(prefs.hz ? w / TAU : w, 3)).join(", ");
     table.append(el("span", "", "Resonant peaks"), el("span", "all", f.peaks.length ? `${f.peaks.length} @ ${at} ${prefs.hz ? "Hz" : "rad/s"}` : "0"));
     nodes.push(table);
   }
-  return nodes.length ? nodes : null;
+  // (And, once its line in the list was clicked, what that line is like, to set.)
+  const edit = editing === sys.label && (editOpening || !$("tip").hidden);
+  if (!edit && !editOpening) editing = null;
+  if (!edit) return nodes.length ? nodes : null;
+  // (A card of its own, under the one that says what the transfer function is.)
+  const about = el("div", "part"), set = el("div", "part");
+  about.append(...nodes);
+  set.append(lookEditor(sys, target));
+  return nodes.length ? [about, set] : [set];
 };
+
+// The line of a transfer function, as the page has set it (else as it was sent):
+// `session.looks`, by its label: { color, style, width }, each only if it is set.
+let editing = null, editOpening = false;
+function lookOf(sys) {
+  const own = session.looks[sys.label] || {};
+  sys.color = cssColor(own.color) || sys.sent.color;
+  sys.style = Object.hasOwn(DASHES, own.style) ? own.style : sys.sent.style;
+  sys.width = Number.isFinite(own.width) && own.width > 0 ? clamp(own.width, 0.5, 12) : sys.sent.width;
+}
+// The key of an entry of the list: a short line as the curves are.
+function keyLine(stroke, sys) {
+  stroke.setAttribute("stroke", sys.color); stroke.setAttribute("stroke-width", Math.min(sys.width, 4));
+  stroke.setAttribute("stroke-dasharray", DASHES[sys.style].map((d) => d * 0.6).join(" "));
+}
+function setLook(sys, li, what) {
+  const own = Object.assign({}, session.looks[sys.label], what);
+  for (const key of Object.keys(own)) if (own[key] === sys.sent[key] || own[key] === null) delete own[key];
+  if (Object.keys(own).length) session.looks[sys.label] = own; else delete session.looks[sys.label];
+  lookOf(sys);
+  const entry = li.isConnected ? li : [...$("systems").children].find((o) => o.system === sys);
+  if (entry) keyLine(entry.querySelector(".key line"), sys);
+  saveSession();
+  // (Once a frame, however often a slider says so.)
+  relooking.add(sys);
+  if (!lookFrame) lookFrame = requestAnimationFrame(() => { lookFrame = 0; const those = [...relooking]; relooking.clear(); for (const s of those) relook(s); });
+}
+// Its curves told their new look, as they are: nothing is worked out again, no other
+// transfer function's are touched, and a line is told only what is new to it (BokehJS takes
+// a millisecond for each thing it is told). A plot that does not show is told when it does.
+const relooking = new Set();
+let lookFrame = 0;
+function relook(sys) {
+  const i = systems.indexOf(sys);
+  if (i < 0) return;
+  const was = sys.worn || sys.sent, color = was.color !== sys.color;
+  for (const g of groups) {
+    if (g === rl) continue;
+    if (!laidOut(g)) { (g.relook || (g.relook = new Set())).add(sys); continue; }
+    dress(g, sys, i);
+  }
+  sys.worn = { color: sys.color, style: sys.style, width: sys.width };
+  if (rl.sys === sys) makeLocusLines();
+  if (color) showMargins();
+  invalidate();
+}
+function dress(g, sys, i) {
+  const paint = (l, props) => {
+    if (!l) return;
+    const of = JSON.stringify(props);
+    if (l.worn === of) return;
+    const first = l.worn === undefined, had = first ? {} : JSON.parse(l.worn), to = {};
+    for (const [k, v] of Object.entries(props)) if (first || JSON.stringify(had[k]) !== JSON.stringify(v)) to[k] = v;
+    l.worn = of;
+    l.line.glyph.setv(to); l.line.muted_glyph.setv(to);
+  };
+  const both = { line_color: sys.color, line_width: sys.width }, only = { line_color: sys.color };
+  for (const pane of g.panes) {
+    if (g.time) {
+      // (Each of its responses in dashes of its own, after the first: curveLine says which.)
+      for (const l of pane.curves.values()) if (l.sys === sys) { paint(l, both); if (l.styleOf !== sys.style) { l.styleOf = sys.style; l.dash = null; } }
+    } else if (g === sens) {
+      paint(pane.lines[2 * i], both); paint(pane.lines[2 * i + 1], both);
+      const r = (pane.roots || [])[i];
+      if (r) { paint(r.unstable, only); paint(r.nonminimum, only); }
+    } else {
+      const l = pane.lines[i], all = { ...both, line_dash: DASHES[sys.style] };
+      paint(l, all);
+      if (l) paint(l.mirror, all);
+      const m = (pane.marks || [])[i];
+      if (m) for (const part of [m.all, m.main, m.caps]) paint(part, only);
+    }
+  }
+}
+const LOOK_NAMES = { solid: "Solid", dash: "Dashed", dot: "Dotted", dashdot: "Dash-dotted" };
+function lookEditor(sys, li) {
+  const box = el("div", "look"), shows = [];
+  const show = () => { for (const f of shows) f(); };
+  // Its colour: one of the theme's, the one it was sent with, or any other.
+  const colors = [...new Set([sys.sent.color, ...Array.from({ length: CATS }, (_, i) => cssColor(themeColor(`--cat-${i + 1}`)))])];
+  const swatches = el("div", "swatches"), other = el("label", "swatch-edit", "Other "), pick = el("input");
+  swatches.setAttribute("role", "group"); swatches.setAttribute("aria-label", "Colour");
+  for (const c of colors) {
+    const b = el("button", "swatch");
+    b.type = "button"; b.style.setProperty("--c", c); b.setAttribute("aria-label", c === sys.sent.color ? "The colour it was sent with" : "Colour");
+    b.onclick = () => { setLook(sys, li, { color: c }); show(); };
+    shows.push(() => b.setAttribute("aria-pressed", sys.color === c));
+    swatches.append(b);
+  }
+  pick.type = "color"; pick.setAttribute("aria-label", "Another colour");
+  pick.oninput = () => { setLook(sys, li, { color: cssColor(pick.value) }); show(); };
+  shows.push(() => { if (document.activeElement !== pick) pick.value = /^#[0-9a-f]{6}$/i.test(sys.color) ? sys.color : "#000000"; });
+  other.append(pick);
+  swatches.append(other);
+  // Its dashes.
+  const seg = el("span", "seg");
+  seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "Line style");
+  for (const style of Object.keys(DASHES)) {
+    const b = el("button");
+    b.type = "button"; b.setAttribute("aria-label", LOOK_NAMES[style]);
+    b.innerHTML = `<svg width="30" height="10" viewBox="0 0 30 10" aria-hidden="true"><line x1="1" x2="29" y1="5" y2="5" stroke="currentColor" stroke-width="2" stroke-dasharray="${DASHES[style].map((d) => d * 0.6).join(" ")}"/></svg>`;
+    b.onclick = () => { setLook(sys, li, { style }); show(); };
+    shows.push(() => b.setAttribute("aria-pressed", sys.style === style));
+    seg.append(b);
+  }
+  const styles = el("div", "pairs");
+  styles.append(el("span", "", "Style"), seg);
+  // Its width: a `.field`, as the numbers of the panel are.
+  const field = el("div", "field"), head = el("div", "field-head"), label = el("label", "", "Width"), number = el("input"), slider = el("input");
+  number.type = "number"; number.min = 0.5; number.max = 12; number.step = 0.5;
+  slider.type = "range"; slider.min = 0.5; slider.max = 8; slider.step = 0.25; slider.setAttribute("aria-label", "Width");
+  const width = (v) => { if (Number.isFinite(v) && v > 0) { setLook(sys, li, { width: clamp(v, 0.5, 12) }); show(); } };
+  slider.oninput = () => width(Number(slider.value));
+  number.onchange = () => width(Number(number.value));
+  shows.push(() => { if (document.activeElement !== number) number.value = String(sys.width); slider.value = String(sys.width); });
+  head.append(label, number);
+  field.append(head, slider);
+  // (Back to what was sent.)
+  const reset = el("button", "", "As Sent");
+  reset.type = "button";
+  reset.onclick = () => { setLook(sys, li, { color: null, style: null, width: null }); show(); };
+  shows.push(() => { reset.disabled = !session.looks[sys.label]; });
+  const buttons = el("div", "buttons");
+  buttons.append(reset);
+  box.append(swatches, styles, field, buttons);
+  show();
+  return box;
+}
 
 // ---- The list of the transfer functions -----------------------------------------------
 
 let litBy = null;
 // The transfer function that stands out: its curves as they are, the others dim.
+// (While one is held in view, `focused`, only that one does, but for one carried from the
+// list over a plot, "drag".)
 function light(sys, by) {
-  if (lit === sys) return;
+  if (focused && by !== "focus" && by !== "drag") return;
+  if (lit === sys && litBy === (sys ? by : null)) return;
   lit = sys; litBy = sys ? by : null;
   for (const li of $("systems").children) li.classList.toggle("hover", !!sys && li.system === sys);
   invalidate();
+}
+// Hold one in view (a middle click on its curve): it stands out, and the plots' tips are of
+// it, wherever the mouse is, until it is let go (a middle click again). Nothing to let go.
+function setFocus(sys) {
+  focused = null;
+  light(sys || null, "focus");
+  focused = sys || null;
+  for (const li of $("systems").children) li.classList.toggle("focused", !!focused && li.system === focused);
+  pointed();
 }
 
 function setShown(change) {
   for (const sys of systems) {
     const on = change(sys);
+    // (One that is in no plot and is shown again is in the plots it was sent for.)
+    if (on && !isShown(sys) && nowhere(sys)) setParts(sys, sys.plots.length ? sys.plots : PARTS.slice());
     if (on === !sys.hidden) delete session.shown[sys.label]; else session.shown[sys.label] = on;
   }
+  if (focused && !isShown(focused)) setFocus(null);
   if (lit && !isShown(lit)) light(null);
   showList();
   // (A plot that is fitted follows what shows.)
@@ -2016,35 +3290,299 @@ function setShown(change) {
 let eyeHold = 0, eyeHeld = false;
 // The plots that a transfer function shows in, as a menu under its eye, which stays open
 // while they are ticked.
+// (Then, those of a time response and the sensitivity plot, which it is in only if asked.)
 function partsMenu(sys) {
   const li = [...$("systems").children].find((l) => l.system === sys), eye = li && li.querySelector(".eye");
   if (!eye) return;
   const r = eye.getBoundingClientRect();
-  ui.openMenu(r.left, r.bottom + 4, PARTS.map((plot) => ({
-    label: PLOT_NAMES[plot], checked: partsOf(sys).includes(plot),
-    run: () => { if (!isShown(sys)) toggle(sys); setPart(sys, plot, !partsOf(sys).includes(plot)); partsMenu(sys); },
-  })));
+  const item = (label, icon, on, set) => ({ label, icon, checked: on, run: () => { if (!isShown(sys)) toggle(sys); set(!on); partsMenu(sys); } });
+  ui.openMenu(r.left, r.bottom + 4, [
+    ...PARTS.map((plot) => item(PLOT_NAMES[plot], PLOT_ICONS[plot], partsOf(sys).includes(plot), (on) => setPart(sys, plot, on))),
+    null,
+    // (One without a time response, sent as samples or with more zeros than poles, has no item.)
+    // (Which of its time responses: asked in a dialog.)
+    ...(hasTime(sys) ? [{ label: "Time Response…", icon: KIND_ICONS[prefs.kind], checked: timeOn(sys) && (() => { const w = wiresOf(sys), shown = plotsOf(prefs.split).filter((q) => kindOf(q)); return curvesOf(sys).some((c) => !shown.length || placesOf(w, c.key).some((q) => shown.includes(q))); })(), run: () => wiresDialog(sys, null) }] : []),
+    item(PLOT_NAMES.sens, PLOT_ICONS.sens, sensOn(sys), (on) => setSensed(sys, on)),
+  ]);
 }
 const toggle = (sys) => setShown((s) => (s === sys ? !isShown(s) : isShown(s)));
 
+// ---- Variable transfer functions -----------------------------------------------------------
+// One that is one of several of the others, chosen in the list: `control_plots_var` in
+// Julia, or the list's "Add New Variable". What the page says of them is `session.vars` by
+// label: of its own, { choice, removed } (it can be any of the others but those taken out
+// of its list); of one of the file's, { choice }; null takes one of the file's away. It is
+// made as a derived one is, of the one it is (`sys.variable`: `expr` the one it is,
+// `offered` those it can be), so what is made of it follows when another is chosen.
+function setVar(label, patch) {
+  session.vars[label] = Object.assign({}, session.vars[label], patch);
+  show(lastDoc);
+}
+function removeVar(label) {
+  if (fileVars.has(label)) session.vars[label] = null; else delete session.vars[label];
+  show(lastDoc);
+}
+// (Whether `sys` is made of `target`, by way of the others too.)
+function madeOf(sys, target, seen = new Set()) {
+  if (sys === target) return true;
+  if (!sys || seen.has(sys) || !(sys.derived || sys.variable)) return false;
+  seen.add(sys);
+  const d = sys.derived, all = systems.map((o) => o.label);
+  const of = d ? [...namedIn(d.closed ? d.direct : d.expr, all), ...(d.closed ? namedIn(d.loop, all) : [])] : [sys.variable.expr];
+  return of.some((l) => madeOf(systems.find((o) => o.label === l), target, seen));
+}
+// A transfer function carried onto a variable's entry is one more that it can be: what
+// letting go there does, and does.
+function intoVar(sys, target) {
+  const v = target.variable, a = sys.label, b = target.label;
+  if (sys === target) return { say: `${b} cannot be itself` };
+  if (madeOf(sys, target)) return { say: `${a} is made of ${b}` };
+  if (v.offered.includes(a)) return { say: `${b} can be ${a} already` };
+  return { can: true, say: `Add ${a} to what ${b} can be` };
+}
+function addToVar(sys, target) {
+  const had = session.vars[target.label] || {};
+  if (fileVars.has(target.label)) setVar(target.label, { added: [...new Set([...(Array.isArray(had.added) ? had.added : []), sys.label])] });
+  else setVar(target.label, { removed: (Array.isArray(had.removed) ? had.removed : []).filter((l) => l !== sys.label) });
+}
+async function addVar() {
+  const taken = (v) => systems.some((o) => o.label === v) || systems.broken.some((b) => b.spec.label === v);
+  let n = 1;
+  while (taken("V" + n)) n++;
+  const label = await ui.ask({ title: "New Variable Transfer Function", icon: VAR_ICON, label: "Label", value: "V" + n, ok: "Add",
+    check: (v) => (/[+\-*/()−·×]/.test(v) ? "A label cannot have +, −, *, / or brackets in it" : taken(v) ? "Another transfer function has this label" : "") });
+  if (!label) return;
+  const first = systems.find((o) => o.listed && !o.variable) || systems[0];
+  setVar(label, { choice: first ? first.label : "", removed: [] });
+}
+// The dropdown of a variable's entry: which of the others it is. Of one that the page made,
+// each can be taken out of the list (not the one it is).
+const WHEEL_PICK = { sum: 0, at: 0, over: null };
+function varPicker(host, sys) {
+  const v = sys.variable, own = !fileVars.has(sys.label);
+  for (const type of ["click", "pointerdown", "mousedown", "contextmenu"]) host.addEventListener(type, (e) => e.stopPropagation());
+  // (The wheel over it chooses the one before or after: a step for each notch, or for as
+  // much of a touchpad's as a notch is. While the mouse is on it, the transfer function
+  // does not stand out in the plots: what is looked at is how they change with the choice.)
+  host.addEventListener("wheel", (e) => {
+    if (e.ctrlKey || !e.deltaY) return;
+    e.preventDefault(); e.stopPropagation();
+    const now = performance.now();
+    if (now - WHEEL_PICK.at > 400 || Math.sign(e.deltaY) !== Math.sign(WHEEL_PICK.sum)) WHEEL_PICK.sum = 0;
+    WHEEL_PICK.at = now;
+    WHEEL_PICK.sum += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * 800 : e.deltaY;
+    if (Math.abs(WHEEL_PICK.sum) < 60) return;
+    const by = Math.sign(WHEEL_PICK.sum), to = v.offered[v.offered.indexOf(v.expr) + by];
+    WHEEL_PICK.sum = 0;
+    if (to) { WHEEL_PICK.over = sys.label; setVar(sys.label, { choice: to }); }
+  }, { passive: false });
+  host.addEventListener("mouseenter", () => { WHEEL_PICK.over = sys.label; if (litBy === "list") light(null); });
+  host.addEventListener("mouseleave", () => { WHEEL_PICK.over = null; if (host.closest("li").matches(":hover") && isShown(sys) && !lit) light(sys, "list"); });
+  ui.dropdown(host, {
+    label: `Which transfer function ${sys.label} is`, floats: true, most: 8,
+    face: () => ({ html: el("span", "", v.expr).outerHTML, tip: `${sys.label} is ${v.expr}. Choose another` }),
+    items: () => v.offered.map((l) => ({
+      label: l, selected: l === v.expr, run: () => { if (l !== v.expr) setVar(sys.label, { choice: l }); },
+      remove: l !== v.expr && (own || (v.added || []).includes(l)) ? { tip: `Take ${l} out of this list`, run: () => setVar(sys.label, own ? { removed: [...new Set([...(v.removed || []), l])] } : { added: v.added.filter((o) => o !== l) }) } : undefined,
+    })),
+  });
+}
+// ---- Derived transfer functions: the page's own ------------------------------------------
+// What the page says of the derived ones is `session.derived`, by label (null: one of the
+// file's is taken away). Set, they are all made again.
+function setDerived(spec, was) {
+  if (was && was !== spec.label) {
+    dropDerived(was);
+    // (What was set of it goes with it to its new name.)
+    for (const m of ["shown", "time", "wires", "sens", "span", "plots", "margins", "looks"]) {
+      if (session[m] && Object.hasOwn(session[m], was)) { session[m][spec.label] = session[m][was]; delete session[m][was]; }
+    }
+  }
+  session.derived[spec.label] = { description: spec.description, closed: spec.closed, expr: spec.expr, direct: spec.direct, loop: spec.loop };
+  show(lastDoc);
+}
+function dropDerived(label) {
+  if (fileDerived.has(label)) session.derived[label] = null; else delete session.derived[label];
+}
+function removeDerived(label) { dropDerived(label); show(lastDoc); }
+// What is wrong with `spec` as a derived transfer function, "" if nothing: `was` is the
+// label of the one it is another say of, if it is.
+function derivedProblem(spec, was) {
+  if (!spec.label) return "";
+  if (/[+\-*/()−·×]/.test(spec.label)) return "A label cannot have +, −, *, / or brackets in it";
+  if (spec.label !== was && (systems.some((o) => o.label === spec.label) || systems.broken.some((b) => b.spec.label === spec.label))) return "Another transfer function has this label";
+  const others = systems.filter((o) => o.label !== was), labels = others.map((o) => o.label);
+  // (Not of itself, by way of the others either.)
+  const uses = (label, seen) => {
+    const o = systems.find((x) => x.label === label);
+    if (!o || !(o.derived || o.variable) || seen.has(label)) return false;
+    seen.add(label);
+    const d = o.derived, all = systems.map((x) => x.label);
+    return (d ? [...namedIn(d.closed ? d.direct : d.expr, all), ...(d.closed ? namedIn(d.loop, all) : [])] : [o.variable.expr]).some((l) => l === was || uses(l, seen));
+  };
+  const get = (label) => {
+    if (was && uses(label, new Set())) throw new Error(`${label} is made of ${was}`);
+    return others.find((o) => o.label === label);
+  };
+  try { derive(spec, get, labels); } catch (e) { return String(e.message || e); }
+  return "";
+}
+// The picture of what is asked: what goes in, the box (or the two of a closed loop), what
+// comes out. The boxes say what is written for them.
+function derivedPicture(spec) {
+  const svg = document.createElementNS(SVG, "svg"), closed = spec.closed;
+  const short = (t, name) => { t = String(t).trim(); return !t ? name : t.length > 22 ? t.slice(0, 21) + "…" : t; };
+  const W = 420, H = closed ? 132 : 64, y = 32;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
+  const add = (tag, attrs, text) => {
+    const n = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (text !== undefined) n.textContent = text;
+    svg.append(n);
+    return n;
+  };
+  const arrow = (x, yy, dir) => add("path", { class: "head", d: dir === "r" ? `M${x - 7} ${yy - 4}L${x} ${yy}l-7 4z` : dir === "l" ? `M${x + 7} ${yy - 4}L${x} ${yy}l7 4z` : `M${x - 4} ${yy + 7}L${x} ${yy}l4 7z` });
+  const box = (x, yy, w, text, empty) => {
+    add("rect", { class: "box", x, y: yy - 15, width: w, height: 30, rx: 5 });
+    add("text", { class: empty ? "says empty" : "says", x: x + w / 2, y: yy + 4, "text-anchor": "middle" }, text);
+  };
+  if (!closed) {
+    add("path", { d: `M24 ${y}H120M300 ${y}H396` });
+    arrow(120, y, "r"); arrow(396, y, "r");
+    box(120, y, 180, short(spec.expr, "Expression"), !String(spec.expr).trim());
+    add("text", { x: 24, y: y - 8 }, "input"); add("text", { x: 396, y: y - 8, "text-anchor": "end" }, "output");
+    return svg;
+  }
+  const yb = 100, xs = 78, xd = 340;
+  add("path", { d: `M16 ${y}H${xs - 9}M${xs + 9} ${y}H130M290 ${y}H404M${xd} ${y}V${yb}H290M130 ${yb}H${xs}V${y + 9}` });
+  arrow(xs - 9, y, "r"); arrow(130, y, "r"); arrow(404, y, "r"); arrow(290, yb, "l"); arrow(xs, y + 9, "u");
+  add("circle", { cx: xs, cy: y, r: 9 });
+  add("circle", { class: "dot", cx: xd, cy: y, r: 3 });
+  box(130, y, 160, short(spec.direct, "Direct Path"), !String(spec.direct).trim());
+  box(130, yb, 160, short(spec.loop, "Loop Function"), !String(spec.loop).trim());
+  add("text", { x: 16, y: y - 8 }, "input"); add("text", { x: 404, y: y - 8, "text-anchor": "end" }, "output");
+  add("text", { x: xs - 20, y: y - 8 }, "+"); add("text", { x: xs + 8, y: y + 26 }, "−");
+  return svg;
+}
+// The dialog that makes one, or says another thing of one that there is (`was`, its spec):
+// its label, a description, and what it is, of an open loop (an expression) or of a closed
+// one (the direct path and the loop function). `seed`: a label to start the expression with.
+function derivedDialog(was, seed) {
+  if (document.querySelector("dialog[open]")) return;
+  const spec = was ? Object.assign({}, was) : { label: "", description: "", closed: false, expr: seed || "", direct: seed || "", loop: "" };
+  if (was && was.closed) spec.expr = ""; else if (was) { spec.direct = was.expr; spec.loop = ""; }
+  const box = el("dialog", "dialog derived-dialog"), form = el("form");
+  form.method = "dialog";
+  const head = el("h2");
+  head.innerHTML = ui.lineIcon(DERIVED_ICON, 18) + "<span></span>";
+  head.lastChild.textContent = was ? `Derived Transfer Function ${was.label}` : "New Derived Transfer Function";
+  const field = (name, key, hint) => {
+    const label = el("label", "ask"), input = el("input");
+    input.type = "text"; input.value = spec[key]; input.spellcheck = false; input.autocomplete = "off";
+    if (hint) input.placeholder = hint;
+    input.oninput = () => { spec[key] = input.value; refresh(); };
+    label.append(el("span", "", name), input);
+    return label;
+  };
+  const names = systems.slice(0, 2).map((o) => o.label);
+  const label = field("Label", "label", "T"), description = field("Description", "description", "What it is (optional)");
+  const expr = field("Expression", "expr", names.length > 1 ? `${names[0]} * ${names[1]}` : "G * K");
+  const direct = field("Direct Path", "direct", names.length > 1 ? `${names[0]} * ${names[1]}` : "G * K"), loop = field("Loop Function", "loop", "1");
+  const row = el("div"), seg = el("span", "seg");
+  const way = (name, closed, tip) => {
+    const b = el("button", "", name);
+    b.type = "button"; b.dataset.label = name; b.dataset.tip = tip;
+    b.onclick = () => { spec.closed = closed; refresh(); };
+    return b;
+  };
+  const openBtn = way("Open Loop", false, "An expression of the others' labels, with +, −, * and /"), closedBtn = way("Closed Loop", true, "A loop closed around two such: direct / (1 + direct * loop)");
+  seg.append(openBtn, closedBtn);
+  row.append(el("span", "lbl", "Loop"), seg);
+  const pairs = el("div", "pairs");
+  pairs.append(row);
+  const picture = el("div", "picture"), note = el("p", "note problem");
+  const buttons = el("div", "buttons"), cancel = el("button", "", "Cancel"), go = el("button", "primary"), remove = el("button", "danger");
+  cancel.type = "button"; go.type = "submit"; remove.type = "button";
+  go.innerHTML = ui.lineIcon(DERIVED_ICON) + `<span>${was ? "Change" : "Create"}</span>`;
+  remove.innerHTML = ui.lineIcon(TRASH_ICON) + "<span>Delete</span>";
+  remove.dataset.tip = "Take this derived transfer function away";
+  buttons.append(...(was ? [remove] : []), cancel, go);
+  // The others, to write it of: label and description, each with the tip that its entry of
+  // the list has. A click writes the label where the keyboard is (or was) in an expression.
+  const avail = el("div", "avail"), table = el("table"), body = el("tbody");
+  let writing = null;
+  for (const f of [expr, direct, loop]) f.querySelector("input").addEventListener("focus", (e) => { writing = e.target; });
+  for (const sys of systems) {
+    if (was && sys.label === was.label) continue;
+    const tr = el("tr");
+    tr.system = sys;
+    tr.append(el("td", "name", sys.label), el("td", "about", sys.derived ? sys.description || sys.made : sys.description));
+    tr.onclick = () => {
+      const input = writing && !writing.closest("[hidden]") ? writing : (spec.closed ? direct : expr).querySelector("input");
+      const a = input.selectionStart ?? input.value.length, b = input.selectionEnd ?? a;
+      input.setRangeText(sys.label, a, b, "end");
+      input.focus();
+      input.dispatchEvent(new Event("input"));
+    };
+    body.append(tr);
+  }
+  table.append(body);
+  avail.append(table);
+  const availHead = el("p", "avail-head", "Available transfer functions");
+  form.append(head, label, description, pairs, picture, expr, direct, loop, note, availHead, avail, buttons);
+  ui.glide(avail);
+  box.append(form);
+  document.body.append(box);
+  const said = () => derivedSpec({ description: spec.description, closed: spec.closed, expr: spec.expr, direct: spec.direct, loop: spec.loop }, spec.label.trim());
+  function refresh() {
+    openBtn.setAttribute("aria-pressed", !spec.closed); closedBtn.setAttribute("aria-pressed", spec.closed);
+    expr.hidden = spec.closed; direct.hidden = loop.hidden = !spec.closed;
+    picture.replaceChildren(derivedPicture(spec));
+    const s = said(), blank = !s.label || (s.closed ? !s.direct.trim() || !s.loop.trim() : !s.expr.trim());
+    const problem = blank ? "" : derivedProblem(s, was && was.label);
+    note.textContent = problem;
+    go.disabled = blank || !!problem;
+  }
+  cancel.onclick = () => box.close("");
+  remove.onclick = () => box.close("remove");
+  form.onsubmit = (e) => { e.preventDefault(); refresh(); if (!go.disabled) box.close("ok"); };
+  box.onclose = () => {
+    tip.hide(); box.remove();
+    if (box.returnValue === "ok") setDerived(said(), was && was.label);
+    else if (box.returnValue === "remove") removeDerived(was.label);
+  };
+  box.showModal();
+  refresh();
+  const first = label.querySelector("input");
+  first.focus(); first.select();
+}
 function showList() {
   const list = $("systems");
   list.textContent = "";
-  for (const sys of systems) {
+  const listed = systems.filter((sys) => sys.listed), others = systems.filter((sys) => !sys.listed);
+  const entry = (sys) => {
     const on = isShown(sys), li = el("li", on ? "" : "off");
     li.system = sys;
     const key = document.createElementNS(SVG, "svg");
     key.setAttribute("class", "key"); key.setAttribute("width", 26); key.setAttribute("height", 10); key.setAttribute("viewBox", "0 0 26 10");
     const stroke = document.createElementNS(SVG, "line");
     stroke.setAttribute("x1", 1); stroke.setAttribute("x2", 25); stroke.setAttribute("y1", 5); stroke.setAttribute("y2", 5);
-    stroke.setAttribute("stroke", sys.color); stroke.setAttribute("stroke-width", Math.min(sys.width, 4));
-    stroke.setAttribute("stroke-dasharray", DASHES[sys.style].map((d) => d * 0.6).join(" "));
+    keyLine(stroke, sys);
     key.append(stroke);
+    // (A click on it: the entry's tip has its colour, dashes and width to set, under the rest.)
+    key.addEventListener("click", (e) => {
+      e.stopPropagation();
+      // (Again: they go.)
+      const open = editing === sys.label && !!$("tip").querySelector(".look");
+      editing = open ? null : sys.label; editOpening = true;
+      tip.hide("control"); tip.show(li);
+      editOpening = false;
+    });
     const eye = el("button");
     // (Dashed, if it shows in some of the plots only.)
     const some = on && partsOf(sys).length < PARTS.length;
     eye.type = "button"; eye.className = "eye"; eye.innerHTML = lineIcon(!on ? EYE_OFF_ICON : some ? EYE_SOME_ICON : EYE_ICON);
-    eye.dataset.tip = `${on ? "Hide it" : "Show it"}. Hold, for the plots that it shows in.`;
+    eye.dataset.tip = `${on ? "Hide" : "Show"}. Hold to choose its plots`;
     // Held: the list of the plots, to tick the ones it shows in. (The click that the hold
     // ends with is not one.)
     eye.onpointerdown = (e) => {
@@ -2059,26 +3597,29 @@ function showList() {
     locus.type = "button"; locus.innerHTML = lineIcon(LOCUS_ICON);
     locus.setAttribute("aria-label", `Root locus of ${sys.label}`); locus.setAttribute("aria-pressed", chosen);
     locus.disabled = !sys.locus;
-    locus.dataset.tip = !sys.locus ? "No root locus: it has a delay, or was sent as samples."
-      : chosen ? "The root locus is of this one." : "Show the root locus of this one.";
-    locus.onclick = (e) => { e.stopPropagation(); setLocus(sys); };
-    // (Whether it is in the time responses: any number of them.)
-    const time = el("button", "time"), timed = inTime(sys);
-    time.type = "button"; time.innerHTML = lineIcon(TIME_ICON);
-    time.setAttribute("aria-label", `Time responses of ${sys.label}`); time.setAttribute("aria-pressed", timed);
-    time.disabled = !sys.time;
-    time.dataset.tip = !sys.time ? "No time response: it was sent as samples, or has more zeros than poles."
-      : timed ? "It is in the time responses. Click to take it out." : "Show it in the time responses.";
-    time.onclick = (e) => { e.stopPropagation(); setTimed(sys, !timed); };
+    locus.dataset.tip = !sys.locus ? "No root locus (it has a delay, or is sampled)" : chosen ? "The root locus is of this one. Click for the root locus of none" : "Show its root locus";
+    locus.onclick = (e) => { e.stopPropagation(); setLocus(rl.sys === sys ? null : sys); };
     // (Whether its margins are in the panel's table.)
     const margins = el("button", "time"), margined = inMargins(sys);
     margins.type = "button"; margins.innerHTML = lineIcon(MARGINS_ICON);
     margins.setAttribute("aria-label", `Stability margins of ${sys.label}`); margins.setAttribute("aria-pressed", margined);
-    margins.dataset.tip = margined ? "Its stability margins are in the table below. Click to take them out." : "Show its stability margins in the table below.";
+    margins.dataset.tip = margined ? "Remove its margins from the table" : "Add its margins to the table";
     margins.onclick = (e) => { e.stopPropagation(); setMargined(sys, !margined); };
-    li.append(key, el("span", "name", sys.label), margins, time, locus, eye);
+    // (While it is held in view: a pin after its name, which lets it go.)
+    const pin = el("button", "icon pin");
+    pin.type = "button"; pin.innerHTML = lineIcon(PIN_ICON, 14);
+    pin.dataset.tip = "(Middle Click, Esc) Held in view. Click to let go";
+    pin.setAttribute("aria-label", `Let go of ${sys.label}`);
+    pin.onclick = (e) => { e.stopPropagation(); setFocus(null); };
+    li.append(key, el("span", "name", sys.label), pin, margins, locus, eye);
+    // (A variable: before those, which of the others it is.)
+    if (sys.variable) { const pick = el("span", "which"); margins.before(pick); varPicker(pick, sys); }
+    li.classList.toggle("focused", focused === sys);
     li.onclick = () => { if (eyeHeld) { eyeHeld = false; return; } toggle(sys); };
-    li.onmouseenter = () => { if (isShown(sys)) light(sys, "list"); };
+    carrySystem(li, sys);
+    li.onmouseenter = () => { if (isShown(sys) && WHEEL_PICK.over !== sys.label) light(sys, "list"); };
+    // (A middle click holds it in view, as on its curve.)
+    li.onmousedown = (e) => { if (e.button === 1) { e.preventDefault(); setFocus(focused === sys ? null : isShown(sys) ? sys : null); } };
     li.onmouseleave = () => { if (litBy === "list") light(null); };
     li.oncontextmenu = (e) => {
       e.preventDefault();
@@ -2087,24 +3628,145 @@ function showList() {
         { label: "Show Only This", icon: ONLY_ICON, run: () => setShown((s) => s === sys) },
         { label: "Show All", icon: EYE_ICON, run: () => setShown(() => true) },
         ...(sys.locus && rl.sys !== sys ? [{ label: "Root Locus of This", icon: LOCUS_ICON, run: () => setLocus(sys) }] : []),
+        focused === sys ? { label: "Let Go (Middle Click)", icon: UNFOCUS_ICON, run: () => setFocus(null) }
+          : { label: "Hold in View (Middle Click)", icon: FOCUS_ICON, run: () => setFocus(sys) },
+        ...(sys.variable ? [null, { label: "Delete Variable", icon: TRASH_ICON, danger: true, run: () => removeVar(sys.label) }] : []),
+        ...(sys.derived ? [null, { label: "Edit Derived Transfer Function…", icon: EDIT_ICON, run: () => derivedDialog(sys.derived) },
+          { label: "Delete", icon: TRASH_ICON, danger: true, run: () => removeDerived(sys.label) }] : []),
       ]);
     };
-    list.append(li);
+    return li;
+  };
+  for (const sys of listed) if (!sys.derived && !sys.variable) list.append(entry(sys));
+  if (!systems.length && !systems.broken.length) list.append(el("li", "none", "None yet."));
+  // The derived ones, under a line: where a transfer function is dragged to make one (the
+  // `zone`). One that could not be made is there by name, and says why.
+  // The variables, under a line: each with which of the others it is, to choose; and a row
+  // that adds one.
+  if (systems.length || systems.broken.length) {
+    list.append(el("li", "none rule"), el("li", "none head", "Variable transfer functions"));
+    for (const sys of listed) if (sys.variable) list.append(entry(sys));
+    for (const b of systems.broken) {
+      if (!b.spec.var) continue;
+      const li = el("li", "other broken");
+      li.append(el("span", "name", b.spec.label));
+      li.dataset.tip = `Could not be made: ${b.problem}\nClick to delete it`;
+      li.onclick = () => removeVar(b.spec.label);
+      list.append(li);
+    }
+    const add = el("li", "none add");
+    add.innerHTML = lineIcon(PLUS_ICON);
+    add.append(el("span", "", "Add New Variable"));
+    add.dataset.tip = "A transfer function that is one of the others, chosen here";
+    add.onclick = addVar;
+    list.append(add);
   }
-  if (!systems.length) list.append(el("li", "none", "None yet."));
-  $("show-all").disabled = !systems.length || systems.every(isShown);
+  if (systems.length || systems.broken.length) {
+    const zone = (li) => { li.classList.add("zone"); return li; };
+    const derived = listed.filter((sys) => sys.derived);
+    list.append(el("li", "none rule"), zone(el("li", "none head", "Derived transfer functions")));
+    for (const sys of derived) list.append(zone(entry(sys)));
+    for (const b of systems.broken) {
+      if (b.spec.var) continue;
+      const li = zone(el("li", "other broken"));
+      li.append(el("span", "name", b.spec.label));
+      li.dataset.tip = `Could not be made: ${b.problem}\nClick to change it`;
+      li.onclick = () => derivedDialog(b.spec);
+      li.oncontextmenu = (e) => {
+        e.preventDefault();
+        ui.openMenu(e.clientX, e.clientY, [{ label: "Edit Derived Transfer Function…", icon: EDIT_ICON, run: () => derivedDialog(b.spec) },
+          { label: "Delete", icon: TRASH_ICON, danger: true, run: () => removeDerived(b.spec.label) }]);
+      };
+      list.append(li);
+    }
+    if (!derived.length && !systems.broken.some((b) => !b.spec.var)) list.append(zone(el("li", "none hint", "Drag transfer functions into this area to create new ones")));
+  }
+  // Those that are only there for the others (`visible = false`): under a line, by name,
+  // each with its tip, and nothing to show them or to set their lines with.
+  if (others.length) {
+    list.append(el("li", "none rule"), el("li", "none head", "Other available transfer functions"));
+    for (const sys of others) {
+      const li = el("li", "other");
+      li.system = sys;
+      li.append(el("span", "name", sys.label));
+      carrySystem(li, sys);
+      list.append(li);
+    }
+  }
+  $("show-all").disabled = !listed.length || listed.every(isShown);
   $("hide-all").disabled = !systems.some(isShown);
   showMargins();
   const cards = $("cards");
   cards.classList.toggle("scrolls", cards.scrollHeight > cards.clientHeight);
 }
 
+// ---- What the worker works out ----------------------------------------------------------------
+// What the tables say of a transfer function (its margins, whether its closed loop is
+// stable, the peaks, the bandwidth) is worked out by worker.js, off this thread, as soon as
+// the transfer function is read (`askWorker`): until it is back the tables say so, a
+// `.pending` row, and the Bode plot has no marks of it (`known`). The page can still work
+// one out itself, at once (a tip that needs it; a browser without workers): the same
+// numbers, from the same numerics.js.
+const WORKER = { it: null, failed: false, told: 0, next: 1, waiting: new Map(), asked: new WeakSet() };
+const known = (sys) => { for (const o of WORKER.waiting.values()) if (o === sys) return false; return true; };
+function askWorker() {
+  if (WORKER.failed || typeof Worker !== "function") return;
+  if (!WORKER.it) {
+    try {
+      WORKER.it = new Worker("worker.js");
+      WORKER.it.onmessage = (e) => {
+        const { id, out } = e.data || {}, sys = WORKER.waiting.get(id);
+        WORKER.waiting.delete(id);
+        if (!sys) return;
+        if (out) sys.take(out);
+        workerSaid();
+      };
+      WORKER.it.onerror = (e) => { e.preventDefault(); WORKER.failed = true; WORKER.waiting.clear(); workerSaid(); };
+    } catch (e) { WORKER.failed = true; return; }
+  }
+  for (const sys of systems) {
+    if (WORKER.asked.has(sys) || !sys.raw || !sys.take) continue;
+    WORKER.asked.add(sys);
+    const id = WORKER.next++;
+    WORKER.waiting.set(id, sys);
+    try { WORKER.it.postMessage({ id, raw: sys.raw }); } catch (e) { WORKER.waiting.delete(id); }
+  }
+  // (Those of transfer functions that are gone: nobody waits for them.)
+  for (const [id, sys] of WORKER.waiting) if (!systems.includes(sys)) WORKER.waiting.delete(id);
+}
+// (Something came back: the tables and the marks say it, once for all that come together.)
+let workerTold = 0;
+function workerSaid() {
+  cancelAnimationFrame(workerTold);
+  workerTold = requestAnimationFrame(() => { WORKER.told++; showMargins(); invalidate(); });
+}
 function showMargins() {
   const body = $("margins").tBodies[0], shown = shownSystems().filter(inMargins);
   body.textContent = "";
   for (const sys of shown) {
+    if (!known(sys)) {
+      // (On its way from the worker.)
+      const tr = el("tr", "pending"), name = el("td"), wait = el("td", "num", "…");
+      name.append(el("span", "", sys.label));
+      wait.colSpan = 4;
+      tr.append(name, wait);
+      body.append(tr);
+      continue;
+    }
     const tr = el("tr"), name = el("td"), tag = el("span");
-    tag.append(keyDot(sys.color), sys.label);
+    // (Before its name, in its colour, whether the closed loop is stable: a check mark, a
+    // cross, a warning sign if it is only just, or a question mark if that is not known.)
+    const stable = el("span", "stable");
+    stable.style.setProperty("--c", sys.color);
+    stable.innerHTML = lineIcon(sys.stable === null ? UNKNOWN_ICON : !sys.stable ? ui.CROSS_ICON : sys.marginal ? MARGINAL_ICON : ui.CHECK_ICON);
+    stable.classList.add(sys.stable === null ? "unknown" : !sys.stable ? "no" : sys.marginal ? "sign" : "yes");
+    stable.dataset.tip = sys.stable === null ? "Unknown (sampled, or a delay with poles on the imaginary axis away from 0)"
+      : !sys.stable ? "Closed loop unstable"
+      : sys.marginal ? "Closed loop only just stable: " + (sys.least && sys.least.damping < 1e-3
+        ? `poles ${num(sys.least.re, 3)} ± ${num(sys.least.im, 3)}j, damping ${num(sys.least.damping, 3)}`
+        : `Nyquist curve within ${num(1 / sys.peak.s.value, 3)} of −1`)
+      : "Closed loop stable";
+    tag.append(stable, sys.label);
     name.append(tag);
     tr.append(name);
     // (Red only where it is what is wrong. A margin below zero is none of that in a loop
@@ -2117,37 +3779,74 @@ function showMargins() {
     gains.forEach((m, k) => { if (k) gain.append(el("br")); gain.append((both && m.value > 0 ? "+" : "") + num(m.value, 3) + " dB"); });
     if (!gains.length) gain.textContent = "∞";
     if (M.gm && M.gm.value < 0 && sys.stable !== true) gain.classList.add("bad");
-    gain.dataset.tip = !gains.length ? "No crossing: its phase is nowhere −180°."
-      : gains.map((m) => `Its phase is −180° ${where(m)}: ${sys.stable === true ? (m.value < 0 ? `the gain can fall by ${num(-m.value, 3)} dB` : `the gain can rise by ${num(m.value, 3)} dB`) : `${num(m.value, 3)} dB`}.`).join("\n");
+    gain.dataset.tip = !gains.length ? "The phase never reaches −180°"
+      : gains.map((m) => `Phase −180° ${where(m)}${sys.stable === true ? (m.value < 0 ? `: the gain can fall ${num(-m.value, 3)} dB` : `: the gain can rise ${num(m.value, 3)} dB`) : ""}`).join("\n");
     const phase = el("td", "num", M.pm ? num(M.pm.value, 3) + "°" : "∞");
     if (M.pm && M.pm.value < 0 && sys.stable !== true) phase.classList.add("bad");
-    phase.dataset.tip = M.pm ? "Its gain crosses 0 dB at " + frequency(M.pm.w) : "No crossing";
+    phase.dataset.tip = M.pm ? "Gain 0 dB at " + frequency(M.pm.w) : "The gain never crosses 0 dB";
     tr.append(gain, phase);
     // The peaks of S and T: what the loop does at most to a disturbance and to noise.
     for (const [which, name] of [["s", "S = 1 / (1 + L)"], ["t", "T = L / (1 + L)"]]) {
       const p = sys.peak && sys.peak[which], td = el("td", "num", p ? num(p.value, 3) : "–");
-      td.dataset.tip = !p ? "Not known: whether the closed loop is stable is not."
-        : !Number.isFinite(p.value) ? `${name} is without end: the closed loop is not stable.`
-        : `The most that ${name} is, ${where(p)}: ${num(DB * Math.log(p.value), 3)} dB.` + (which === "s" ? `\nThe Nyquist curve comes as near as ${num(1 / p.value, 3)} to −1.` : "");
+      td.dataset.tip = !p ? "Unknown (stability unknown)"
+        : !Number.isFinite(p.value) ? "Infinite: the closed loop is unstable"
+        : `Peak ${num(DB * Math.log(p.value), 3)} dB ${where(p)}` + (which === "s" ? `\nNyquist curve within ${num(1 / p.value, 3)} of −1` : "");
       tr.append(td);
     }
-    // (Whether the closed loop is stable: a check mark, a cross, a wave if it is only just,
-    // or a dash if that is not known.)
-    const stable = el("td", "stable " + (sys.stable === null ? "unknown" : !sys.stable ? "no" : sys.marginal ? "marginal" : "yes"));
-    if (sys.stable === null) stable.textContent = "–"; else stable.innerHTML = lineIcon(!sys.stable ? ui.CROSS_ICON : sys.marginal ? MARGINAL_ICON : ui.CHECK_ICON);
-    stable.dataset.tip = sys.stable === null ? "Not known: it was sent as samples, or has a delay and a pole on the imaginary axis."
-      : !sys.stable ? "The closed loop is not stable."
-      : sys.marginal ? "The closed loop is stable, but only just: " + (sys.least && sys.least.damping < 1e-3
-        ? `its poles at ${num(sys.least.re, 3)} ± ${num(sys.least.im, 3)}j have a damping of ${num(sys.least.damping, 3)}.`
-        : `the Nyquist curve comes as near as ${num(1 / sys.peak.s.value, 3)} to −1.`)
-      : "The closed loop is stable.";
-    tr.append(stable);
     body.append(tr);
   }
   if (!shown.length) {
     const tr = el("tr", "none"), td = el("td", "", systems.length ? "Nothing shows." : "None yet.");
-    td.colSpan = 6; tr.append(td); body.append(tr);
+    td.colSpan = 5; tr.append(td); body.append(tr);
   }
+  showBandwidth(shown);
+  fitSide();
+}
+function showBandwidth(shown) {
+  const body = $("bandwidth").tBodies[0];
+  body.textContent = "";
+  $("bandwidth-unit").textContent = prefs.hz ? "Hz" : "rad/s";
+  const says = {
+    wb: (w) => `|S| = −3 dB at ${frequency(w)}: the closed loop follows and rejects well below it\nTime constant about ${num(1 / w, 3)} s`,
+    wc: (w) => `|L| = 0 dB at ${frequency(w)}\nTime constant about ${num(1 / w, 3)} s`,
+    wbt: (w) => `|T| = −3 dB at ${frequency(w)}`,
+  };
+  const never = { wb: "|S| never rises through −3 dB", wc: "|L| never falls through 0 dB", wbt: "|T| never falls through −3 dB" };
+  for (const sys of shown) {
+    if (!known(sys)) {
+      const tr = el("tr", "pending"), name = el("td"), wait = el("td", "num", "…");
+      name.append(el("span", "", sys.label));
+      wait.colSpan = 3;
+      tr.append(name, wait);
+      body.append(tr);
+      continue;
+    }
+    const tr = el("tr"), name = el("td"), tag = el("span"), B = sys.bandwidth;
+    tag.append(keyDot(sys.color), sys.label);
+    name.append(tag);
+    tr.append(name);
+    for (const key of ["wb", "wc", "wbt"]) {
+      const w = B[key], td = el("td", "num", w ? num(prefs.hz ? w / TAU : w, 3) : "–");
+      td.dataset.tip = (w ? says[key](w) : never[key]) + (sys.stable === false ? "\nThe closed loop is unstable: it says little" : "");
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  if (!shown.length) {
+    const tr = el("tr", "none"), td = el("td", "", systems.length ? "Nothing shows." : "None yet.");
+    td.colSpan = 4; tr.append(td); body.append(tr);
+  }
+}
+// The panel is as wide as the table of the margins needs, to show without scrolling
+// sideways, until it is dragged to another width (ui.sideWidth).
+let sidePanel = null;
+function fitSide() {
+  const table = $("margins"), box = table.parentElement, side = document.querySelector(".side");
+  if (!sidePanel || !box.clientWidth) return;
+  table.style.width = "max-content";
+  const need = table.getBoundingClientRect().width;
+  table.style.width = "";
+  sidePanel.fit(Math.ceil(need + side.offsetWidth - box.clientWidth));
 }
 
 // ---- The menus ------------------------------------------------------------------------
@@ -2155,34 +3854,41 @@ function showMargins() {
 // menu, by the title, has what the plots show.
 
 const ticked = (key, label) => ({ label, checked: option(key), run: () => setOption(key, !option(key)) });
+// (One that each plot of some has for itself: ticked while all of them have it, and set for all.)
+const tickedIn = (key, label, plots) => ({ label, checked: plots().every((plot) => option(key, plot)), run: () => { const on = !plots().every((plot) => option(key, plot)); for (const plot of plots()) setOption(key, on, plot); } });
+const timePlots = () => groups.filter((g) => g.time).map((g) => g.name);
 // Whether an option is on: one of `prefs`, or "need" (the Nichols chart's box of the margins
-// that a loop should keep), or "input:step" (what goes in, in that time response).
-const option = (key) => (key === "need" ? prefs.need.show : key.startsWith("input:") ? prefs.input[key.slice(6)] !== false : prefs[key] !== false && !!prefs[key]);
+// that a loop should keep).
+// (Of one plot, `plot`, where that plot has it for itself, `prefs.per`: what is set in one
+// plot over time is not set in another.)
+const option = (key, plot) => (key === "need" ? prefs.need.show : plot && prefs.per[plot] && typeof prefs.per[plot][key] === "boolean" ? prefs.per[plot][key] : prefs[key] !== false && !!prefs[key]);
 // (What shows an option elsewhere than in the menu: told when one is set.)
 const optionShown = [];
 const viewItems = () => [
+  { label: "Fit to Window (F)", icon: FIT_ICON, run: fitAll },
+  null,
   ticked("hz", "Frequency in Hz"),
   ticked("factored", "Transfer Functions as Factors"),
+  // (With the y range following the curves: those of the transfer function held in view only.)
+  ticked("focusY", "Adjust Y Axis to Focused Plot"),
+  null,
   // (The same as in the settings of each plot, which its gear shows.)
-  { label: "Bode", items: () => [ticked("margins", "Margins")] },
+  { label: "Bode", items: () => [ticked("margins", "Margins"), tickedIn("autoY", "Y Range Follows Curves", () => ["bode"])] },
+  { label: "Sensitivity", items: () => [ticked("unstable", "Unstable Poles"), ticked("nonminimum", "Non-Minimum Phase Zeros")] },
   { label: "Nyquist", items: () => [ticked("mirror", "Negative Frequencies"), ticked("circle", "Unit Circle")] },
   { label: "Nichols", items: () => [ticked("grid", "Grid"), ticked("need", "Required Margins")] },
-  { label: "Time Response", items: () => KINDS.map((kind) => ticked("input:" + kind, `${KIND_NAMES[kind]} Input`)) },
-  null,
-  { label: "Fit to Window (F)", icon: FIT_ICON, run: fitAll },
+  { label: "Time Response", items: () => [tickedIn("inputs", "Show Input", timePlots), tickedIn("autoY", "Y Range Follows Curves", timePlots)] },
 ];
-function setOption(key, on) {
+function setOption(key, on, plot) {
   if (key === "hz" && on !== prefs.hz) {
     // (The same frequencies show, under the other unit.)
     const by = on ? 1 / TAU : TAU;
-    for (const p of bode.panes) p.set(p.xr.start * by, p.xr.end * by);
+    for (const g of [bode, sens]) for (const p of g.panes) p.set(p.xr.start * by, p.xr.end * by);
   }
   if (key === "need") prefs.need.show = on;
-  else if (key.startsWith("input:")) {
-    const kind = key.slice(6), g = groups.find((o) => o.name === kind);
-    if (on) delete prefs.input[kind]; else prefs.input[kind] = false;
-    if (g && g.auto && laidOut(g)) g.fit();
-  } else prefs[key] = on;
+  else if (plot) prefs.per[plot] = Object.assign({}, prefs.per[plot], { [key]: on });
+  else prefs[key] = on;
+  if (key === "inputs") for (const g of groups) if (g.time && g.auto && laidOut(g)) g.fit();
   savePrefs(); saveSession();
   for (const show of optionShown) show();
   if (key === "hz") showMargins();   // (its tips say frequencies)
@@ -2217,6 +3923,19 @@ let pressed = null;   // the bar that was pressed last, and when
 let shownBars = [];   // the bars of the gaps, as they were laid out last
 const SNAP = 10;
 const same = (a, b) => a.t === b.t && a.i === b.i;
+// All the parts of the row or column that the split `t` is of get the same room: also
+// where the tree has that row or column as splits within splits of the same direction.
+function evenOut(t) {
+  const parent = (of, n = prefs.split) => (!n || !n.kids ? null : n.kids.includes(of) ? n : n.kids.map((k) => parent(of, k)).find(Boolean) || null);
+  for (let up = parent(t); up && up.dir === t.dir; up = parent(t)) t = up;
+  const dir = t.dir, strips = (n) => (n.kids && n.dir === dir ? n.kids.reduce((s, k) => s + strips(k), 0) : 1);
+  (function share(n) {
+    if (!n.kids || n.dir !== dir) return;
+    const all = n.sizes.reduce((s, v) => s + v, 0), of = n.kids.map(strips), sum = of.reduce((s, v) => s + v, 0);
+    n.sizes = of.map((v) => all * v / sum);
+    n.kids.forEach(share);
+  })(t);
+}
 // Of a bar: where it starts and how long it is, and where it is across that.
 const along = (b) => (b.row ? [b.y, b.h, b.x] : [b.x, b.w, b.y]);
 // Whether two bars go the same way, one starting a gap after the other ends.
@@ -2239,6 +3958,7 @@ function place(t, x, y, w, h, bars) {
 }
 function showSplit() {
   const work = $("work"), bars = [];
+  for (const plot of plotsOf(prefs.split)) anotherTime(plot);
   places = {};
   place(prefs.split, 0, 0, work.clientWidth, work.clientHeight, bars);
   for (const g of groups.length ? groups : PLOTS.map((name) => ({ name, el: $("pane-" + name) }))) {
@@ -2283,12 +4003,14 @@ function showSplit() {
       if (e.button !== 0) return;
       e.preventDefault();
       let moving = parts, alone = false;
-      // A double click: the two sides get the same room. (The bar is made again when it is
-      // let go, so the browser does not see the two clicks as on one thing.)
-      const now = performance.now(), twice = pressed && now - pressed.time < 400 && pressed.own.length === own.length && own.every((p, n) => same(p, pressed.own[n]));
-      pressed = twice ? null : { time: now, own };
+      // A double click: the two sides get the same room; with Shift, all the parts of
+      // that row or column do. (The bar is made again when it is let go, and can be another
+      // one after a press with Shift: so the two clicks are known by where they are.)
+      const now = performance.now(), twice = pressed && now - pressed.time < 400 && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 6;
+      pressed = twice ? null : { time: now, x: e.clientX, y: e.clientY };
       if (twice) {
-        for (const b of moving) { const half = (b.t.sizes[b.i] + b.t.sizes[b.i + 1]) / 2; b.t.sizes[b.i] = half; b.t.sizes[b.i + 1] = half; }
+        if (e.shiftKey) for (const b of own) evenOut(b.t);
+        else for (const b of moving) { const half = (b.t.sizes[b.i] + b.t.sizes[b.i + 1]) / 2; b.t.sizes[b.i] = half; b.t.sizes[b.i + 1] = half; }
         savePrefs(); showSplit();
         return;
       }
@@ -2378,17 +4100,21 @@ function showSplit() {
   const split = prefs.split;
   // Which button of the top line that is: a plot alone, the plots as at first, or a layout
   // that was saved (the one of the Custom button, if it is that).
-  if (KINDS.includes(split.plot) && split.plot !== prefs.kind) { prefs.kind = split.plot; savePrefs(); }
+  if (kindOf(split.plot) && kindOf(split.plot) !== prefs.kind) { prefs.kind = kindOf(split.plot); savePrefs(); }
+  if (BODES.includes(split.plot) && split.plot !== prefs.bodeKind) { prefs.bodeKind = split.plot; savePrefs(); }
   const saved = !split.plot && ([layouts.find((l) => l.name === prefs.custom)].concat(layouts)).find((l) => l && sameShape(l.split, split));
   if (saved && saved.name !== prefs.custom) { prefs.custom = saved.name; savePrefs(); }
-  const which = split.plot ? (KINDS.includes(split.plot) ? "time" : split.plot) : sameShape(split, defaultSplit()) ? "default" : saved ? "custom" : "";
+  const which = split.plot ? (kindOf(split.plot) ? "time" : BODES.includes(split.plot) ? "bode" : split.plot) : sameShape(split, defaultSplit()) ? "default" : saved ? "custom" : "";
   ui.press("layout", "layout", which);
   $("time-kind").classList.toggle("on", which === "time");
+  $("bode-kind").classList.toggle("on", which === "bode");
   $("custom-list").classList.toggle("on", which === "custom");
-  const timeButton = $("layout").querySelector('[data-layout="time"]');
-  if (kindList) kindList.show();
   for (const g of groups) showSettings(g);
-  timeButton.dataset.tip = `(6) Only the ${PLOT_NAMES[prefs.kind].toLowerCase()}. Drag it onto a plot to show it beside that one.`;
+  // (The buttons of the two that have a list of which one they are: its icon before the name.)
+  // (Only when it is another: this is done at each step of a gap that is dragged.)
+  const iconed = (b, icon, tip) => { if (b.dataset.icon !== icon) { b.dataset.icon = icon; b.innerHTML = lineIcon(icon) + b.dataset.label; } if (b.dataset.tip !== tip) b.dataset.tip = tip; };
+  iconed($("layout").querySelector('[data-layout="time"]'), KIND_ICONS[prefs.kind], `(6) ${PLOT_NAMES[prefs.kind]} only. Drag onto a plot to add it there (another one, if it shows already)`);
+  iconed($("layout").querySelector('[data-layout="bode"]'), PLOT_ICONS[prefs.bodeKind], `(2) ${prefs.bodeKind === "sens" ? "Sensitivity plot" : "Bode plot"} only. Drag onto a plot to add it there`);
   // (The plots that show now are laid out by the time the browser has drawn them: see resized.)
 }
 // (A bar that is lit without the mouse on any, after it was made again somewhere else, goes out.)
@@ -2410,17 +4136,23 @@ function setLayout(layout) {
     if (saved) useLayout(saved); else saveLayout();
     return;
   }
-  setSplit(layout === "default" ? defaultSplit() : { plot: layout === "time" ? prefs.kind : layout });
+  setSplit(layout === "default" ? defaultSplit() : { plot: layout === "time" ? prefs.kind : layout === "bode" ? prefs.bodeKind : layout });
 }
 // The time response that the button of the top line is of: another one takes the place of
 // the one that shows, where it shows (alone, if none does).
-function setKind(kind) {
-  const was = prefs.kind, shown = plotsOf(prefs.split);
-  prefs.kind = kind;
+// (The same of the Bode button: the Bode plot, or the sensitivity plot, `key` "bodeKind".)
+function setKind(kind, key = "kind") {
+  const was = prefs[key], shown = plotsOf(prefs.split);
+  prefs[key] = kind;
   savePrefs();
   if (shown.includes(kind)) showSplit();
   else if (shown.includes(was)) setSplit(JSON.parse(JSON.stringify(prefs.split).replace(`"plot":"${was}"`, `"plot":"${kind}"`)));
-  else setSplit({ plot: kind });
+  else {
+    // (One plot of that kind in the place of the plots over time that show: what was put
+    // in those goes with them, until a step back.)
+    if (key === "kind") { let some = false; for (const plot of shown) if (kindOf(plot) && plot !== kindOf(plot)) some = unplace(plot, true) || some; if (some) changed(); }
+    setSplit({ plot: kind });
+  }
 }
 
 // The layouts that were saved under a name: kept by the server (in the directory that Julia
@@ -2453,6 +4185,7 @@ async function saveLayout() {
     title: "Save Layout", icon: SAVE_ICON, label: "Name of this layout of the plots",
     value: layouts.some((l) => l.name === prefs.custom) ? "" : prefs.custom,
     ok: (v) => (layouts.some((l) => l.name === v) ? "Replace" : "Save"),
+    offers: layouts.map((l) => l.name), offersTip: "Save over this layout", offersTitle: "Existing layouts",
     check: (v) => (v.length > 40 ? "At most 40 characters." : ""),
   });
   if (!name) return;
@@ -2485,35 +4218,220 @@ const customItems = () => [
 // A plot is carried to where it is to show: by its button of the top line or, one that
 // shows, by its title. Over another plot, the half of that plot that it would get shows
 // (the one whose edge the mouse is nearest to); let go there, the two share the place.
-const PLOT_NAMES = { bode: "Bode Plot", nyq: "Nyquist Plot", nic: "Nichols Chart", rl: "Root Locus", imp: "Impulse Response", step: "Step Response", ramp: "Ramp Response" };
+const PLOT_NAMES = { bode: "Bode Plot", sens: "Sensitivity", nyq: "Nyquist Plot", nic: "Nichols Chart", rl: "Root Locus", imp: "Impulse Response", step: "Step Response", ramp: "Ramp Response" };
 let kindList = null;
 
 // The settings of a time response: a card of the panel, which the gear by the plot's title
 // shows. In it, how long a time the plot is of: as found (see horizonOf), until it is set
 // here, with the slider (from a hundredth of that to a hundred times it) or as a number.
 const SLIDER = 1000;
-function makeSettings() {
-  for (const g of groups) {
-    if (!g.time) continue;
+// What a plot's card has, once: its title to carry it by, its × and, of a plot over time,
+// its settings.
+function equip(g) {
+  if (g.equipped) return;
+  g.equipped = true;
+  carry(g.el.querySelector("h2"), g.name);
+  // (Another plot of a kind goes with what was put in it.)
+  g.el.querySelector("button.hide").onclick = () => { const split = without(prefs.split, g.name); if (!split) return; if (g.time) { unplace(g.name); if (g.name !== g.time && !Object.values(prefs.placed).includes(g.name)) { delete prefs.titles[g.name]; savePrefs(); } } setSplit(split); };
+  if (g.time) timeSettings(g);
+  titled(g);
+}
+// A card's title is its plot's name until it is given another: clicked, it is typed over in
+// its place (Enter or a click elsewhere takes it, Escape leaves it; nothing: its name again).
+// The rest of the card's top line carries the plot.
+function titled(g) {
+  const h = g.el.querySelector("h2"), from = h.querySelector(".lbl") || h;
+  // (Or the title of the plot that this one's card was made after.)
+  const text = from.querySelector(":scope > .title") || [...from.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+  if (!text) return;
+  const title = el("span", "title", baseTitle(g.name));
+  title.spellcheck = false;
+  title.setAttribute("role", "textbox"); title.setAttribute("aria-label", "Title of the plot");
+  title.dataset.tip = "Click to give the plot another title";
+  text.replaceWith(title);
+  // (Of a plot over time: what goes in, after the title, to choose.)
+  let goes = null;
+  if (g.time) {
+    const to = el("span", "to");
+    const host = el("span", "kind");
+    to.append("to", host);
+    for (const type of ["pointerdown", "mousedown", "click", "dblclick"]) to.addEventListener(type, (e) => e.stopPropagation());
+    goes = ui.dropdown(host, {
+      label: "What goes in", floats: true,
+      face: () => ({ html: lineIcon(INPUT_ICONS[g.time]) + el("span", "", TIME_WORDS[g.time]).outerHTML, tip: "What the responses are to. Choose another" }),
+      items: () => KINDS.map((kind) => ({ label: KIND_NAMES[kind], icon: INPUT_ICONS[kind], selected: kind === g.time, run: () => { if (kind !== g.time) rekind(g.name, kind); } })),
+    });
+    h.querySelector(".to")?.remove();
+    title.after(to);
+  }
+  const show = () => {
+    title.textContent = baseTitle(g.name);
+    if (goes && goes.show) goes.show();
+    const card = g.settings && g.settings.card.querySelector("h2");
+    if (card && card.firstChild && card.firstChild.nodeType === 3) card.firstChild.textContent = titleOf(g.name);
+  };
+  show();
+  g.showTitle = show;
+  const done = (take) => {
+    if (title.contentEditable !== "plaintext-only") return;
+    title.contentEditable = "false";
+    if (take) {
+      const to = title.textContent.replace(/\s+/g, " ").trim().slice(0, TITLE_MOST);
+      if (to && to !== (g.time ? "Response" : nameOf(g.name))) prefs.titles[g.name] = to; else delete prefs.titles[g.name];
+      savePrefs();
+    }
+    show();
+    window.getSelection().removeAllRanges();
+  };
+  title.addEventListener("click", () => {
+    if (title.contentEditable === "plaintext-only") return;
+    tip.hide("control");
+    title.contentEditable = "plaintext-only";
+    title.focus();
+    window.getSelection().selectAllChildren(title);
+  });
+  title.addEventListener("keydown", (e) => {
+    if (title.contentEditable !== "plaintext-only") return;
+    e.stopPropagation();
+    if (e.key === "Enter") { e.preventDefault(); title.blur(); }
+    else if (e.key === "Escape") { e.preventDefault(); done(false); title.blur(); }
+  });
+  title.addEventListener("blur", () => done(true));
+}
+// ---- Time ranges that go together ---------------------------------------------------------
+// Plots over time whose time range is one: `session.synced`, a list of sets of their names.
+// Set in one of a set (the slider, the number, Auto), it is set in all of them; a plot that
+// joins takes the others to the range it has. (Not the views: each is still panned and
+// zoomed by itself.)
+const SYNC_ICON = '<path d="M8.500 11.500a3.500 3.500 0 0 0 5 0l3-3a3.500 3.500 0 0 0-5-5l-1 1"/><path d="M11.500 8.500a3.500 3.500 0 0 0-5 0l-3 3a3.500 3.500 0 0 0 5 5l1-1"/>';
+const BLANK_ICON = '<path d="M10 10h0" stroke="none"/>';
+const timeGroupOf = (name) => groups.find((g) => g.time && g.name === name);
+// (Those that `name` goes with: the ones that there are, whether they show or not.)
+const syncedWith = (name) => ((session.synced || []).find((set) => set.includes(name)) || []).filter((n) => n !== name && timeGroupOf(n));
+// The time that shows is one too: whatever moves it in one of them (a pan, the wheel, the
+// Zoom tool's box, a fit, a step back) moves it in the others that show, as it happens.
+const SAME = { busy: false };
+function sameTime(g, pane, from) {
+  if (SAME.busy) return;
+  const xr = (from || pane).xr;
+  if (!(xr.end > xr.start)) return;
+  SAME.busy = true;
+  try {
+    for (const name of syncedWith(g.name)) {
+      const other = timeGroupOf(name), q = other && places[name] && other.panes[0];
+      if (!q || (q.xr.start === xr.start && q.xr.end === xr.end)) continue;
+      // (As it was set in the one: by the page, or by the user.)
+      const was = q.setting;
+      q.setting = was || !!pane.setting;
+      try { q.xr.setv({ start: xr.start, end: xr.end }); } finally { q.setting = was; }
+    }
+  } finally { SAME.busy = false; }
+}
+function spanTo(names, span) {
+  for (const name of names) {
+    const g = timeGroupOf(name);
+    if (!g) continue;
+    if (span > 0 && Number.isFinite(span)) session.span[name] = span; else delete session.span[name];
+    g.auto = true; fittedY(g);
+    if (laidOut(g)) g.fit(); else showSettings(g);
+  }
+}
+// `a` and `b` go together from now (`on`), at the range that `a` has; or `b` no longer goes
+// with the others. Without `b`: `a` goes with none.
+function setSynced(a, b, on) {
+  let sets = (session.synced || []).map((set) => set.slice());
+  if (on) {
+    const g = timeGroupOf(a), span = session.span[a] > 0 ? session.span[a] : (g && g.found) || 10;
+    const all = [...new Set([a, b, ...sets.filter((set) => set.includes(a) || set.includes(b)).flat()])];
+    sets = sets.filter((set) => !set.includes(a) && !set.includes(b)).concat([all]);
+    session.synced = sets;
+    spanTo(all, Number(span.toPrecision(6)));
+  } else {
+    const out = b || a;
+    session.synced = sets.map((set) => set.filter((n) => n !== out)).filter((set) => set.length > 1);
+  }
+  saveSession();
+  for (const g of groups) if (g.time) showSettings(g);
+  invalidate();
+}
+// The mark by a plot's "Time (s)" that says so: pointed at, its tip names the others, each
+// to be taken out there.
+function syncMark(g, pane) {
+  const others = syncedWith(g.name).filter((n) => places[n]), f = others.length ? pane.frame() : null;
+  let b = g.syncMark;
+  if (!f) { if (b && !b.hidden) b.hidden = true; return; }
+  if (!b) {
+    b = g.syncMark = el("button", "icon sync-mark stays");
+    b.type = "button"; b.innerHTML = lineIcon(SYNC_ICON, 14); b.plot = g.name;
+    b.setAttribute("aria-label", "Time range synced");
+    g.el.querySelector(".stage").append(b);
+  }
+  const left = Math.round(f.left + f.width / 2 - 46) + "px";
+  if (b.hidden) b.hidden = false;
+  if (b.style.left !== left) b.style.left = left;
+}
+function syncTip(mark) {
+  const name = mark.plot, others = syncedWith(name).filter((n) => places[n]);
+  if (!others.length) return null;
+  const list = el("ul", "list");
+  for (const n of others) {
+    const li = el("li");
+    li.innerHTML = lineIcon(ui.CHECK_ICON);
+    li.append(el("span", "", titleOf(n)));
+    li.dataset.tip = "Click to stop syncing with it";
+    // (The press takes the keyboard from nothing: the tip would go with it.)
+    li.onmousedown = (e) => e.preventDefault();
+    li.onclick = (e) => {
+      e.stopPropagation();
+      setSynced(name, n, false);
+      tip.hide("control");
+      if (syncedWith(name).some((o) => places[o])) tip.show(mark);
+    };
+    list.append(li);
+  }
+  return [el("div", "d", "Time range synced with"), list];
+}
+function timeSettings(g) {
+  {
     const card = el("section", "card settings"), field = el("div", "field"), head = el("div", "field-head");
     card.id = "settings-" + g.name;
     const label = el("label", "", "Time range (s)"), number = el("input"), slider = el("input"), row = el("div", "buttons"), auto = el("button", "", "Auto");
-    number.type = "number"; number.min = 0; number.step = "any"; number.id = `span-${g.name}-n`; number.dataset.tip = "Type a time in seconds, then Enter";
+    number.type = "number"; number.min = 0; number.step = "any"; number.id = `span-${g.name}-n`; number.dataset.tip = "Time in seconds";
     slider.type = "range"; slider.min = 0; slider.max = SLIDER; slider.step = 1; slider.id = `span-${g.name}`;
     label.htmlFor = slider.id;
-    auto.type = "button"; auto.dataset.tip = "As long as it takes to settle (or, of one that is not stable, to be on its way)";
+    auto.type = "button"; auto.dataset.tip = "Until it settles";
     head.append(label, number); row.append(auto); field.append(head, slider, row);
     // Whether what goes in shows too.
-    const pairs = paired(showOrHide("Input", "Whether the input shows", "Draw what goes in too, dashed: " + { imp: "the impulse at 0", step: "the step to 1", ramp: "the ramp" }[g.name], "Only what comes out", "input:" + g.name));
+    const pairs = paired(showOrHide("Input", "Whether the input shows", "Draw the input, dashed", "Only the responses", "inputs", undefined, g.name), showOrHide("Y range", "Whether the y range follows the curves", "Fit the y range to the curves in view, from a fit until the wheel over the y axis sets it", "Leave the y range as it is set", "autoY", ["Auto", "Manual"], g.name));
     card.append(cardTitle(g.name), field, pairs);
     $("cards").append(card);
+    // (Of this plot, and of those that its time range goes with.)
     const set = (span) => {
-      if (span > 0 && Number.isFinite(span)) session.span[g.name] = span; else delete session.span[g.name];
-      g.auto = true;
+      spanTo([g.name, ...syncedWith(g.name)], span);
       saveSession();
-      if (laidOut(g)) g.fit(); else showSettings(g);
       invalidate();
     };
+    // Which other plots over time its time range goes with: those that show, to tick.
+    const syncHost = el("span", "sync-range");
+    row.append(syncHost);
+    const sync = ui.dropdown(syncHost, {
+      label: "Sync the time range", floats: true,
+      face: () => {
+        const on = syncedWith(g.name).length > 0;
+        syncHost.classList.toggle("on", on);
+        return { html: lineIcon(SYNC_ICON) + el("span", "", on ? "Synced" : "Sync").outerHTML, tip: on ? "The time range is the same as in: " + syncedWith(g.name).map(titleOf).join(", ") : "Have the same time range as other time responses" };
+      },
+      items: () => {
+        const with_ = syncedWith(g.name), others = groups.filter((o) => o.time && o !== g && places[o.name]).map((o) => o.name);
+        return [
+          ...others.map((n) => ({ label: titleOf(n), icon: with_.includes(n) ? ui.CHECK_ICON : BLANK_ICON, checked: with_.includes(n), stays: true,
+            tip: with_.includes(n) ? "Stop syncing with it" : "Take it to this time range, and keep the two the same", run: () => setSynced(g.name, n, !with_.includes(n)) })),
+          ...(others.length ? [] : [{ label: "No other time response shows", icon: BLANK_ICON, run: () => {} }]),
+          // (Always there, the last one: with none ticked it has nothing to do.)
+          null, { label: "Desync", icon: X_ICON, danger: true, tip: with_.length ? "Sync with none of them" : "It is synced with none", run: () => { if (with_.length) setSynced(g.name, null, false); } },
+        ];
+      },
+    });
     slider.oninput = () => set(g.found * Math.pow(10, 4 * slider.value / SLIDER - 2));
     number.onchange = () => set(Number(number.value));
     auto.onclick = () => set(0);
@@ -2521,24 +4439,38 @@ function makeSettings() {
     for (const input of [slider, number]) input.addEventListener("wheel", () => input.blur(), { passive: true });
     const gear = g.el.querySelector("button.gear");
     gear.onclick = () => { session.settings = Object.assign({}, session.settings, { [g.name]: !(session.settings || {})[g.name] }); saveSession(); showSettings(g); };
-    g.settings = { card, slider, number, auto, gear };
+    g.settings = { card, slider, number, auto, gear, sync };
     showSettings(g);
   }
+}
+function makeSettings() {
   // The Bode plot's: whether its margins show.
   const card = el("section", "card settings"), gear = bode.el.querySelector("button.gear");
   card.id = "settings-bode";
-  card.append(cardTitle("bode"), paired(showOrHide("Margins", "Whether the margins show", "Mark where the gain and phase margins are measured: dotted, and the one that counts solid", "Only the curves", "margins")));
+  card.append(cardTitle("bode"), paired(showOrHide("Margins", "Whether the margins show", "Mark where the margins are measured", "Only the curves", "margins"), showOrHide("Y range", "Whether the y range follows the curves", "Fit the y range to the curves in view, from a fit until the wheel over the y axis sets it", "Leave the y range as it is set", "autoY", ["Auto", "Manual"], "bode")));
   $("cards").append(card);
   gear.onclick = () => { session.settings = Object.assign({}, session.settings, { bode: !(session.settings || {}).bode }); saveSession(); showSettings(bode); };
   bode.settings = { card, gear };
   showSettings(bode);
+  // The sensitivity plot's: whether the loop's poles and zeros in the right half plane are marked.
+  {
+    const card = el("section", "card settings"), gear = sens.el.querySelector("button.gear");
+    card.id = "settings-sens";
+    card.append(cardTitle("sens"), paired(
+      showOrHide("Unstable poles", "Whether the loop's unstable poles are marked", "Dashed line at each right-half-plane pole of L. The bandwidth should be at least twice its frequency", "No lines", "unstable"),
+      showOrHide("Non-minimum phase zeros", "Whether the loop's non-minimum phase zeros are marked", "Dotted line at each right-half-plane zero of L. The bandwidth should be at most half its frequency", "No lines", "nonminimum")));
+    $("cards").append(card);
+    gear.onclick = () => { session.settings = Object.assign({}, session.settings, { sens: !(session.settings || {}).sens }); saveSession(); showSettings(sens); };
+    sens.settings = { card, gear };
+    showSettings(sens);
+  }
   // The Nyquist plot's: what shows in it.
   {
     const card = el("section", "card settings"), gear = nyq.el.querySelector("button.gear");
     card.id = "settings-nyq";
     card.append(cardTitle("nyq"), paired(
-      showOrHide("Negative frequencies", "Whether the half of negative frequencies shows", "The curve's other half too, fainter", "Only the half of positive frequencies", "mirror"),
-      showOrHide("Unit circle", "Whether the unit circle shows", "The circle of gain 1 about 0", "No circle", "circle")));
+      showOrHide("Negative frequencies", "Whether the half of negative frequencies shows", "Also draw the negative frequencies, fainter", "Positive frequencies only", "mirror"),
+      showOrHide("Unit circle", "Whether the unit circle shows", "Circle of gain 1", "No circle", "circle")));
     $("cards").append(card);
     gear.onclick = () => { session.settings = Object.assign({}, session.settings, { nyq: !(session.settings || {}).nyq }); saveSession(); showSettings(nyq); };
     nyq.settings = { card, gear };
@@ -2554,6 +4486,7 @@ function makeSettings() {
       slider.type = "range"; slider.min = 0; slider.max = NEED[key]; slider.step = step; slider.id = `need-${key}`; slider.dataset.tip = says;
       label.htmlFor = slider.id;
       const show = () => { slider.value = prefs.need[key]; if (document.activeElement !== box) box.value = String(prefs.need[key]); };
+      optionShown.push(show);
       const set = (v) => {
         if (!Number.isFinite(v)) { show(); return; }
         prefs.need[key] = clamp(Number(v.toPrecision(4)), 0, NEED[key]);
@@ -2568,10 +4501,10 @@ function makeSettings() {
       return field;
     };
     card.append(cardTitle("nic"),
-      paired(showOrHide("Grid", "Whether the chart's grid shows", "The lines of the same closed loop gain and phase, in the place of the plot's own grid", "The plot's own grid", "grid"),
-      showOrHide("Required margins", "Whether the box of the required margins shows", "Draw a box about the point (−180°, 0 dB): a loop whose curve stays out of it has the margins below", "No box", "need")),
-      number("Gain margin (dB)", "gm", 0.5, "The gain margin that a loop should keep: the box is this far up and down"),
-      number("Phase margin (°)", "pm", 1, "The phase margin that a loop should keep: the box is this far left and right"));
+      paired(showOrHide("Grid", "Whether the chart's grid shows", "Lines of constant closed-loop gain and phase", "Plain grid", "grid"),
+      showOrHide("Required margins", "Whether the box of the required margins shows", "Box around (−180°, 0 dB). A curve outside it has these margins", "No box", "need")),
+      number("Gain margin (dB)", "gm", 0.5, "The box's half height"),
+      number("Phase margin (°)", "pm", 1, "The box's half width"));
     $("cards").append(card);
     gear.onclick = () => { session.settings = Object.assign({}, session.settings, { nic: !(session.settings || {}).nic }); saveSession(); showSettings(nic); };
     nic.settings = { card, gear };
@@ -2582,8 +4515,8 @@ function makeSettings() {
 // `.seg` of the two.
 // The title of a plot's settings card, with a × that closes the card (as the plot's gear does).
 function cardTitle(name) {
-  const h = el("h2", "", PLOT_NAMES[name]), x = el("button", "icon hide");
-  x.type = "button"; x.setAttribute("aria-label", "Close"); x.dataset.tip = "Close these settings. The gear by the plot's title shows them again.";
+  const h = el("h2", "", titleOf(name)), x = el("button", "icon hide");
+  x.type = "button"; x.setAttribute("aria-label", "Close"); x.dataset.tip = "Close";
   x.innerHTML = lineIcon(ui.CROSS_ICON);
   x.onclick = () => {
     const g = groups.find((o) => o.name === name);
@@ -2595,14 +4528,14 @@ function cardTitle(name) {
 }
 // (Those of a card are the lines of one `.pairs`: paired.)
 const paired = (...lines) => { const pairs = el("div", "pairs"); pairs.append(...lines); return pairs; };
-function showOrHide(name, what, shows, hides, key) {
+function showOrHide(name, what, shows, hides, key, words = ["Show", "Hide"], plot) {
   const pairs = el("div"), seg = el("span", "seg");
   seg.setAttribute("role", "group"); seg.setAttribute("aria-label", what);
-  const press = () => { for (const b of seg.children) b.setAttribute("aria-pressed", (b.dataset.value === "show") === option(key)); };
-  for (const [value, text, says] of [["show", "Show", shows], ["hide", "Hide", hides]]) {
+  const press = () => { for (const b of seg.children) b.setAttribute("aria-pressed", (b.dataset.value === "show") === option(key, plot)); };
+  for (const [value, text, says] of [["show", words[0], shows], ["hide", words[1], hides]]) {
     const b = el("button", "", text);
     b.type = "button"; b.dataset.value = value; b.dataset.label = text; b.dataset.tip = says;
-    b.onclick = () => setOption(key, value === "show");
+    b.onclick = () => setOption(key, value === "show", plot);
     seg.append(b);
   }
   press();
@@ -2615,27 +4548,42 @@ function showSettings(g) {
   const s = g.settings;
   if (!s) return;
   const open = !!(session.settings || {})[g.name] && !!places[g.name], span = session.span[g.name] > 0 ? session.span[g.name] : g.found || 10;
-  s.card.hidden = !open;
-  s.gear.setAttribute("aria-pressed", open);
-  const cards = $("cards");
-  if (!s.number) { cards.classList.toggle("scrolls", cards.scrollHeight > cards.clientHeight); return; }
-  if (document.activeElement !== s.number) s.number.value = String(Number(span.toPrecision(4)));
-  s.slider.value = clamp(Math.round((Math.log10(span / (g.found || 10)) + 2) / 4 * SLIDER), 0, SLIDER);
-  s.auto.disabled = !(session.span[g.name] > 0);
-  cards.classList.toggle("scrolls", cards.scrollHeight > cards.clientHeight);
+  // (Told only what changed: this is done at each step of a gap that is dragged.)
+  if (s.card.hidden !== !open) { s.card.hidden = !open; scrollsLater(); }
+  if (s.gear.getAttribute("aria-pressed") !== String(open)) s.gear.setAttribute("aria-pressed", open);
+  if (!s.number) return;
+  const number = String(Number(span.toPrecision(4))), slider = String(clamp(Math.round((Math.log10(span / (g.found || 10)) + 2) / 4 * SLIDER), 0, SLIDER));
+  if (document.activeElement !== s.number && s.number.value !== number) s.number.value = number;
+  if (s.slider.value !== slider) s.slider.value = slider;
+  if (s.auto.disabled !== !(session.span[g.name] > 0)) s.auto.disabled = !(session.span[g.name] > 0);
+  // (Whether its time range goes with others: the button says so.)
+  const synced = syncedWith(g.name).join("|");
+  if (s.synced !== synced) { s.synced = synced; s.sync.show(); }
+}
+// Whether the panel's cards scroll: looked at once the browser has laid them out (to look at
+// once for each card that changed would have it lay out the page each time).
+let scrollsPending = false;
+function scrollsLater() {
+  if (scrollsPending) return;
+  scrollsPending = true;
+  requestAnimationFrame(() => { scrollsPending = false; const cards = $("cards"); cards.classList.toggle("scrolls", cards.scrollHeight > cards.clientHeight); fitSide(); });
 }
 const KIND_NAMES = { imp: "Impulse", step: "Step", ramp: "Ramp" };
 // (`started` is told when it is carried off: a list it was in closes.)
-function carry(handle, which, started) {
+// (`fresh`: of a button for a kind of plot over time, which makes another of that kind where
+// the layout has one already.)
+function carry(handle, which, started, fresh) {
   handle.addEventListener("pointerdown", (e) => {
-    const plot = typeof which === "function" ? which() : which;
-    if (e.button !== 0 || e.target.closest("button.hide, .info")) return;
+    let plot = typeof which === "function" ? which() : which;
+    const another = !!fresh && !!kindOf(plot) && plotsOf(prefs.split).includes(plot);
+    if (another) plot = freshTime(plot);
+    if (e.button !== 0 || e.target.closest("button.hide, .info, .title")) return;
     const x0 = e.clientX, y0 = e.clientY, work = $("work");
     let chip = null, drop = null, into = null;
     const move = (m) => {
       if (!chip) {
         if (Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
-        chip = el("div", "carried", PLOT_NAMES[plot]);
+        chip = el("div", "carried", titleOf(plot));
         drop = el("div", "drop");
         drop.hidden = true;
         document.body.append(chip);
@@ -2668,13 +4616,263 @@ function carry(handle, which, started) {
       const swallow = (c) => { c.stopPropagation(); c.preventDefault(); };
       window.addEventListener("click", swallow, { capture: true, once: true });
       setTimeout(() => window.removeEventListener("click", swallow, true), 0);
-      if (into && u.type === "pointerup") setSplit(beside(without(prefs.split, plot) || { plot: into.name }, into.name, plot, into.side));
+      if (into && u.type === "pointerup") {
+        // (Another one starts with nothing in it.)
+        if (another) unplace(plot);
+        setSplit(beside(without(prefs.split, plot) || { plot: into.name }, into.name, plot, into.side));
+      }
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", done);
     window.addEventListener("pointercancel", done);
   });
 }
+// A transfer function is carried from the list onto a plot, to show in it. Over a plot that
+// can show it, it shows there at once, as it would when let go, and the others are dim; the
+// plot is lit, with what letting go would do. Escape puts it down where it was.
+function carrySystem(li, sys) {
+  li.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest("button")) return;
+    const x0 = e.clientX, y0 = e.clientY, work = $("work");
+    let chip = null, drop = null, into = null;
+    // (What it does over `plot`: whether it can, whether it is there already, and what it says.)
+    const what = (plot) => {
+      const name = nameOf(plot), label = sys.label;
+      if (plot === "rl") return sys.locus ? { can: true, there: rl.sys === sys, say: rl.sys === sys ? `The root locus is of ${label}` : `Root locus of ${label}` } : { say: `${label} has no root locus` };
+      if (kindOf(plot)) return hasTime(sys) ? { can: true, there: false, say: `Show ${label} in ${titleOf(plot)}` } : { say: `${label} has no time response` };
+      const there = isShown(sys) && (plot === "sens" ? sensOn(sys) : partsOf(sys).includes(plot));
+      if (plot === "sens" && !sensOf(sys)) return { say: `${label} has no sensitivities` };
+      return { can: true, there, say: there ? `${label} is in the ${name}` : `Show ${label} in ${name}` };
+    };
+    const showPreview = (next) => {
+      const was = preview;
+      if ((was && was.plot) === (next && next.plot)) return;
+      preview = next;
+      // (The root locus is made again, of it, and back.)
+      if ((was && was.plot === "rl") || (next && next.plot === "rl")) { makeLocusLines(); if (rl.auto && laidOut(rl)) rl.fit(); }
+      invalidate();
+    };
+    const end = (to) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", key, true);
+      if (!chip) return;
+      chip.remove(); drop.remove();
+      document.body.classList.remove("carrying");
+      $("systems").classList.remove("deriving");
+      showPreview(null);
+      light(focused || null, focused ? "focus" : "drag");
+      // (Not a click of the entry: that would hide it.)
+      const swallow = (c) => { c.stopPropagation(); c.preventDefault(); };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+      for (const o of $("systems").querySelectorAll("li.taking, li.refusing")) o.classList.remove("taking", "refusing");
+      if (to && to.variable) addToVar(sys, to);
+      else if (to === "derive") derivedDialog(null, sys.label);
+      else if (to) putIn(sys, to);
+    };
+    const move = (m) => {
+      if (!chip) {
+        if (Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
+        clearTimeout(eyeHold);
+        chip = el("div", "carried");
+        chip.append(named(sys), el("span", "say"));
+        drop = el("div", "drop into");
+        drop.append(el("span", "say"));
+        drop.hidden = true;
+        document.body.append(chip);
+        work.append(drop);
+        document.body.classList.add("carrying");
+        tip.hide(); pointer = null; pointed();
+      }
+      chip.style.left = m.clientX + 12 + "px"; chip.style.top = m.clientY + 14 + "px";
+      const r = work.getBoundingClientRect(), x = m.clientX - r.left, y = m.clientY - r.top;
+      // (Over the list's derived ones: let go there, it is one to make another of.)
+      const zone = [...$("systems").querySelectorAll(".zone")].map((o) => o.getBoundingClientRect());
+      const deriving = zone.length > 0 && m.clientX >= zone[0].left && m.clientX <= zone[0].right && m.clientY >= zone[0].top && m.clientY <= zone[zone.length - 1].bottom;
+      // (Over a variable's entry: let go there, it is one more that the variable can be.)
+      const over = [...$("systems").querySelectorAll("li")].find((o) => { if (!o.system || !o.system.variable) return false; const b = o.getBoundingClientRect(); return m.clientX >= b.left && m.clientX <= b.right && m.clientY >= b.top && m.clientY <= b.bottom; });
+      const takes = over && intoVar(sys, over.system);
+      for (const o of $("systems").querySelectorAll("li.taking, li.refusing")) if (o !== over) o.classList.remove("taking", "refusing");
+      if (over) { over.classList.toggle("taking", !!takes.can); over.classList.toggle("refusing", !takes.can); }
+      chip.lastChild.textContent = takes ? takes.say : "";
+      chip.classList.toggle("cannot", !!takes && !takes.can);
+      $("systems").classList.toggle("deriving", deriving);
+      // (One that is only there for the others goes nowhere else.)
+      const hit = !deriving && !over && sys.listed && Object.entries(places).find(([, p]) => x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h);
+      into = takes ? (takes.can ? over.system : null) : deriving ? "derive" : null;
+      if (hit) {
+        const [plot, p] = hit, does = what(plot);
+        Object.assign(drop.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px" });
+        drop.classList.toggle("cannot", !does.can);
+        drop.firstChild.textContent = does.say;
+        if (does.can) into = plot;
+        showPreview(does.can && !does.there ? { sys, plot } : null);
+        light(does.can ? sys : focused || null, does.can ? "drag" : "focus");
+      } else {
+        showPreview(null);
+        light(focused || null, focused ? "focus" : "drag");
+      }
+      drop.hidden = !hit;
+    };
+    const up = () => end(into);
+    const cancel = () => end(null);
+    const key = (k) => { if (k.key === "Escape" && chip) { k.preventDefault(); k.stopPropagation(); end(null); } };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", key, true);
+  });
+}
+// ---- Undo and redo --------------------------------------------------------------------
+// All that the page has set is one state: the options (`prefs`: the layout, the titles, what
+// the plots' settings say), what is set of each transfer function (`session`: where it
+// shows, its responses, its line), and the view of each plot that is not as it was fitted.
+// Whenever that has come to rest after a change (`noted`, by all that saves either), it is
+// kept, if it is another than the last: Ctrl+Z goes back through those, Ctrl+Y or
+// Ctrl+Shift+Z forward again. A drag, or a slider that is moved, is one step. What Julia
+// sends is no part of it: another run starts it over.
+const HISTORY = { list: [], at: -1, timer: 0, restoring: false, most: 300, rest: 350 };
+function noted() {
+  clearTimeout(HISTORY.timer);
+  HISTORY.timer = setTimeout(keep, HISTORY.rest);
+}
+function stateNow() {
+  const options = Object.assign({}, prefs), rest = Object.assign({}, session), views = {};
+  // (Not the width of the panel, nor what is of this tab only.)
+  delete options.side;
+  delete rest.views; delete rest.hz; delete rest.run;
+  const round = (v) => Number(v.toPrecision(12));
+  for (const g of groups) if (!g.auto) views[g.name] = g.panes.map((p) => [p.xr.start, p.xr.end, p.yr.start, p.yr.end].map(round));
+  return JSON.stringify({ prefs: options, session: rest, views });
+}
+function keep() {
+  clearTimeout(HISTORY.timer);
+  if (!groups.length) return;
+  const now = stateNow(), H = HISTORY;
+  keepLayout();
+  // (What a step back or forward comes to rest as is that step, not a new one: all that
+  // the page does by itself after it, as plots are laid out again, until the user does
+  // something.)
+  if (H.restoring && H.at >= 0) { H.list[H.at] = now; return; }
+  if (H.at >= 0 && H.list[H.at] === now) return;
+  H.list.length = H.at + 1;
+  H.list.push(now);
+  if (H.list.length > H.most) H.list.shift();
+  H.at = H.list.length - 1;
+}
+// ---- The layouts that there were ------------------------------------------------------------
+// Back and forward among the layouts, as among the pages of a browser (the buttons before
+// Fit; Alt+Left, Alt+Right): which plots show, where and how large, their titles and
+// kinds (`layoutNow`), not how each is panned and zoomed. With each goes what was in its
+// plots over time when it was left (`inLayout`: `session.wires`, `time`, `synced`), which
+// comes back with it, for the transfer functions that are still there. Going there is a
+// step of what Ctrl+Z takes back, as any other change.
+const LAYOUTS = { list: [], at: -1, most: 100 };
+const layoutNow = () => JSON.stringify({ split: prefs.split, titles: prefs.titles, kind: prefs.kind, bodeKind: prefs.bodeKind, placed: prefs.placed || {} });
+const inLayout = () => JSON.stringify({ wires: session.wires, time: session.time, synced: session.synced || [], span: session.span || {} });
+function keepLayout() {
+  const L = LAYOUTS, key = layoutNow(), had = L.list[L.at];
+  if (had && had.key === key) had.rest = inLayout();
+  else {
+    L.list.length = L.at + 1;
+    L.list.push({ key, rest: inLayout() });
+    if (L.list.length > L.most) L.list.shift();
+    L.at = L.list.length - 1;
+  }
+  showLayoutSteps();
+}
+function showLayoutSteps() {
+  const back = $("layout-back"), on = $("layout-on");
+  if (!back || !on) return;
+  back.disabled = LAYOUTS.at <= 0;
+  on.disabled = LAYOUTS.at >= LAYOUTS.list.length - 1;
+}
+function layoutTravel(by) {
+  keep();
+  const L = LAYOUTS, to = L.at + by;
+  if (to < 0 || to >= L.list.length) return;
+  let key, rest, s;
+  try { key = JSON.parse(L.list[to].key); rest = JSON.parse(L.list[to].rest); s = JSON.parse(stateNow()); } catch (e) { return; }
+  L.at = to;
+  Object.assign(s.prefs, { split: key.split, titles: key.titles, kind: key.kind, bodeKind: key.bodeKind, placed: key.placed });
+  Object.assign(s.session, rest);
+  HISTORY.restoring = false;
+  restore(s);
+  showLayoutSteps();
+}
+// (The user does something: from here on, a change is theirs.)
+for (const type of ["pointerdown", "wheel", "keydown"]) {
+  window.addEventListener(type, (e) => {
+    if (!HISTORY.restoring || (type === "keydown" && (e.ctrlKey || e.metaKey || ["Control", "Shift", "Meta", "Alt"].includes(e.key)))) return;
+    keep();
+    HISTORY.restoring = false;
+  }, true);
+}
+function travel(by) {
+  const H = HISTORY;
+  // (A change that has not come to rest yet is a step too.)
+  if (!H.restoring) keep(); else clearTimeout(H.timer);
+  const to = H.at + by;
+  if (to < 0 || to >= H.list.length) return;
+  H.at = to;
+  H.restoring = true;
+  let s;
+  try { s = JSON.parse(H.list[to]); } catch (e) { return; }
+  restore(s);
+}
+// The page as a state of `stateNow` has it.
+function restore(s) {
+  Object.assign(prefs, s.prefs);
+  const derivedWas = JSON.stringify([session.derived || {}, session.vars || {}]);
+  session = Object.assign(s.session, { run: session.run, views: {} });
+  if (!session.looks || typeof session.looks !== "object") session.looks = {};
+  if (!session.derived || typeof session.derived !== "object") session.derived = {};
+  if (!session.vars || typeof session.vars !== "object") session.vars = {};
+  // (Other derived transfer functions, or variables: those are made again.)
+  if (JSON.stringify([session.derived, session.vars]) !== derivedWas) {
+    systems = readSystems(lastDoc);
+    askWorker();
+    version++;
+    focused = focused && systems.find((o) => o.label === focused.label) || null;
+    for (const sys of systems) lookOf(sys);
+    makeLines();
+  }
+  tip.hide(); ui.closeMenu();
+  // (Only what is another is told: no curve is made or worked out again that is as it
+  // was, nor a response that was followed through time.)
+  for (const sys of systems) {
+    const was = `${sys.color}|${sys.style}|${sys.width}`;
+    lookOf(sys);
+    if (was !== `${sys.color}|${sys.style}|${sys.width}`) {
+      const entry = [...$("systems").children].find((o) => o.system === sys);
+      if (entry && entry.querySelector(".key line")) keyLine(entry.querySelector(".key line"), sys);
+      relook(sys);
+    }
+  }
+  lit = null; litBy = null; litTrace = null;
+  if (focused && !isShown(focused)) focused = null;
+  if (focused) { lit = focused; litBy = "focus"; }
+  if (locusSystem() !== rl.sys) makeLocusLines();
+  showSplit();
+  for (const g of groups) if (g.showTitle) g.showTitle();
+  ui.press("tool", "tool", prefs.tool);
+  for (const g of groups) for (const p of g.panes) p.setTool(prefs.tool);
+  ui.press("sync", "sync", String(prefs.sync));
+  for (const show of optionShown) show();
+  showList();
+  nic.turns = null;
+  for (const g of groups) {
+    const v = s.views[g.name];
+    if (Array.isArray(v) && v.length === g.panes.length) { g.panes.forEach((p, i) => p.set(v[i][0], v[i][1], v[i][2], v[i][3])); g.auto = false; }
+    else { if (!g.auto) g.fittedOf = null; g.auto = true; if (laidOut(g)) g.fit(); }
+  }
+  for (const g of groups) showSettings(g);
+  savePrefs(); saveSession();
+  invalidate();
+}
+
 function setTool(tool) {
   prefs.tool = tool;
   ui.press("tool", "tool", tool);
@@ -2701,6 +4899,8 @@ async function poll() {
     let doc = null;
     try { doc = await res.json(); } catch (e) {}  // (half a file: never, see write_state in Julia)
     tag = next;
+    // (With transfer functions to work out: the plots say so first.)
+    if (doc && Array.isArray(doc.systems) && doc.systems.length) { loadingAll(); await shownNext(); }
     show(doc);
   } catch (e) {
     setStatus("Could not ask for the transfer functions.", String(e.message || e));
@@ -2709,24 +4909,38 @@ async function poll() {
   }
 }
 
+let lastDoc = null;
 function show(doc) {
+  lastDoc = doc;
+  // (Another run of Julia has none of the page's derived ones.)
+  if ((doc && typeof doc.run === "string" ? doc.run : "") !== session.run) { session.derived = {}; session.vars = {}; }
+  declare(doc);
   systems = readSystems(doc);
+  askWorker();
   version++;
-  lit = null;
+  lit = null; litBy = null; litTrace = null;
+  // (The one held in view, if it is still there.)
+  focused = focused && systems.find((s) => s.label === focused.label) || null;
+  if (focused) { lit = focused; litBy = "focus"; }
   const run = doc && typeof doc.run === "string" ? doc.run : "";
   if (run !== session.run) {
     // Another run of Julia: its own transfer functions, all of them in view.
-    session = { run, shown: {}, views: {}, time: {}, span: {}, plots: {}, margins: {}, settings: session.settings };
+    session = { run, shown: {}, views: {}, time: {}, wires: {}, sens: {}, span: {}, plots: {}, margins: {}, looks: {}, derived: {}, vars: {}, settings: session.settings };
     for (const g of groups) g.auto = true;
+    // (And nothing to go back to.)
+    HISTORY.list.length = 0; HISTORY.at = -1; HISTORY.restoring = false;
   }
+  declareSync();
+  for (const sys of systems) lookOf(sys);
   const sent = doc && Array.isArray(doc.systems) ? doc.systems.length : 0;
   const source = doc && typeof doc.source === "string" ? doc.source : "";
-  setStatus(
-    (systems.length === 1 ? "1 transfer function" : `${systems.length} transfer functions`) +
-      (source ? ` from ${source.split("/").pop()}` : "") + (sent > systems.length ? ` (${sent - systems.length} could not be read)` : ""),
-    source);
+  // (What they are from: the list says how many. Only those that could not be read are counted.)
+  const lost = systems.lost;
+  setStatus([source ? source.split("/").pop() : "", lost > 0 ? `${lost} ${lost === 1 ? "transfer function" : "transfer functions"} could not be read` : ""].filter(Boolean).join(" · "), source);
   $("empty").hidden = systems.length > 0;
   makeLines();
+  // (One that stayed, in another of the page's colours: its lines are told.)
+  for (const sys of systems) if (sys.again) { sys.again = false; relook(sys); }
   showList();
   for (const g of groups) if (g.auto && laidOut(g)) g.fit();
   saveSession();
@@ -2735,6 +4949,11 @@ function show(doc) {
 
 (async function start() {
   ui.tabIcon();
+  // (The panel is as wide as it was made, remembered with the options.)
+  sidePanel = ui.sideWidth(prefs.side, (w) => { prefs.side = w; savePrefs(); });
+  ui.wheelAcross($("margins").parentElement);
+  ui.wheelAcross($("bandwidth").parentElement);
+  fitSide();
   showSplit();
   ui.press("sync", "sync", String(prefs.sync));
   ui.press("tool", "tool", prefs.tool);
@@ -2744,12 +4963,14 @@ function show(doc) {
     setStatus("Error: the plots could not be made.", String(e && e.stack || e));
     return;
   }
+  for (const plot of plotsOf(prefs.split)) anotherTime(plot);
   // The views that a reload left (for the frequencies' unit of then).
   for (const g of groups) {
     const v = session.views[g.name];
     if (!Array.isArray(v) || v.length !== g.panes.length || !v.every((r) => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite) && r[0] < r[1] && r[2] < r[3])) continue;
-    const by = g === bode && typeof session.hz === "boolean" && session.hz !== prefs.hz ? (prefs.hz ? 1 / TAU : TAU) : 1;
-    if (g === bode && !(v[0][0] > 0)) continue;
+    const freq = g === bode || g === sens;
+    const by = freq && typeof session.hz === "boolean" && session.hz !== prefs.hz ? (prefs.hz ? 1 / TAU : TAU) : 1;
+    if (freq && !(v[0][0] > 0)) continue;
     g.panes.forEach((p, i) => p.set(v[i][0] * by, v[i][1] * by, v[i][2], v[i][3]));
     g.auto = false;
   }
@@ -2761,40 +4982,67 @@ function show(doc) {
 
   ui.barMenu($("menu-view"), $("viewmenu"), viewItems);
   $("sync").onclick = () => setOption("sync", !prefs.sync);
+  // (Each button with the icon of what it shows, before its name.)
+  const LAYOUT_ICONS = { default: PLOTS_ICON, custom: CUSTOM_ICON, nyq: PLOT_ICONS.nyq, nic: PLOT_ICONS.nic, rl: PLOT_ICONS.rl };
+  // (And before the name of the box that goes back and forward among the layouts.)
+  { const name = document.querySelector(".steps .name"); if (name && !name.querySelector("svg")) name.insertAdjacentHTML("afterbegin", lineIcon(CUSTOM_ICON)); }
   for (const b of $("layout").querySelectorAll("button")) {
-    b.onclick = () => setLayout(b.dataset.layout);
-    if (PLOTS.includes(b.dataset.layout)) carry(b, b.dataset.layout);
-    if (b.dataset.layout === "time") carry(b, () => prefs.kind);
+    const name = b.dataset.layout;
+    if (LAYOUT_ICONS[name]) b.innerHTML = lineIcon(LAYOUT_ICONS[name]) + b.dataset.label;
+    b.onclick = () => setLayout(name);
+    if (name === "bode") carry(b, () => prefs.bodeKind);
+    else if (name === "time") carry(b, () => prefs.kind, null, true);
+    else if (PLOTS.includes(name)) carry(b, name);
   }
-  for (const g of groups) {
-    carry(g.el.querySelector("h2"), g.name);
-    g.el.querySelector("button.hide").onclick = () => setSplit(without(prefs.split, g.name));
-  }
+  for (const g of groups) equip(g);
+  equipping = true;
   new ResizeObserver(showSplit).observe($("work"));
+  // (The two lists: only their arrows, after the button, which has the icon of the one chosen.)
+  const bodeList = ui.dropdown($("bode-kind"), {
+    label: "Which Bode plot", tip: "Bode plot or sensitivity", face: () => ({ html: "" }),
+    items: () => [["bode", "Bode Plot"], ["sens", "Sensitivity"]].map(([kind, label]) => ({
+      label, icon: PLOT_ICONS[kind], selected: kind === prefs.bodeKind, run: () => setKind(kind, "bodeKind"),
+      tip: "Click to choose. Drag onto a plot to add it there", made: (li) => carry(li, kind, () => bodeList.open(false)),
+    })),
+  });
   kindList = ui.dropdown($("time-kind"), {
-    label: "Which time response", tip: "Which time response this is: of an impulse, a unit step or a unit ramp.", icon: () => KIND_ICONS[prefs.kind],
+    label: "Which time response", tip: "Impulse, step or ramp", face: () => ({ html: "" }),
     items: () => [["imp", "Impulse"], ["step", "Unit Step"], ["ramp", "Unit Ramp"]].map(([kind, label]) => ({
-      label, icon: KIND_ICONS[kind], selected: kind === prefs.kind, run: () => setKind(kind),
+      label, icon: INPUT_ICONS[kind], selected: kind === prefs.kind, run: () => setKind(kind),
       // (Each of them can be dragged onto a plot from here, to show beside that one.)
-      tip: "Click to choose it. Drag it onto a plot to show it beside that one.", made: (li) => carry(li, kind, () => kindList.open(false)),
+      tip: "Click to choose. Drag onto a plot to add it there", made: (li) => carry(li, kind, () => kindList.open(false), true),
     })),
   });
   makeSettings();
   showSplit();
-  ui.dropdown($("custom-list"), { label: "Saved layouts", tip: "The layouts that were saved, and saving the plots as they show now as one.", items: customItems });
+  ui.dropdown($("custom-list"), { label: "Saved layouts", tip: "Saved layouts", items: customItems });
   loadLayouts();
   for (const b of $("tool").querySelectorAll("button")) b.onclick = () => setTool(b.dataset.tool);
   $("fit").onclick = fitAll;
+  $("layout-back").onclick = () => layoutTravel(-1);
+  $("layout-on").onclick = () => layoutTravel(1);
+  showLayoutSteps();
+  $("code").onclick = copyCode;
   $("show-all").onclick = () => setShown(() => true);
   $("hide-all").onclick = () => setShown(() => false);
   document.addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || ui.asking() || e.target.matches("input, textarea, select")) return;
+    // (Back and forward through what was set: not in a text that is typed, which has its own.)
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !ui.asking() && !e.target.matches('input:not([type="range"]), textarea') && !e.target.isContentEditable) {
+      const k = e.key.toLowerCase(), by = k === "z" ? (e.shiftKey ? 1 : -1) : k === "y" ? 1 : 0;
+      if (by) { e.preventDefault(); travel(by); return; }
+    }
+    // (Back and forward among the layouts.)
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !ui.asking() && !e.target.matches('input:not([type="range"]), textarea') && !e.target.isContentEditable) {
+      e.preventDefault(); layoutTravel(e.key === "ArrowLeft" ? -1 : 1); return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || ui.asking() || e.target.matches("input, textarea, select") || e.target.isContentEditable) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    if (key === "Escape") setTool("pan");
+    if (key === "Escape") { setTool("pan"); if (focused) setFocus(null); }
     else if (key === "f") fitAll();
     else if (key === "p") setTool("pan");
     else if (key === "z") setTool("zoom");
-    else if (key === "s") setShown(() => true);
+    else if (key === "s") copyCode();
+    else if (key === "a") setShown(() => true);
     else if (key === "h") setShown(() => false);
     else if (key === "y") setOption("sync", !prefs.sync);
     else if ("123456".includes(key)) setLayout(["default", "bode", "nyq", "nic", "rl", "time"][Number(key) - 1]);

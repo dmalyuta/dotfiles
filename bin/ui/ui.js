@@ -128,8 +128,9 @@ const ui = (() => {
       box.textContent = "";
       box.style.minWidth = ""; widest = 0;
       // (Its classes are set at once, all of them: one taken away for a moment would show.)
-      const card = target.closest(".card");
-      const beside = !tip.where && target.matches("li") && nodes && window.innerWidth - (card || target).getBoundingClientRect().right - 16 >= 240;
+      // (`.stays`: a thing that is not an entry, whose tip is to be reached with the mouse too: beside the thing itself.)
+      const card = target.matches(".stays") ? null : target.closest(".card, dialog");
+      const beside = !tip.where && target.matches("li, tr, .stays") && nodes && window.innerWidth - (card || target).getBoundingClientRect().right - 16 >= 240;
       box.className = (nodes ? "rich" : "") + (beside ? " beside" : "");
       shown = { target, hint, says, rich: !!nodes };
       if (nodes) box.append(...nodes); else box.textContent = target.dataset.tip;
@@ -138,7 +139,8 @@ const ui = (() => {
       raise(box);
       if (tip.where) { tip.where(target, box); return; }
       const r = target.getBoundingClientRect();
-      // (Of an entry of a list that the page gives a content of its own, it is beside the
+      // (Of an entry of a list, or a row of a table, that the page gives a content of its own
+      // (in a card or in a dialog), it is beside the
       // entry: a little off the edge of the card the list is in, and no wider than the room from
       // there. It lets through a little of what is under it, until the mouse is over it,
       // and stays while that is. A part of it that is too wide, a .wide, shows as much as
@@ -149,7 +151,7 @@ const ui = (() => {
       if (wide) for (const { part } of wide.parts) part.classList.toggle("more", part.scrollWidth > part.clientWidth + 1);
       const w = box.offsetWidth, h = box.offsetHeight;
       if (beside) tip.place(edge, r.top);
-      else if (target.matches("li") && r.right + 8 + w <= window.innerWidth - 8) tip.place(r.right + 8, r.top);
+      else if (target.matches("li, tr") && r.right + 8 + w <= window.innerWidth - 8) tip.place(r.right + 8, r.top);
       else tip.place(r.left + r.width / 2 - w / 2, r.bottom + 8 + h > window.innerHeight - 8 ? r.top - h - 8 : r.bottom + 8);
     },
     // A tip by the mouse (at the window's x, y, on the side of it that has the room): a
@@ -286,12 +288,13 @@ const ui = (() => {
     const target = e.target.closest && e.target.closest(tip.now ? '[data-tip]:not([data-tip=""])' : ".info");
     if (target) tip.show(target);
   });
-  document.addEventListener("focusout", () => tip.hide("control"));
+  // (Not what is in the tip itself, of a page that has controls there.)
+  document.addEventListener("focusout", (e) => { if (!$("tip") || !$("tip").contains(e.target)) tip.hide("control"); });
 
   // ---- The menus ----------------------------------------------------------------------
   // An item of a .menu: { label, icon (the paths of a lineIcon), run }, with `danger` if it
-  // takes the thing away, and with `checked` (true or false) if it is one to tick, whose
-  // icon is then the check mark.
+  // takes the thing away, and with `checked` (true or false) if it is one to tick, which has
+  // the check mark (while it is ticked) before its icon, if it has one.
   function menuItem(item) {
     const b = el("button");
     b.type = "button";
@@ -299,13 +302,13 @@ const ui = (() => {
     b.setAttribute("role", tick ? "menuitemcheckbox" : "menuitem");
     if (tick) b.setAttribute("aria-checked", item.checked);
     if (item.danger) b.className = "danger";
-    b.innerHTML = lineIcon(tick ? CHECK_ICON : item.icon || "") + "<span></span>";
+    b.innerHTML = (tick ? lineIcon(CHECK_ICON).replace("<svg", '<svg class="check"') : "") + (tick && !item.icon ? "" : lineIcon(item.icon || "")) + "<span></span>";
     b.lastChild.textContent = item.label;
     return b;
   }
 
-  // The menu of a right-click (#menu), at the mouse: what can be done with the thing there.
-  // A right-click by itself changes nothing.
+  // The menu of a right-click (#menu), at the mouse: what can be done with the thing there
+  // (nothing in the list is a line that parts two groups). A right-click by itself changes nothing.
   // (`lit` shows the thing the menu is of, on the page, and gives what undoes that, for when
   // the menu closes.)
   let menuLit = null;
@@ -315,6 +318,7 @@ const ui = (() => {
     menu.textContent = "";
     tip.hide();
     for (const item of items) {
+      if (!item) { menu.appendChild(document.createElement("hr")); continue; }
       const b = menuItem(item);
       b.onclick = () => { closeMenu(); item.run(); };
       menu.appendChild(b);
@@ -424,7 +428,9 @@ const ui = (() => {
   // is of has changed.
   const drops = [];
   const CARET_ICON = '<path d="M5.5 8l4.5 4.5 4.5-4.5"/>', CROSS_ICON = '<path d="M5.500 5.500l9 9M14.500 5.500l-9 9"/>';
-  function dropdown(host, { label, tip: text, items, icon, face }) {
+  // (`most`: how many entries show at once, of a list that can be long: the rest follows the
+  // mouse up and down, as any list too long for its box, with no scrollbar.)
+  function dropdown(host, { label, tip: text, items, icon, face, most, floats }) {
     host.classList.add("dropdown");
     host.textContent = "";
     const btn = el("button"), list = el("ul");
@@ -454,7 +460,10 @@ const ui = (() => {
         if (item.icon) li.innerHTML = lineIcon(item.icon);
         li.append(el("span", "", item.label));
         // (preventDefault: inside a <label>, the click would press its first button too.)
-        li.onclick = (e) => { e.preventDefault(); open(false); btn.focus(); item.run(); show(); };
+        // (`danger`: one that takes something away. `stays`: the list stays open, and is
+        // written again: one of several to tick.)
+        if (item.danger) li.classList.add("danger");
+        li.onclick = (e) => { e.preventDefault(); open(false); btn.focus(); item.run(); show(); if (item.stays) open(true); };
         if (item.remove) {
           const x = el("button", "remove");
           x.type = "button"; x.tabIndex = -1; x.innerHTML = lineIcon(CROSS_ICON, 14);
@@ -465,7 +474,24 @@ const ui = (() => {
         if (item.made) item.made(li);
         list.append(li);
       }
+      // (`floats`: in a box that scrolls, which would cut the list off, it is over the page
+      // instead, from the button's left edge; it goes when something under it scrolls.)
+      if (floats) {
+        const r = btn.getBoundingClientRect();
+        Object.assign(list.style, { position: "fixed", left: r.left + "px", right: "auto", top: r.bottom + 4 + "px", minWidth: r.width + "px", maxWidth: window.innerWidth - r.left - 8 + "px" });
+        // (Over the button, without the room under it.)
+        if (r.bottom + 4 + list.offsetHeight > window.innerHeight - 8 && r.top - 4 - list.offsetHeight >= 8) list.style.top = r.top - 4 - list.offsetHeight + "px";
+      }
+      if (most) {
+        const rows = [...list.children].filter((li) => li.tabIndex === -1), last = rows[most - 1];
+        list.classList.toggle("long", rows.length > most);
+        list.style.maxHeight = rows.length > most ? last.offsetTop + last.offsetHeight + 4 + "px" : "";
+        // (From the one chosen, if that is further down.)
+        const chosen = list.querySelector('[aria-selected="true"]');
+        list.scrollTop = chosen ? Math.max(0, chosen.offsetTop - (list.clientHeight - chosen.offsetHeight) / 2) : 0;
+      }
     };
+    if (most) glide(list);
     const options = () => [...list.children].filter((li) => li.tabIndex === -1);
     btn.onclick = () => {
       open(list.hidden);
@@ -485,6 +511,7 @@ const ui = (() => {
     });
     document.addEventListener("pointerdown", (e) => { if (!host.contains(e.target)) open(false); }, true);
     window.addEventListener("blur", () => open(false));
+    if (floats) window.addEventListener("scroll", (e) => { if (!list.hidden && !list.contains(e.target)) open(false); }, true);
     host.append(btn, list);
     drops.push(list);
     show();
@@ -533,11 +560,15 @@ const ui = (() => {
     for (const o of bars) o.open(false);
     box.showModal();
   }
-  const asking = () => !!$("ui-dialog") && $("ui-dialog").open;
+  // (Any of the page's dialogs: this one, or one a page makes of its own.)
+  const asking = () => !!document.querySelector("dialog.dialog[open]");
   // Ask for a text (a name to save under): gives it, or nothing if the answer is not to.
   // `check(text)` says what is wrong with one, if something is; `ok` is what the button that
   // goes on says, or a function of the text that gives it.
-  function ask({ title, icon, label, value = "", ok = "OK", check = () => "" }) {
+  // (`offers`: names that there are already, as a layout's to save over. Those that what is
+  // typed is part of are listed under the text box, a `.list.offers`: a click on one, or the
+  // arrow keys, puts it into the box; the one that is there exactly is marked.)
+  function ask({ title, icon, label, value = "", ok = "OK", check = () => "", offers = null, offersTip = "", offersTitle = "" }) {
     const box = dialogBox();
     if (box.open) return Promise.resolve(null);
     const input = box.querySelector("input"), buttons = box.querySelector(".buttons");
@@ -546,16 +577,45 @@ const ui = (() => {
     buttons.textContent = ""; buttons.append(cancel, go);
     box.querySelector(".ask span").textContent = label;
     input.value = value;
+    box.querySelector(".offers")?.remove();
+    // (What they are, `offersTitle`, is said over them: "Existing layouts".)
+    const list = offers && offers.length ? el("ul", "list") : null, offered = list ? el("div", "offers") : null;
+    let typed = value;
+    if (list) { if (offersTitle) offered.append(el("span", "head", offersTitle)); offered.append(list); box.querySelector(".ask").after(offered); }
+    const offer = () => {
+      if (!list) return;
+      const v = input.value.trim(), part = typed.trim().toLowerCase();
+      const those = offers.filter((name) => name.toLowerCase().includes(part));
+      list.textContent = "";
+      offered.hidden = !those.length;
+      for (const name of those) {
+        const li = el("li", "", name);
+        li.setAttribute("aria-selected", String(name === v));
+        if (offersTip) li.dataset.tip = offersTip;
+        li.onmousedown = (e) => e.preventDefault();
+        li.onclick = () => { input.value = name; look(); input.focus(); };
+        list.append(li);
+      }
+    };
     const look = () => {
+      offer();
       const v = input.value.trim(), problem = v ? check(v) : "";
       box.querySelector(".problem").textContent = problem;
       go.textContent = typeof ok === "function" ? ok(v) : ok;
       go.disabled = !v || !!problem;
     };
     return new Promise((resolve) => {
-      input.oninput = look;
+      input.oninput = () => { typed = input.value; look(); };
       cancel.onclick = () => box.close("");
-      box.onkeydown = null;
+      box.onkeydown = !list ? null : (e) => {
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        const those = [...list.children].map((li) => li.textContent);
+        if (!those.length) return;
+        e.preventDefault();
+        const at = those.indexOf(input.value.trim()), to = e.key === "ArrowDown" ? (at + 1) % those.length : (at <= 0 ? those.length : at) - 1;
+        input.value = those[to]; look();
+        list.children[to].scrollIntoView({ block: "nearest" });
+      };
       box.onclose = () => { tip.hide(); resolve(box.returnValue === "ok" ? input.value.trim() : null); };
       box.querySelector("form").onsubmit = (e) => { e.preventDefault(); look(); if (!go.disabled) box.close("ok"); };
       openDialog(box, { title, icon }, true);
@@ -663,5 +723,66 @@ const ui = (() => {
     if (!unfocused) { window.addEventListener("focus", watch); window.addEventListener("blur", watch); }
   }
 
-  return { $, clamp, SVG, el, themeColor, lineIcon, CHECK_ICON, CROSS_ICON, keyDot, press, tip, openMenu, closeMenu, barMenu, menusClosed, dropdown, choice, glide, ask, choose, asking, cookie, tabIcon, inUse, whileInUse };
+  // ---- The width of a tool's panel ----------------------------------------------------
+  // The gap after a tool's .side is a bar that is dragged to give the panel another width
+  // (as the gaps between a work area's parts are, in the pages that have those), from
+  // `least` up to `most` (and half the window); a double click gives it the theme's width
+  // again. `width` is the one it starts with (0: the theme's); `keep(width)` is told each
+  // one it is given when it is let go (0 for the theme's), to remember it. What it gives
+  // back has `fit(width)`: the page's own width for the panel in the place of the theme's
+  // (what its content needs), which it has until it is dragged to another.
+  function sideWidth(width, keep, { least = 280, most = 720 } = {}) {
+    const main = document.querySelector("body.tool main"), side = main && main.querySelector(".side");
+    if (!side) return { fit() {} };
+    const within = (w) => Math.round(clamp(w, least, Math.max(least, Math.min(most, window.innerWidth / 2)))) + "px";
+    const bar = el("div", "side-bar");
+    main.append(bar);
+    const place = () => {
+      // (In the gap: the panel's right edge, as high as the panel.)
+      Object.assign(bar.style, { left: side.offsetLeft + side.offsetWidth + "px", top: side.offsetTop + "px", height: side.offsetHeight + "px" });
+    };
+    const set = (w) => {
+      if (w > 0) main.style.setProperty("--side-width", within(w));
+      else main.style.removeProperty("--side-width");
+      place();
+    };
+    set(width);
+    new ResizeObserver(place).observe(main);
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      bar.setPointerCapture(e.pointerId);
+      bar.classList.add("held");
+      tip.hide();
+      const x0 = e.clientX, w0 = side.offsetWidth;
+      bar.onpointermove = (m) => set(w0 + m.clientX - x0);
+      bar.onpointerup = bar.onpointercancel = () => {
+        bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
+        bar.classList.remove("held");
+        keep(main.style.getPropertyValue("--side-width") ? side.offsetWidth : 0);
+      };
+    });
+    bar.addEventListener("dblclick", () => { set(0); keep(0); });
+    return {
+      fit(w) {
+        const now = w > 0 ? within(w) : "";
+        if (main.style.getPropertyValue("--side-default") === now) return;
+        if (now) main.style.setProperty("--side-default", now); else main.style.removeProperty("--side-default");
+        place();
+      },
+    };
+  }
+
+  // A box that scrolls sideways (a table wider than its card, in a `.scroll`) does so by the
+  // mouse wheel too, while there is more of it to a side; else the wheel is the page's.
+  function wheelAcross(box) {
+    box.addEventListener("wheel", (e) => {
+      if (e.ctrlKey || box.scrollWidth <= box.clientWidth + 1) return;
+      const by = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode === 1 ? 16 : 1);
+      e.preventDefault();
+      box.scrollLeft += by;
+    }, { passive: false });
+  }
+
+  return { $, clamp, SVG, el, themeColor, lineIcon, CHECK_ICON, CROSS_ICON, keyDot, press, tip, openMenu, closeMenu, barMenu, menusClosed, dropdown, choice, glide, ask, choose, asking, cookie, tabIcon, inUse, whileInUse, sideWidth, wheelAcross };
 })();

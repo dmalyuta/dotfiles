@@ -43,7 +43,8 @@ nvidia_vblank_timestamps() {
 # On the desktop, keep the NVIDIA GPU's memory clock up while a window that needs it has the
 # focus. Idle, the GPU drops the clock to 405 MHz, and switching back up to 14001 MHz when work
 # arrives stalls it for a moment: panning a page in PDF-XChange Editor stuttered at the start of
-# each pan (not on the iGPU, which has no such switch). From 7001 MHz up the switch isn't felt, but
+# each pan (not on the iGPU, which has no such switch), and the selection of a Flameshot capture
+# stood still at the start of a drag. From 7001 MHz up the switch isn't felt, but
 # idling there takes 36 W, not 18 W, so only while it matters: the App Hotkeys KWin script
 # (config/kwin/apphotkeys) starts the user unit nvidia-memory-awake.service when such a window
 # gets the focus and stops it when it loses it. The unit sets and resets the clock's lower limit

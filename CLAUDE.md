@@ -16,11 +16,16 @@ form controls, tiles, tables, legends and tooltip everywhere.
   stays over the entry's own buttons; by the mouse, `tip.at` or, with rows that the page
   writes, `tip.html`; more by a point, `tip.mark`; at once and in a place of the page's
   own, `tip.now` and `tip.where`), the right-click menu and the menu bar's menus
-  (`ui.openMenu`, which can light the thing it is of; `ui.barMenu`, whose items can fold out,
-  `items`, or stay open, `stays`), a `.dropdown` (`ui.dropdown`: what its button shows is its
-  `face`; `ui.choice` for one of a few things with an icon each), what the page asks in a
-  `dialog.dialog` (`ui.ask` for a name, `ui.choose` for which way to go on, with a key for
-  each way), a list or a tip too long for its box, which follows the mouse (`ui.glide`, a
+  (`ui.openMenu`, which can light the thing it is of, its items to tick with a check mark
+  before their icon, and `null` for an `hr`; `ui.barMenu`, whose items can fold out,
+  `items`, or stay open, `stays`), the width of a tool's panel, dragged at the gap after it
+  and given back by a double click (`ui.sideWidth`, `--side-width`; until it is dragged, the
+  width the page says its content needs, the `fit` of what that gives back, `--side-default`:
+  in `gui control_plots` what the table of the margins needs to show without scrolling
+  sideways), a box that scrolls sideways doing so by the mouse wheel (`ui.wheelAcross`), a `.dropdown` (`ui.dropdown`: what its button shows is its
+  `face`; `ui.choice` for one of a few things with an icon each; an item that takes something away is a `danger` one, one of several to tick `stays`; `floats`: its list over the page, in a box that scrolls; `most`: how many entries of a long list show at once, the rest following the mouse as `ui.glide` has it, with no scrollbar; in a dialog its list is not cut off by the dialog), what the page asks in a
+  `dialog.dialog` (`ui.ask` for a name, with the names that there are already and that what is typed is part of listed under the text box, its `offers` (a plain list as wide as the box, under what they are, `offersTitle`), to take one and save over it; `ui.choose` for which way to go on, with a key for
+  each way; `ui.asking` while any `dialog.dialog` is open, also one of the page's own), a list or a tip too long for its box, which follows the mouse (`ui.glide`, a
   tip's `.wide`), the options that a cookie remembers (`ui.cookie`), the tab's icon made
   from the page's `svg.logo` (`ui.tabIcon`), whether the page is in use and asking the
   server only while it is (`ui.inUse`, `ui.whileInUse`), and small things (`ui.themeColor`,
@@ -131,7 +136,7 @@ form controls, tiles, tables, legends and tooltip everywhere.
   (`gui control_plots` asks while its tab shows, with or without the keyboard: what it shows
   is sent from another window, the one Julia is run in, with the page beside it.)
 - The layout follows the existing pages: `gui NAME` runs `bin/ui/NAME/server.py`, which serves
-  `bin/ui/NAME/static/` (`index.html`, `style.css`, `app.js`).
+  `bin/ui/NAME/static/` (`index.html`, `style.css`, `app.js`). (`gui control_plots` has its numbers in a file of their own beside those, `numerics.js`, and a `worker.js`.)
   It has a line `# gui: ...` near its top that says in a few words what it shows (`gui list`
   prints these, and the list at `http://gui.localhost` shows them as the tips, under the
   page's `<title>`), and names itself `gui NAME` in its help and messages. A tool that has
@@ -149,19 +154,21 @@ environment by provision's `install_julia`; the method for ControlSystems.jl's s
 extension in `ext/`) is the only way in. It writes the transfer functions of its Julia
 process to `~/.local/state/control_plots/plots.json`, in the place of the file before: no
 server runs for it, the page reads the file when it is looked at. The first call of a process
-starts a new `run`, which drops what was shown and has the page fit its views again.
+starts a new `run`, which drops what was shown and has the page fit its views again. A script
+run again in the same session starts over when it sends a label it sent already (each
+entry's `script`, `script_of`), and `control_plots_clear()` takes everything off.
 
 - Julia and VS Code use an installed copy of the package, not `config/julia/ControlPlots`
   itself: after a change to it, run `config/julia/install` (which says why: the Julia
   language server does not know a `Pkg.develop`ed package outside its workspace).
-- With Sync on (a button of the top line), what is pointed at in one plot shows in the others
+- With Tooltips on (a button of the top line, `prefs.sync`), what is pointed at in one plot shows in the others
   at the same frequency, each dot with a tip of its own that says what that plot's tip would (`ui.tip.mark`, `pointRows`).
   It never moves a view: a point outside another plot's view has no dot there. (The root
   locus is not of a frequency, and has no part in it.)
 - Which plots show is a tree of splits (`prefs.split` in `app.js`, in the cookie): "Default"
   is the Bode plot beside the Nyquist plot over the Nichols chart, a plot's button shows it
   alone, and a button (or a plot, by its title) dragged onto a plot shows it in the half of
-  that plot nearest the mouse. The gaps between plots are dragged to size them (two in one line together; one alone
+  that plot nearest the mouse. The gaps between plots are dragged to size them (a double click gives the two sides of one the same room, with Shift all the parts of that row or column, `evenOut`, also where the tree has it as splits within splits; two in one line together; one alone
   with Shift, or once it was held still for half a second, when it is dashed; one that crosses
   a line of gaps comes apart there the same way, `transpose`). A tip by the mouse keeps the
   widest width it has had, so its numbers stand still, and a plot's
@@ -177,8 +184,51 @@ starts a new `run`, which drops what was shown and has the page fit its views ag
 - The time responses (of an impulse, a unit step and a unit ramp, a plot each; the button
   of the top line is of the one that its `.dropdown` chooses) are worked out by the page
   too, for the view that shows (`makeTime`, `timePoints`), of the transfer functions that
-  `control_plots(G; time_response = true)` or the list's first icon puts in them;
-  `root_locus = true` says which one the root locus is of.
+  `control_plots(G; time_response = true)` or the eye's menu (its "Time Response…") puts in
+  them; `root_locus = true` says which one the root locus is of. Of each, the open loop's
+  response, or the closed loop's from an input to an output (Yc, W, V to Y, E, U, as one over
+  1 + G K times [GK G 1; 1 −G −1; K 1 −K]), with another of the list as the controller K
+  (`curvesOf`, `responseOf`; `responses` and `controller` in the file and of
+  `control_plots`): chosen in a dialog that is a node editor, the inputs on the left and the
+  outputs on the right, a link dragged between them for each (`wiresDialog`,
+  `session.wires`), which a transfer function carried onto a time response opens too, and a time response's
+  right-click menu on a curve ("Edit Time Responses of G…"). It is the open loop's response
+  or the closed loop's ones, a choice at its top; only the closed loop has a controller. Each
+  is a line of its colour, the others of one in other dashes, and the tip names it
+  ("Reference → Error").
+- A closed loop with a delay (in G, in K or in both) has its time responses too: not sums
+  of exponentials, so the loop is followed through time (`delayedLoop`, `makeSim`: G and K
+  as state equations, exact across a step for what goes in as a line, the step a whole part
+  of the delay; one run for all that an input gives, further as the view needs it, to
+  `SIM_MOST` steps; past those, one that has come to rest by then is said on as it rests,
+  `rest` in `makeSim`, and one that has not ends there). The impulse's response is the slope of the step's, the ramp's its
+  area; between two steps a response is the curve through its values and slopes at both,
+  smooth at any zoom, with a jump only where it has one (a step that is a whole delay). Checked against ControlSystems.jl's `step` of the same loops.
+- The closed loop's poles (for S, T and those responses) are the eigenvalues of its state
+  matrix, of the loop as first and second order parts, each then made exact on 1 + L = 0
+  (`closedLoop`, `eigenvalues`, `polish`), not the roots of a polynomial, which a loop of a
+  high order has too few digits for; and what is made of them is checked against L itself
+  (`agrees`), else it is not used (S and T are then samples).
+- The Bode button's `.dropdown` chooses the sensitivity plot in its place: the Bode plot of
+  S = 1/(1 + L), solid, and T = L/(1 + L), dashed, of those the eye's menu, a carry onto it
+  or `control_plots(G; sensitivity = true)` puts in it (`sensOf`, `session.sens`), with a
+  line at each pole (dashed) and zero (dotted) of L in the right half plane unless its
+  settings hide them.
+- An entry of the list carried onto a plot shows in it (`carrySystem`, `putIn`): while it is
+  over one, the plot is lit as a drop, says what letting go does ("Show G in Nyquist Plot"),
+  and shows it, the others dim (`preview`). A middle click on an entry, or on a curve that
+  stands out, holds it in view (`focused`, a faint pin after its name in the list, which lets it go): it stands out and the tips are of it wherever
+  the mouse is, until a middle click (or Esc, or the right-click menu) lets it go. What the
+  eye hides is hidden in every plot, the time responses too. Which curve stands out under
+  the mouse does not change with every pixel (`HOLD`, `steady`): the one that does keeps
+  doing so within reach until another has been clearly nearer for a moment (`HOLD.dwell`: the
+  mouse follows a curve across the others), and on the Nichols chart a contour
+  of the grid does not take the tip from a curve that has it, nor a curve from a contour
+  unless the mouse is on it.
+- The view of a plot can be zoomed out only so far (`LIMITS`, `bounded`: about the view as
+  it was), and a curve has no end in it: it is followed out to where it comes to rest or
+  leaves the view, as far as the numbers go (ω from 1e−304, `outward`), and its tip reads as
+  anywhere else.
 - A page is smooth, at the screen's rate, in all that is done with the mouse. In
   `gui control_plots`: while a view is panned, zoomed a little or given another size,
   nothing is worked out again and nothing is handed to BokehJS (`kept` in `draw`: the
@@ -189,19 +239,86 @@ starts a new `run`, which drops what was shown and has the page fit its views ag
   points too: 100 ms a frame with seven transfer functions); a formula is typeset once; and
   BokehJS does not draw a curve coarser while its plot is moved (`lod_threshold`). A change
   to the page is measured (frame times of a scripted pan and of a drag of a gap).
-- The Bode plot marks where the margins are measured (every crossing dotted, the one of the
-  panel's table solid; `margins` gives them all), unless its settings hide them
-  (`prefs.margins`). A plot's settings are a card of the panel that its gear shows. What a card
+- The Bode plot marks where the margins are measured, as a measure on a drawing is (every
+  crossing that says something in sparse dots: with a delay there is no end of them, and
+  `margins` keeps those within `MARGINS_WORTH` dB of 0 dB, `MARGINS_MOST` at most; the one of the panel's table dashed with a bar across each end;
+  `margins` gives them all), unless its settings hide them (`prefs.margins`); near the
+  frequency of one, in either part, the tip says that margin too. A plot's settings are a card of the panel that its gear shows. What a card
   shows or hides is in the View menu too, under the plot's name, and the two are one
   (`option`, `setOption`); numbers to set are only in the card. The Nichols chart's grid is
-  in the place of the plot's own: its lines of a gain and of a phase each in a colour, and
-  each name in its line. The Nichols
+  in the place of the plot's own: its contours of a gain (M) and of a phase (N), grey and
+  faint so that the curves stand clear of them, and each name on its contour. It is not made of lines that are followed: the page
+  draws it with every frame, in the plot's own canvas under the curves (`paintGrid`, from
+  BokehJS's `_paint_empty`), from what the closed loop is at the corners of squares of
+  `GRID_CELL` pixels, so it costs the same (one to four milliseconds) at any zoom. Which contours
+  show is a matter of levels, each a multiple of the next finer (1, 5, 10 dB…; 1°, 5°, 10°,
+  30°, 90°, 180°, 360°: `ladder`): one that shows stays when the view is zoomed in, and the
+  next finer level comes up between, as faint as keeps the chart as dense everywhere
+  (`GRID_GAP` pixels between contours). All of them run into a critical point, as on a
+  chart on paper: they fade only close to it (`GRID_REACH`, `towardsCritical`), and are
+  found exactly there, in smaller squares, so they are round (`GRID_EXACT`, `GRID_CLOSE`). A contour's name stands beside the contours of the other kind that are "rails"
+  (a level `RAIL_GAP` apart), so the names of a kind are in a row along a contour of the
+  other, and move with the chart. A contour pointed at, away from the curves (which come
+  first), stands out and says in the tip which it is (`gridLineAt`, `GRID.hot`). The Nichols
   chart's are the margins that a loop should keep (`prefs.need`: 8 dB and 45° at first), a
   box about each critical point that shows unless it is hidden.
+- The Nichols chart is fitted about the critical point that the loops pass (`fitNichols`:
+  the turn of the phase about it, the gain to ±60 dB), not to all of a curve: a delay
+  turns the phase on and on.
 - A time response shows what goes in too, faint (`g.input`), unless the plot's settings
-  hide it (`prefs.input`, in the cookie).
-- A time response starts at 0 at the plot's left edge, whatever is done to its view. Each
+  hide it ("Show Input"). That, and whether the y range follows the curves, is each
+  plot's own (`prefs.per` by the plot's name, in the cookie, over `prefs.inputs` and
+  `prefs.autoY`; `option(key, plot)`): two step responses are set apart. The View menu's
+  item is ticked while all plots over time have it, and sets it for all (`tickedIn`).
+- A time response's view does not go before time 0 (`LIMITS.time`), and can be anywhere
+  after it. The wheel over its x axis makes the time that shows longer or shorter from
+  the view's left edge, which stays (`fromLeft`). In the Bode plot and the time responses, the y range is not the user's unless
+  they say so (`prefs.autoY`, "Y range" Auto or Manual in the plot's settings): it follows
+  the curves that are in view from left to right, as a fit would have it (`follow` of a
+  pane, `followBode`, `followTime`), with every move of the view and every change of what
+  shows, from a fit until the user sets the y range (the wheel over the y axis, or the
+  Zoom tool's box: `ownY`, `session.ownY`), and again from the next fit. While a transfer
+  function is held in view, it is its curves alone that the y range follows, unless the
+  View menu says otherwise ("Adjust Y Axis to Focused Plot", `prefs.focusY`).
+- A time response's right-click menu takes the curve under the mouse out of it
+  (`placeTrace`), and its dialog, with every link taken away, does so for all that show
+  ("Remove All", a `button.danger`). Each
   of the three is dragged onto a plot from the list of the top line's dropdown too.
+- A layout can have several plots over time of a kind (`step`, `step:2`…: `kindOf`,
+  `anotherTime`, made as the first is when a layout needs it): the top line's button or
+  an entry of its list, dragged onto a plot while that kind shows already, adds another
+  one, empty. Which plots a response is in is its `at` in `session.wires` (`placesOf`:
+  the first of each kind until it is put somewhere; `tracesIn` a plot). The response
+  nearest the mouse stands out, and the tip and the dot are of it alone (one that the mouse is on, within `HOLD.on` pixels over or
+  under it, before one that only passes close by: a response that swings so fast that it
+  fills the plot is close by everywhere; how far a curve is, is measured to its pieces,
+  `awayFrom`, not from its slope at the mouse's time, which at a crest says it is far), the others of that plot dim (`litTrace`, `lightTrace`:
+  another plot over time is left as it is, and has no dot or tip of the time pointed at,
+  Tooltips on or not; with a transfer function held in view, a plot over time that has none of
+  its responses is left as it is too; a transfer function's responses in a plot are told apart by their dashes,
+  the first of them in that plot in its own), and pressed within
+  `GRAB` pixels of it and dragged (the mouse a closed hand from the press, `carryTrace`) onto another plot over time, of any kind, it goes out of the one and into
+  the other (`placeTrace`). A dialog opened from a plot is of the responses in that plot;
+  a plot's × takes another one of a kind away with what is only in it (`unplace`). Where
+  a response is among the plots is the page's alone, as the layout is (not in "Code").
+- The line of an entry of the list (its key, under a pencil: `--cursor-pencil`) is
+  clicked to set the transfer function's colour, dashes and width, and again to put that
+  away: in a card of its own under the entry's tip (the tip in parts, each a `.part`, of
+  `theme.css`; `lookEditor`, `setLook`; `session.looks`, over what was sent, `sys.sent`;
+  "As Sent" takes it back). "Code" says them (`color`, `linestyle`, `linewidth`). A line
+  is told only what is new to it, once a frame, and nothing is worked out again (`relook`,
+  `dress`: BokehJS takes a millisecond for each thing it is told); a plot that does not
+  show is told when it does.
+- Over a plot the mouse's shape is BokehJS's, in a shadow tree: it is the plot's own until
+  a curve is pressed, and while a thing is carried the closed hand is of something over
+  all the window (`body.carrying::after`).
+- A plot's card is given another title by a click on its title, typed over in its place
+  (`titled`; Enter or a click elsewhere takes it, Escape leaves it, nothing is its name
+  again; `prefs.titles`, by the plot's name, in the cookie): the mouse is a text cursor
+  over the title, and the hand that carries the plot over the rest of the card's top line.
+- A transfer function that is taken out of every plot is hidden (`nowhere`, in
+  `changed`): the eye says so, not "in some"; shown again, it is in the plots it was sent
+  for.
 - How long a time a time response is of is found from the response (`horizonOf`: until it
   has settled, or, not stable, until it is on its way), or set in the plot's settings: a
   card of the panel, under the margins, that the gear by the plot's title shows.
@@ -214,18 +331,24 @@ starts a new `run`, which drops what was shown and has the page fit its views ag
   menu to tick them in (`inPlot`, `session.plots`); the eye is dashed then. A plot's right-click menu hides the curve under the mouse in that plot:
   the same setting (the eye's menu shows it there again).
 - The tip of an entry of the list has, under what the transfer function is, what it is in
-  numbers (`facts`: zeros, poles, those in the right half plane, relative degree, type, and
+  numbers (`facts`: zeros, poles, those in the right half plane, relative degree, type, its delay, and
   where its resonant peaks are). A frequency is said in one unit, the one of the Bode
   plot's axis (rad/s, or Hz with the View menu's "Frequency in Hz"), and
   the Nyquist plot's tip how often the curve goes around −1 clockwise, in all (`sys.around`)
   and by the point that is pointed at (`around`).
+- A transfer function that is only there for the others, as the controller of a loop
+  (`control_plots(G; visible = false)`, `visible` in the file, `sys.listed`), shows in no
+  plot and takes none of the page's colours: the list has those under a line and "Other
+  available transfer functions:", by name, each with its tip, and with nothing to show
+  them or to set their lines with. The dialog of the time responses offers them as K.
 - Whether a transfer function's stability margins are said (in the panel's table and in the
-  Bode plot) is its `margins` in the file (`control_plots(G; margins = false)`: not), until
+  Bode plot) is its `margins` in the file (`control_plots(G; margins = true)`: without it, not), until
   the icon of its entry in the list says otherwise (`inMargins`, `session.margins`).
 - The stability margins say whether the closed loop is stable too: from its poles, or with
   a delay by Nyquist's criterion (`closedLoopStable`). Stable but only just (a pole of the
-  closed loop with next to no damping, or the curve next to −1) is said as that, a wave
-  (`sys.marginal`). The table has the H∞ norms of S and T too (`loopPeaks`; 1 over that of S
+  closed loop with next to no damping, or the curve next to −1) is said as that, a warning
+  sign (`sys.marginal`; a question mark where it is not known: with a delay it is known also
+  with poles at 0, which Nyquist's contour goes around): the icon before its name in the table, in its colour. The table has the H∞ norms of S and T too (`loopPeaks`; 1 over that of S
   is how near the Nyquist curve comes to −1), the gain margin of a stable loop each way, and
   counts a phase of −180° at zero or endless frequency as a crossing.
 - The Zoom tool's box is the page's own (`.zoombox`): with Ctrl it has the plot's shape,
@@ -236,6 +359,145 @@ starts a new `run`, which drops what was shown and has the page fit its views ag
   one that is sent as samples has only Julia's printout (`text`). A rational one shows as its
   factors, which the page writes from the zeros and poles (`factored`), unless the View menu
   says as Julia wrote it.
+- "Code" (S), the panel's main action, puts on the clipboard the Julia code that plots what
+  the page shows (`juliaCode`): a `control_plots` call for each transfer function, taken to
+  be in a variable of its label's name, with what the list has set of it, where that is not
+  what `control_plots` does untold. So whatever the list can set of a transfer function, an
+  argument of `control_plots` can say (a new one gets both); the layout, views and settings
+  of the plots are the page's alone. "Fit" (F) is in the top line, before Sync; Show All is A.
+- All that the page has set can be taken back and done again (Ctrl+Z; Ctrl+Y or
+  Ctrl+Shift+Z): the options (`prefs`: the layout, titles, settings), what is set of each
+  transfer function (`session`) and the views that are not as fitted are one state
+  (`stateNow`), kept each time it has come to rest after a change (`noted`, from
+  `savePrefs` and `saveSession`; `keep`), so a drag or a slider moved is one step
+  (`HISTORY`, `travel`). What the page does by itself after a step back (plots laid out
+  again) is part of that step, until the user does something. Not in it: the panel's width,
+  the saved layouts, what is held in view, and what Julia sends (another run starts it
+  over). So whatever is set goes through one of the two and is saved by it; what shows a
+  setting is told again by `travel`, which tells only what is another: no curve is made
+  again, and no response worked out again, that is as it was (a step is as quick as the
+  change it takes back).
+- Under the stability margins, a card "Bandwidth" has, of the same transfer functions (each
+  as a loop gain L), the frequency where |S| first rises through −3 dB (ω_B), where |L|
+  first falls through 0 dB (ω_c) and where |T| first falls through −3 dB (ω_BT):
+  `bandwidthOf`, `showBandwidth`, in the unit of the Bode plot's axis, said once after the
+  card's title.
+- A derived transfer function is one that the page makes of the others, by their labels
+  (`derive`, `DERIVE`, `parseDerived`): of an open loop, an expression with +, −, * and /
+  (numbers and brackets too); of a closed loop, direct / (1 + direct * loop) of two such.
+  As zeros, poles and gain where it is a rational function (a sum as A (1 + B / A), whose
+  zeros are found as a closed loop's poles are, `sumRational`; checked against what the
+  others are at 24 frequencies), else as samples (different delays in a sum, a delay in a
+  closed loop: no time response, no root locus). `control_plots_derived(label, expr)` or
+  `(label; direct, loop)` sends one (`kind` "derived" in the file: `closed`, `expr`,
+  `direct`, `loop`), and the list has them under a line and "Derived transfer functions":
+  a transfer function carried there (the `.zone`, lit while it is over it) opens the dialog
+  that makes one (`derivedDialog`: label, description, Open Loop or Closed Loop, a picture
+  of what is asked whose boxes say what is written, and what is wrong with it under the
+  fields); the right-click menu of one changes or deletes it. What the page says of them
+  is `session.derived` by label (null: one of the file's taken away), so it is undone and
+  done again with the rest, and all are made again when it changes (`setDerived`,
+  `show(lastDoc)`). One that cannot be made (`systems.broken`) is listed by name, in red,
+  with why. The dialog has the others in a table under its fields (label and description,
+  a few rows at a time, following the mouse; a row's tip is the one of its entry of the
+  list, beside the dialog; a click writes the label into the expression). A derived one is in no plot until it is shown (`hidden` true unless said), and
+  "Code" says each as a `control_plots_derived` call.
+- Read again (another derived one, a step back), a transfer function that is as it was is
+  the same object (`READ` in `readSystems`: the file's by their entries, the derived ones by
+  what they say and what they are made of), so nothing that was worked out of it is worked
+  out again.
+- The Nichols grid's contours are as faint as the closed loop says where each part of one
+  is (`each` in `paintGrid`), not as the square it is in has it: the squares move over the
+  chart with the view, and a contour would be fainter and less so, back and forth, while it
+  is zoomed. (Measured: the shade of a place through a zoom, and the frame times of a pan.)
+- The time range of a plot over time can go with that of others (`session.synced`, sets of
+  their names; `syncedWith`, `setSynced`, `spanTo`): the settings card has a "Sync"
+  dropdown after Auto (a `.dropdown` that `floats`, so the panel does not cut its list off;
+  the other plots over time that show, to tick, several, the list staying open, `stays`;
+  last "Desync", a `danger` one), which says "Synced" then. A plot that joins takes the
+  others to its range; set in one (slider, number, Auto), it is set in all. The time that shows is one too (`sameTime`, from each plot's x range as it changes): a pan, the wheel, the Zoom tool's box, a fit or a step back in one moves the others that show, and one that shows again takes theirs.
+  A synced plot has a mark before its "Time (s)" (`syncMark`, a `.stays`: its tip is beside
+  it and can be reached), whose tip lists the others, each taken out by a click.
+- Making the list of transfer functions again (`makeLines`) leaves the lines of those that
+  are still there, the same objects, as they are (`pane.madeOf`): BokehJS is told only of
+  the new one's and of those that are gone.
+- While new transfer functions are worked out (the page opened, or Julia sent others), each
+  plot that shows says so (`loadingAll`, `LOADING`, `.pane.loading`: lit in `--accent`, what
+  is in it blurred, "Loading Data" with a `.spinner` of `theme.css` in its middle). The
+  page is left a frame to show that before the work starts (`shownNext`, in `poll`), and
+  then `draw` does one waiting plot with each frame (`ready`, `loaded`), so each shows as
+  soon as it is there.
+- A variable transfer function is one of several of the others, chosen in the list:
+  `control_plots_var(label, options; choice)` (`kind` "var" in the file: `options`,
+  `choice`), or the list's "Add New Variable" row, under a line and "Variable transfer
+  functions", above the derived ones. Its entry is as any other's, with a `.dropdown`
+  (`varPicker`, a `.which`) before its icons that chooses which it is; one that the page
+  made can be any of the others, each taken out of its list by the × of its entry there.
+  What the page says is `session.vars` by label ({ choice, removed }; null: one of the
+  file's taken away), undone with the rest. It is made as a derived one is, of the one it
+  is (`sys.variable`: `expr`, `offered`; `settle` in `readSystems`), so what is made of it
+  follows another choice; one that is made of it is not offered (`reaches`). The wheel
+  over its dropdown chooses the one before or after (the one place where the wheel sets
+  something: asked for), and while the mouse is on the dropdown the transfer function
+  does not stand out in the plots (`WHEEL_PICK`). "Code" says
+  each as a `control_plots_var` call.
+- A transfer function carried onto a variable's entry is one more that it can be
+  (`intoVar`, `addToVar`: the entry lit, `.taking`, and the chip says what letting go
+  does; of one of the file's, `added` in `session.vars`, each with its × in the list).
+- Lines are handed to BokehJS together (`together`, `atOnce`: a figure's `add_renderers`
+  waits while `makeLines`, `makeLocusLines` or `draw` runs, and each figure gets all of
+  them at once): BokehJS lays a plot out again twice for every line it is given, which
+  with a hundred lines was most of the time the page took to show (374 layouts, now 32).
+  And what only the table of the margins and the tips say of a transfer function
+  (`margins`, `stable`, `around`, `least`, `peak`, `marginal`) is worked out when it is
+  first asked for (`whenAsked`), not as it is read. (Measured with the profiler: a reload
+  with six plots and 110 lines, 1.7 s busy before, 0.4 s after, of which BokehJS 0.25 s.)
+- The numbers are apart from the page: `static/numerics.js` (what a transfer function is at
+  a frequency, the points of its curves, margins, closed loop, time responses, root locus,
+  derived ones) knows nothing of the document, the options or what shows, and is loaded
+  twice: by the page before `app.js`, for what a frame needs at once (the points of a curve
+  for the view), and by `static/worker.js`, a Web Worker that works out what the tables say
+  of each transfer function (`summaryOf`: margins, stability, peaks, bandwidth) off the
+  page's thread (`askWorker`, `sys.raw`, `sys.take`; until it is back the tables have a
+  `.pending` row and the Bode plot no marks, `known`; without a worker the page works it
+  out itself, `whenAsked`). A new number goes into `numerics.js`, not `app.js`; a file that
+  the page loads is in `FILES` of `server.py`, and a server that runs is started again to
+  know it (`systemctl --user restart gui@control_plots.service`).
+- Back and forward among the layouts (`LAYOUTS`, `keepLayout`, `layoutTravel`: the box
+  "Layout" of the top line with its two arrows, Alt+Left and Alt+Right) is of which plots
+  show, where and how large, their titles and kinds, not of how each is panned and
+  zoomed; with a layout comes back what was in its plots over time when it was left
+  (`inLayout`). Going there is a step of Ctrl+Z as any other change (`restore`).
+- Plots over time can be named in Julia: `control_plots_declare_timeseries(["Output
+  Response", "Mode Responses" => :impulse])` (`time_plots` in the file: `name`, `input`),
+  and a response says which it is in (`responses = ["Output Response" => (:reference =>
+  :output)]`: `response_plots` of the entry, by the response). Each is a plot of the page
+  that is never the first of its kind (`declare`, `prefs.placed` by the name, the name as
+  its title), put into the layout when it is first named; after that the layout is the
+  user's. A plot of the layout that has the name as its title already is that plot
+  (`titled` in `declare`; of several the one in use, the others go; made a plot of what
+  Julia says goes in only if Julia says it, `said`). The function can be called several
+  times, each call naming more; with `sync = true` the time axes of one call's plots go
+  together (`sync` of each in the file, a name for the set; `declareSync`, once for what
+  Julia says, `session.syncSeen`, then the page's to change); `show_input` (true, false, or
+  by name) says whether a plot shows what goes in (`show_input` of each in the file; set
+  as the plot's own "Input" option the same way, `session.inputsSeen`). A plot over time's title is followed by "to" and a `.dropdown` of what goes in
+  (Impulse, Step, Ramp: `rekind`, which makes it a plot of that kind with all that was
+  its); its default title is "Response" (`baseTitle`; `titleOf` says "Response to Step").
+  Its × takes what was put in it out of the time responses (`unplace`: not what is only
+  in the first of each kind because nothing says where it is), the eye's menu ticks "Time
+  Response…" for one that has a response in a plot that shows, and a kind chosen at the
+  top line's Time Response shows one plot of it in the place of the others, whose
+  responses go with them until a step back. "Code" says the plots over time that show
+  (not one alone that is the first of its kind and has no title of its own), and each
+  response's.
+- What is kept of a loop (its closed loop, its responses, a run through time) is kept by
+  the controller itself, the object, never by its label (`loopOf`, `delayedLoop`,
+  `responseOf`'s `responsesBy`): a variable is another transfer function under the same
+  label when another is chosen for it.
+- The root locus is of one transfer function or of none (`locusSystem`): the one whose
+  icon in the list was clicked (again: none, `session.locus` ""), else the one that Julia
+  asked for; with neither, of the first that has one only while the root locus plot shows.
 - The file and the page change together but must not need to: the page ignores what it does
   not know and uses defaults for what is missing; a new field gets a new name.
 

@@ -32,6 +32,9 @@ FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    # (The numbers, apart from the page: loaded by it and by its Web Worker, worker.js.)
+    "/numerics.js": ("numerics.js", "text/javascript; charset=utf-8"),
+    "/worker.js": ("worker.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     # What the dotfiles' pages share: the theme, bin/ui/theme.css, and bin/ui/ui.js.
     "/theme.css": ("../../theme.css", "text/css; charset=utf-8"),

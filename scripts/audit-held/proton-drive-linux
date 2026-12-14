@@ -1,0 +1,542 @@
+#!/usr/bin/python3 -I
+"""Check a new release of proton-drive-linux against the one it is held at, before upgrading.
+
+Usage: proton-drive-linux OLD NEW
+
+  OLD  The version held now (packages.toml's [held]), checked when it was taken.
+  NEW  The version offered.
+
+proton-drive-linux is an unofficial Proton Drive client whose author also wrote the Proton SDK
+crates it signs in with, so any release could do anything with the account. This does what can
+be checked without judgment, and fails if any of it does not hold:
+
+  - The source RPM in COPR is the upstream release: each of its sources is byte for byte the
+    file at the URL its spec names (the GitHub tag, the release's vendor tarball), and it has
+    nothing else but its spec (no patches).
+  - Cargo.lock takes every crate from crates.io.
+  - The vendored crates are the locked ones, and each that is new or changed since OLD is the
+    crate on crates.io, file for file (with the hash that Cargo.lock has for it).
+
+What it cannot check is the author's own code: the app, and the author's crates, which are on
+crates.io as the author published them. Of that it writes the diff from OLD, with the lines worth
+a look listed (new hosts and API paths, processes, sockets, trusted certificates, credentials,
+files outside the app's own), for a person or Claude to read. Nothing downloaded is run.
+
+Prints a summary, and writes it with the details to ~/.cache/audit-held/proton-drive-linux/
+OLD-NEW/ (report.txt, author.diff), where a second run with the same versions reads it again.
+Exits 0 if the checks hold, 1 if one does not, 2 if it could not check (no network, say).
+Run by ask_held_upgrades in scripts/lib/provision/packages.sh before it offers NEW.
+"""
+
+import concurrent.futures
+import difflib
+import filecmp
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import tomllib
+import urllib.request
+from pathlib import Path
+
+PACKAGE = "proton-drive-linux"
+# The spec's sources: the app's source tarball and the vendored crates.
+APP_SOURCE = "Source0"
+VENDOR_SOURCE = "Source1"
+# The author's crates: by where they say they come from, or by name (one dropped its homepage).
+AUTHOR_REPOS = ("github.com/narrrl/",)
+AUTHOR_PREFIXES = ("proton-", "axion-")
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+# What cargo vendor leaves out of a crate.
+VENDOR_DROPS = {".gitignore", ".gitattributes", ".cargo-ok"}
+# Left out of the author's diff: pictures, translations and the lock file (checked above).
+DIFF_EXCLUDE = ["*.svg", "*.png", "*.jpg", "*.ico", "*.pmtiles", "*.po", "*.pot", "Cargo.lock",
+                ".cargo-checksum.json", ".cargo_vcs_info.json", "Cargo.toml.orig"]
+# Hosts in examples and tests, not worth a flag.
+HARMLESS_HOSTS = re.compile(
+    r"(^|\.)(example(\.(com|org|net))?|localhost|local|test|invalid|w3\.org|crates\.io)$"
+    r"|^(127\.|0\.0\.0\.0|192\.168\.|10\.|\[?::1)")
+# Lines of the author's code worth a look, by what they are about.
+FLAGS = {
+    "process": r"Command::new|std::process::|tokio::process|\bexecv?p?\(|libc::(fork|exec)",
+    "socket": r"TcpListener|TcpStream|UdpSocket|UnixListener|UnixStream|\.bind\(",
+    "tls": r"add_root_certificate|danger|dangerous|ClientBuilder|Client::builder|rustls::",
+    "credentials": r"keyring|password|passphrase|private_key|mnemonic|totp|secret",
+    "unsafe": r"\bunsafe\b|set_var\(|LD_PRELOAD|include_bytes!",
+    "system": r"autostart|systemd|polkit|pkexec|sudo|setuid|/etc/|\.bashrc|\.profile"
+              r"|set_permissions|chmod|crontab",
+}
+API_PATH = re.compile(r'"(?:v\d+/)?(?:core|drive|auth|photos|account|users|keys|addresses|settings|'
+                      r'events|data|shares|volumes|links|urls|payments|contacts|mail)/[^"\s]*"')
+URL_HOST = re.compile(r"\b(?:https?|wss?)://([A-Za-z0-9.-]+\.[A-Za-z]{2,}|\[[0-9a-fA-F:]+\]|"
+                      r"\d+\.\d+\.\d+\.\d+)")
+USER_AGENT = "audit-held (dotfiles provision)"
+
+
+class Failed(Exception):
+    """A check that does not hold."""
+
+
+class Unchecked(Exception):
+    """A check that could not be made."""
+
+
+def main():
+    if len(sys.argv) != 3 or not all(re.fullmatch(r"\d+(\.\d+)+", v) for v in sys.argv[1:]):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    old, new = sys.argv[1:]
+    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "audit-held" / PACKAGE
+    out = cache / f"{old}-{new}"
+    if (out / "status").is_file():
+        print((out / "summary.txt").read_text(), end="")
+        return int((out / "status").read_text())
+    out.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    work = Path(tempfile.mkdtemp(prefix="work-", dir=cache))
+    audit = Audit(old, new, cache, out, work)
+    try:
+        audit.run()
+        status = 1 if audit.failed else 0
+    except Unchecked as e:
+        audit.check(False, f"Could not check: {e}", fatal=False)
+        status = 2
+    except Failed as e:
+        if not audit.failed:
+            audit.check(False, str(e), fatal=False)
+        status = 1
+    except Exception as e:  # what the checks did not foresee: say so, and pass nothing
+        audit.check(False, f"Could not check: {e!r}", fatal=False)
+        status = 2
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    audit.finish(status, time.monotonic() - started)
+    if status != 2:
+        (out / "status").write_text(str(status))
+    else:
+        shutil.rmtree(out, ignore_errors=True)
+    return status
+
+
+class Audit:
+    def __init__(self, old, new, cache, out, work):
+        self.old, self.new, self.cache, self.out, self.work = old, new, cache, out, work
+        self.summary = [f"{PACKAGE} {old} -> {new}"]
+        self.report = []
+        self.failed = False
+
+    def check(self, ok, line, details=(), fatal=True):
+        """Note a check, ✓ or ✗, with its details for the report; stop at a fatal one."""
+        mark = "✓" if ok else "✗"
+        self.summary.append(f"  {mark} {line}")
+        print(self.summary[-1], flush=True)
+        self.report += [f"{mark} {line}", *(f"    {d}" for d in details), ""]
+        if not ok:
+            self.failed = True
+            if fatal:
+                raise Failed(line)
+
+    def run(self):
+        srpms = {v: self.srpm(v) for v in (self.old, self.new)}
+        files = {v: self.unpack_rpm(srpms[v], self.work / "rpm" / v) for v in srpms}
+        specs = {v: parse_spec(files[v][".spec"].read_text(), v) for v in srpms}
+        spec_diff = unified(files[self.old][".spec"], files[self.new][".spec"], "spec")
+        self.report += ["The spec's changes:", *spec_diff, ""]
+
+        self.check_sources(files, specs)
+        app, vendor = {}, {}
+        for v in srpms:
+            app[v] = only_dir(extract(files[v][specs[v][APP_SOURCE][1]], self.work / "app" / v))
+            vendor[v] = find_vendor(
+                extract(files[v][specs[v][VENDOR_SOURCE][1]], self.work / "vendor" / v))
+        locked = self.check_lock(app[self.new])
+        crates = {v: read_vendor(vendor[v]) for v in vendor}
+        self.check_vendor(locked, crates)
+        self.author_diff(app, crates, spec_diff)
+        # Keep the newer source RPM for the next release's check, and no older ones.
+        keep = self.cache / "srpm"
+        keep.mkdir(exist_ok=True)
+        for f in keep.iterdir():
+            if f.name != srpms[self.new].name:
+                f.unlink()
+        if srpms[self.new].parent != keep:
+            shutil.move(srpms[self.new], keep / srpms[self.new].name)
+
+    def srpm(self, version):
+        """The source RPM of version, from the cache or COPR."""
+        for f in (self.cache / "srpm").glob(f"{PACKAGE}-{version}-*.src.rpm"):
+            return f
+        dest = self.work / "srpm"
+        dest.mkdir(exist_ok=True)
+        r = subprocess.run(["dnf", "-q", "download", "--source", "--destdir", str(dest),
+                            f"{PACKAGE}-{version}"], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL)
+        found = sorted(dest.glob(f"{PACKAGE}-{version}-*.src.rpm"))
+        if r.returncode or not found:
+            raise Unchecked(f"dnf could not download the source RPM of {version}: "
+                            f"{(r.stderr or r.stdout).strip()}")
+        return found[-1]
+
+    def unpack_rpm(self, rpm, dest):
+        """Unpack a source RPM into dest: {file name: path}, the spec also as ".spec"."""
+        dest.mkdir(parents=True)
+        with rpm.open("rb") as f:
+            archive = subprocess.run(["rpm2archive", "-n"], stdin=f, capture_output=True,
+                                     check=True).stdout
+        with tarfile.open(fileobj=io.BytesIO(archive)) as t:
+            t.extractall(dest, filter="data")
+        files = {p.name: p for p in dest.rglob("*") if p.is_file()}
+        specs = [p for n, p in files.items() if n.endswith(".spec")]
+        if len(specs) != 1:
+            raise Failed(f"{rpm.name} has {len(specs)} spec files")
+        files[".spec"] = specs[0]
+        return files
+
+    def check_sources(self, files, specs):
+        new_files, new_spec = files[self.new], specs[self.new]
+        details, extra = [], []
+        named = {name for _, name in new_spec.values()}
+        for n in sorted(set(new_files) - named - {".spec", new_files[".spec"].name}):
+            extra.append(n)
+        for key, (url, name) in sorted(new_spec.items()):
+            if not key.startswith("Source"):
+                self.check(False, f"The spec has a patch, {key}: {url}")
+            if "://" not in url:
+                self.check(False, f"The spec's {key}, {name}, is not from a URL")
+            if name not in new_files:
+                self.check(False, f"The source RPM lacks its {key}, {name}")
+            have = sha256(new_files[name])
+            # A source as the old release had it, from the same place, was checked then.
+            old = specs[self.old].get(key)
+            if old and old[0] == url and old[1] in files[self.old] \
+                    and sha256(files[self.old][old[1]]) == have:
+                details.append(f"{key} {name}: as in {self.old}")
+                continue
+            got = self.download(url, self.work / "upstream" / name)
+            ok = sha256(got) == have
+            details.append(f"{key} {name}: {'same as' if ok else 'DIFFERS FROM'} {url}")
+            if not ok:
+                self.check(False, f"The source RPM's {name} is not the file at {url}", details)
+        if extra:
+            self.check(False, "The source RPM has files that are not its spec's sources "
+                       f"(patches?): {', '.join(extra)}", details)
+        self.check(True, f"Source RPM is the upstream release: {len(new_spec)} sources match "
+                   "their URLs, no patches", details)
+
+    def check_lock(self, app):
+        """The crates.io crates of Cargo.lock: {(name, version): checksum}."""
+        lock = tomllib.loads((app / "Cargo.lock").read_text())
+        locked, other, local = {}, [], []
+        for p in lock.get("package", []):
+            source = p.get("source")
+            if source is None:
+                local.append(p["name"])
+            elif source == CRATES_IO and p.get("checksum"):
+                locked[(p["name"], p["version"])] = p["checksum"]
+            else:
+                other.append(f"{p['name']} {p['version']} from {source}")
+        if other:
+            self.check(False, "Cargo.lock takes crates from elsewhere than crates.io", other)
+        self.check(True, f"Cargo.lock: {len(locked)} crates, all from crates.io "
+                   f"(and the app's own {len(local)})", [f"the app's own: {', '.join(local)}"])
+        return locked
+
+    def check_vendor(self, locked, crates):
+        new, old = crates[self.new], crates[self.old]
+        missing = sorted(set(locked) - set(new))
+        extra = sorted(set(new) - set(locked))
+        if missing or extra:
+            self.check(False, "The vendored crates are not the locked ones",
+                       [f"locked, not vendored: {n} {v}" for n, v in missing]
+                       + [f"vendored, not locked: {n} {v}" for n, v in extra])
+        wrong = [f"{n} {v}" for (n, v), c in new.items() if c.package != locked[(n, v)]]
+        if wrong:
+            self.check(False, "Vendored crates whose hash is not Cargo.lock's", wrong)
+        changed = sorted(k for k, c in new.items() if k not in old or not same_crate(c, old[k]))
+        problems, notes = [], []
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            for key, (problem, note) in zip(changed, pool.map(
+                    lambda k: self.against_crates_io(new[k]), changed), strict=True):
+                if problem:
+                    problems.append(f"{key[0]} {key[1]}: {problem}")
+                if note:
+                    notes.append(f"{key[0]} {key[1]}: {note}")
+        details = [f"changed or new: {n} {v}" for n, v in changed] + notes
+        if problems:
+            self.check(False, f"Vendored crates that are not crates.io's ({len(problems)} of "
+                       f"{len(changed)} checked)", problems + details)
+        self.check(True, f"Vendored crates: {len(new) - len(changed)} as in {self.old}, "
+                   f"{len(changed)} changed or new, each identical to crates.io", details)
+
+    def against_crates_io(self, crate):
+        """Compare a vendored crate with crates.io's: (problem or None, note or None)."""
+        name, version = crate.name, crate.version
+        url = f"https://static.crates.io/crates/{name}/{name}-{version}.crate"
+        try:
+            data = fetch(url)
+        except Unchecked as e:
+            return str(e), None
+        if hashlib.sha256(data).hexdigest() != crate.package:
+            return "the .crate on crates.io has another hash", None
+        theirs = {}
+        with tarfile.open(fileobj=io.BytesIO(data)) as t:
+            for m in t.getmembers():
+                if m.isfile():
+                    theirs[m.name.split("/", 1)[1]] = t.extractfile(m).read()
+        ours = {str(p.relative_to(crate.path)): p for p in crate.path.rglob("*")
+                if p.is_file() and p.name != ".cargo-checksum.json"}
+        added = sorted(set(ours) - set(theirs))
+        if added:
+            return f"files not in the crate: {', '.join(added[:5])}", None
+        differ = sorted(f for f in ours if ours[f].read_bytes() != theirs[f])
+        if differ:
+            return f"files that differ from the crate's: {', '.join(differ[:5])}", None
+        dropped = sorted(f for f in set(theirs) - set(ours) if Path(f).name not in VENDOR_DROPS)
+        return None, (f"left out of the vendored copy: {', '.join(dropped)}" if dropped else None)
+
+    def author_diff(self, app, crates, spec_diff):
+        """Write the diff of the author's code from the old release, and list what stands out."""
+        pairs = [("app", app[self.old], app[self.new])]
+        empty = self.work / "empty"
+        empty.mkdir()
+        ours = {v: {c.name: c for c in sorted(crates[v].values(), key=lambda c: version_key(
+            c.version)) if c.by_author} for v in crates}
+        for name in sorted(set(ours[self.old]) | set(ours[self.new])):
+            o, n = ours[self.old].get(name), ours[self.new].get(name)
+            if o and n and same_crate(o, n):
+                continue
+            label = f"{name} {o.version if o else '(new)'} -> {n.version if n else '(gone)'}"
+            pairs.append((label, o.path if o else empty, n.path if n else empty))
+        diff, stats = [*spec_diff], []
+        for label, a, b in pairs:
+            text = subprocess.run(
+                ["diff", "-ruN", *(f"--exclude={x}" for x in DIFF_EXCLUDE), str(a), str(b)],
+                capture_output=True, text=True, errors="replace").stdout
+            text = text.replace(str(a) + "/", f"a/{label}/").replace(str(b) + "/", f"b/{label}/")
+            lines = text.splitlines()
+            plus = sum(1 for x in lines if x.startswith("+") and not x.startswith("+++"))
+            minus = sum(1 for x in lines if x.startswith("-") and not x.startswith("---"))
+            stats.append(f"{label}: +{plus} -{minus}")
+            diff += lines
+        (self.out / "author.diff").write_text("\n".join(diff) + "\n")
+
+        known = old_text_hosts_and_paths(
+            [app[self.old], *(c.path for c in ours[self.old].values())])
+        flags = flag_lines(diff, known)
+        details = stats + [""]
+        for kind, hits in flags.items():
+            details.append(f"{kind}: {len(hits)}")
+            details += [f"  {h}" for h in hits[:200]]
+            if len(hits) > 200:
+                details.append(f"  ... and {len(hits) - 200} more")
+        counts = ", ".join(f"{len(h)} {k}" for k, h in flags.items() if h) or "nothing"
+        self.summary.append(f"  ! The author's code needs a review ({'; '.join(stats[:1])}, "
+                            f"{len(pairs) - 1} of their crates): lines flagged: {counts}")
+        print(self.summary[-1], flush=True)
+        self.report += ["! The author's code, to review (author.diff):", *(
+            f"    {d}" for d in details), ""]
+
+    def download(self, url, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(fetch(url))
+        return dest
+
+    def finish(self, status, seconds):
+        end = []
+        if status == 0:
+            end.append(
+                f"  Its checks hold. Have the diff read before upgrading, for example with:\n"
+                f"    claude \"Review {self.out}/author.diff and report.txt: is {PACKAGE} "
+                f"{self.new} safe to upgrade to from {self.old}?\"")
+        if status != 2:
+            end.append(f"  Report: {self.out}/report.txt")
+        print("\n".join(end), flush=True)
+        self.summary += [*end, f"  (checked in {seconds:.0f} s)"]
+        (self.out / "summary.txt").write_text("\n".join(self.summary) + "\n")
+        (self.out / "report.txt").write_text(
+            f"{PACKAGE} {self.old} -> {self.new}: "
+            f"{['checks hold', 'A CHECK FAILED', 'could not be checked'][status]}\n\n"
+            + "\n".join(self.report) + "\n")
+
+
+class Crate:
+    def __init__(self, path):
+        self.path = path
+        manifest = tomllib.loads((path / "Cargo.toml").read_text())["package"]
+        self.name, self.version = manifest["name"], manifest["version"]
+        self.package = json.loads((path / ".cargo-checksum.json").read_text()).get("package")
+        where = f"{manifest.get('repository', '')} {manifest.get('homepage', '')}"
+        self.by_author = (any(r in where for r in AUTHOR_REPOS)
+                          or self.name.startswith(AUTHOR_PREFIXES))
+
+
+def read_vendor(vendor):
+    crates = {}
+    for d in sorted(vendor.iterdir()):
+        if d.is_dir():
+            c = Crate(d)
+            if (c.name, c.version) in crates:
+                raise Failed(f"{c.name} {c.version} is vendored twice")
+            crates[(c.name, c.version)] = c
+    return crates
+
+
+def same_crate(a, b):
+    """Whether two vendored crates have the same hash and the same files."""
+    if a.package != b.package:
+        return False
+    cmp = filecmp.dircmp(a.path, b.path, ignore=[".cargo-checksum.json"])
+    return tree_same(cmp)
+
+
+def tree_same(cmp):
+    if cmp.left_only or cmp.right_only or cmp.funny_files:
+        return False
+    _, mismatch, errors = filecmp.cmpfiles(cmp.left, cmp.right, cmp.common_files, shallow=False)
+    return not mismatch and not errors and all(tree_same(s) for s in cmp.subdirs.values())
+
+
+def parse_spec(text, version):
+    """A spec's sources: {"Source0": (url, file name)}, its macros expanded, %if 0%{?x} false."""
+    macros = {"version": version}
+    active, sources = [True], {}
+
+    def expand(s):
+        for _ in range(10):
+            s2 = re.sub(r"%\{\?(\w+):([^{}]*)\}", lambda m: m[2] if m[1] in macros else "", s)
+            s2 = re.sub(r"%\{!\?(\w+):([^{}]*)\}", lambda m: "" if m[1] in macros else m[2], s2)
+            s2 = re.sub(r"%\{\?(\w+)\}", lambda m: macros.get(m[1], ""), s2)
+            s2 = re.sub(r"%\{(\w+)\}", lambda m: macros.get(m[1], m[0]), s2)
+            if s2 == s:
+                return s
+            s = s2
+        return s
+
+    for line in text.splitlines():
+        line = line.strip()
+        if m := re.match(r"%if\s+(.*)", line):
+            cond = expand(m[1]).strip()
+            active.append(active[-1] and bool(re.fullmatch(r"0*[1-9]\d*", cond)))
+        elif line.startswith("%else"):
+            active[-1] = not active[-1] and active[-2]
+        elif line.startswith("%endif"):
+            active.pop()
+        elif not active[-1]:
+            continue
+        elif m := re.match(r"%(?:global|define)\s+(\w+)\s+(.*)", line):
+            macros.setdefault(m[1], expand(m[2]).strip())
+        elif m := re.match(r"(Name|Version|URL):\s*(\S+)", line):
+            macros.setdefault(m[1].lower(), expand(m[2]))
+        elif m := re.match(r"(Source\d*|Patch\d*):\s*(\S+)", line):
+            url = expand(m[2])
+            if "%" in url:
+                raise Unchecked(f"the spec's {m[1]} has macros this cannot expand: {url}")
+            key = m[1] if m[1] != "Source" else "Source0"
+            sources[key] = (url.split("#/")[0], url.split("#/")[-1].rsplit("/", 1)[-1])
+    for need in (APP_SOURCE, VENDOR_SOURCE):
+        if need not in sources:
+            raise Failed(f"the spec of {version} has no {need}")
+    return sources
+
+
+def extract(archive, dest):
+    dest.mkdir(parents=True)
+    with tarfile.open(archive) as t:
+        t.extractall(dest, filter="data")
+    return dest
+
+
+def only_dir(d):
+    entries = list(d.iterdir())
+    return entries[0] if len(entries) == 1 and entries[0].is_dir() else d
+
+
+def find_vendor(d):
+    for p in [d / "vendor", *d.glob("*/vendor")]:
+        if p.is_dir():
+            return p
+    raise Failed("the vendor tarball has no vendor directory")
+
+
+def fetch(url, tries=3):
+    for attempt in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read()
+        except Exception as e:
+            if attempt == tries - 1:
+                raise Unchecked(f"could not download {url}: {e}") from e
+            time.sleep(2 * (attempt + 1))
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def version_key(v):
+    return [int(x) if x.isdigit() else x for x in re.split(r"[.+-]", v)]
+
+
+def unified(a, b, label):
+    return list(difflib.unified_diff(a.read_text().splitlines(), b.read_text().splitlines(),
+                                     f"a/{label}", f"b/{label}", lineterm=""))
+
+
+def old_text_hosts_and_paths(dirs):
+    """The hosts and API paths that the old release's text has anywhere."""
+    hosts, paths = set(), set()
+    for d in dirs:
+        for p in d.rglob("*"):
+            if p.is_file() and p.suffix in {".rs", ".toml", ".json", ".spec", ".sh", ".py", ".md",
+                                            ".service", ".desktop", ".policy", ".xml", ".nix"}:
+                text = p.read_text(errors="replace")
+                hosts |= {h.lower() for h in URL_HOST.findall(text)}
+                paths |= set(API_PATH.findall(text))
+    return hosts, paths
+
+
+def flag_lines(diff, known):
+    """The added lines worth a look, by kind, each as "file:line: text"."""
+    known_hosts, known_paths = known
+    flags = {"new host": [], "new API path": [], **{k: [] for k in FLAGS}}
+    patterns = {k: re.compile(p, re.IGNORECASE) for k, p in FLAGS.items()}
+    path, line = "?", 0
+    for x in diff:
+        if x.startswith("+++ "):
+            path = x[4:].split("\t")[0].removeprefix("b/")
+        elif m := re.match(r"@@ -\S+ \+(\d+)", x):
+            line = int(m[1]) - 1
+        elif x.startswith("+"):
+            line += 1
+            text = x[1:].strip()
+            if not text or text.startswith("//") or text.startswith("#"):
+                continue
+            where = f"{path}:{line}: {text[:140]}"
+            for h in URL_HOST.findall(text):
+                if h.lower() not in known_hosts and not HARMLESS_HOSTS.search(h.lower()):
+                    flags["new host"].append(where)
+                    break
+            if any(p not in known_paths for p in API_PATH.findall(text)):
+                flags["new API path"].append(where)
+            for k, p in patterns.items():
+                if p.search(text):
+                    flags[k].append(where)
+        elif not x.startswith("-") and not x.startswith("\\"):
+            line += 1
+    return flags
+
+
+if __name__ == "__main__":
+    sys.exit(main())

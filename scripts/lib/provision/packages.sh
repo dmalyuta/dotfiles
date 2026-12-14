@@ -30,12 +30,13 @@ read_held_packages() {
 }
 
 # Offer each held package's newest version in its repo, if newer than the held one. Before saying
-# yes, review the release. A yes writes the new version into packages.toml, as a change to commit.
+# yes, review the release (scripts/audit-held/NAME, run first if there is one, checks what it can).
+# A yes writes the new version into packages.toml, as a change to commit.
 # A no is remembered for that version, in $answers under held:NAME, and not asked again (unless
 # with -u) until another version is out. Packages not installed yet are left out: they install at
 # the version in packages.toml.
 ask_held_upgrades() {
-	local name ver newest key a
+	local name ver newest key a review auditor
 	read_held_packages
 	for name in "${!held_packages[@]}"; do
 		installed "$name" || continue
@@ -49,7 +50,21 @@ ask_held_upgrades() {
 		[ -n "$newest" ] && [ "$newest" != "$ver" ] &&
 			[ "$(printf '%s\n' "$ver" "$newest" | sort -V | tail -n 1)" = "$newest" ] || continue
 		[ -z "$ask_again" ] && [ "${answers[$key]:-}" = "$newest" ] && continue
-		read -p "$name $newest is out, held at $ver. Upgrade to it? Review it first. [yN] " -r a
+		review="Review it first."
+		# What can be checked of the release without judgment, by scripts/audit-held/NAME, if the
+		# package has one: it says what holds, and leaves a diff of what still needs reading.
+		auditor=$dotfiles/scripts/audit-held/$name
+		if [ -x "$auditor" ]; then
+			say "Checking $name $newest against $ver before asking (about a minute)"
+			echo "Its sources against upstream, its crates against crates.io; then the diff to read."
+			"$auditor" "$ver" "$newest" </dev/null
+			case $? in
+			0) review="Its checks hold: read the diff it lists first." ;;
+			1) review=$'\e[1;91mA CHECK FAILED\e[0m, see above: do not upgrade until that is clear.' ;;
+			*) review="It could not be checked, see above: review it first." ;;
+			esac
+		fi
+		read -p "$name $newest is out, held at $ver. $review Upgrade to it? [yN] " -r a
 		if ! [[ $a =~ ^[Yy]$ ]]; then
 			answers["$key"]=$newest
 			continue

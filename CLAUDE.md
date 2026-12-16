@@ -30,7 +30,9 @@ form controls, tiles, tables, legends and tooltip everywhere.
   stays over the entry's own buttons; by the mouse, `tip.at` or, with rows that the page
   writes, `tip.html`; more by a point, `tip.mark`; at once and in a place of the page's
   own, `tip.now` and `tip.where`), the right-click menu and the menu bar's menus
-  (`ui.openMenu`, which can light the thing it is of, its items to tick with a check mark
+  (`ui.hoverMenu`: one that shows as soon as its button is pointed at, in the place of a
+  tip, and goes when the mouse is off both, as the dashed eye of a plot's card in
+  `gui control_plots`; `ui.openMenu`, which can light the thing it is of, its items to tick with a check mark
   before their icon, and `null` for an `hr`; `ui.barMenu`, whose items can fold out,
   `items`, or stay open, `stays`), the width of a tool's panel, dragged at the gap after it
   and given back by a double click (`ui.sideWidth`, `--side-width`; until it is dragged, the
@@ -381,8 +383,8 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   plots, `sensitivity`, and `in_plots`, the names of declared plots): in none without
   that, so the default view is the plots, empty, each with a hint to drag one there. Hidden by the list's eye, it shows in none of its plots, and
   shown again in all it was in. A plot's right-click menu has, first, "Remove L from This
-  Plot", which takes the curve under the mouse out of that plot alone, then "Hide L",
-  which hides it for now in every plot (its eye dashed). A plot of a type
+  Plot", which takes the curve under the mouse out of that plot alone, then "Hide L in This
+  Plot", which hides it for now in that plot alone (its eye dashed). A plot of a type
   other than its first that no tab has any more has nothing in it (`vacate`), so another
   of its name starts empty.
 - A root locus plot is of one transfer function, its own (`session.loci` by the plot's
@@ -428,8 +430,8 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   would not be), and "Code" says the splits of each tab that way, a plot of one further
   in (not the sizes).
 - A plot's card has, before its gear, a dashed eye while some of what is in the plot is
-  hidden for now (`button.hid`, `showHidden` from `showList`): its tip names those, and a
-  click lists them, to show one again or all.
+  hidden for now (`button.hid`, `showHidden` from `showList`): pointed at, it lists them
+  at once (`ui.hoverMenu`, no tip), to show one again or all.
 - Ctrl+T is another tab (a browser gives that key to a page only in a window of its own,
   as an app window, not in one of its tabs).
 - `control_plots_layout("My Layout")` loads a layout that was saved in the page: Julia
@@ -453,8 +455,8 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   the object that was added (`ADDED`) or its label, `plot` what a declare gave back, a
   title, or a list; `io` and `controller` for a plot over time. They write the same file
   as `control_plots` and `control_plots_derived`, which stay and say both in one call.
-  `hidden` is false unless said, also of a derived one: in its plots but hidden for now,
-  in all of them (the page hides in all plots at once).
+  `hidden` is false unless said, also of a derived one: of `control_plots_show`, hidden
+  for now in that plot alone; of `control_plots`, in all its plots.
 - "Code" has three parts, an empty line between: `# Layout` (the tabs, where there are
   several or one has a name of its own; the splits; every plot of every tab declared with
   its title, in a variable `plot_…`; the synced sets), `# Transfer functions` (a
@@ -599,9 +601,12 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   know it (`systemctl --user restart gui@control_plots.service`).
 - Back and forward among the layouts (`LAYOUTS`, `keepLayout`, `layoutTravel`: the box
   "Layout" of the top line with its two arrows, Alt+Left and Alt+Right) is of which plots
-  show, where and how large, their titles and kinds, not of how each is panned and
-  zoomed; with a layout comes back what was in its plots over time when it was left
-  (`inLayout`). Going there is a step of Ctrl+Z as any other change (`restore`).
+  show, where and how large, their titles and kinds, and which transfer functions are
+  in each, shown or hidden for now there (`has` of `layoutNow`: to carry one onto a
+  plot, take it out or hide it is a step of this, as it is one of Ctrl+Z), not of how
+  each is panned and zoomed; with a layout comes back how long a time its plots over
+  time were of and which went together when it was left (`inLayout`). Going there is a
+  step of Ctrl+Z as any other change (`restore`).
 - Plots over time can be named in Julia: `control_plots_declare_timeseries(["Output
   Response", "Mode Responses" => :impulse])` (`time_plots` in the file: `name`, `input`),
   and a response says which it is in (`responses = ["Output Response" => (:reference =>
@@ -667,6 +672,40 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   cards): the room is the plots'. Its gear, pointed at, lights the card of its settings in
   the panel if that is open (`.card.settings.lit`); a click that opens that card brings
   it into view in the panel, as a middle click does, which opens it too (`gearMore`).
+- A transfer function with a delay has a root locus too, exact (`makeDelayLocus`,
+  `delayLocusPoints` in `numerics.js`; `sys.locus.tau`): 1 + k G(s) = 0 is no polynomial
+  then, and has a root for each pole and one more in every strip of 2π / tau along the
+  imaginary axis, which comes in from the far left. Each is followed from one gain to the
+  next by Newton's method on log(−k G(s)) = 0 (`delayAdvance`), so no root moves more than
+  `DELAY_STEP` pixels, nor further than `DELAY_BEND` from where the slope said, so a
+  branch that runs straight is of few points; of the delay's own branches those by the
+  view are followed (`strips`, `DELAY_MOST` at most), across all of the view (the gains
+  go as far each way as that takes; below the least gain of the poles' branches those
+  are held at the poles, `hold`), each a line in the transfer function's colour, one of
+  the lower half plane in dots (made in `draw`, as many as the view has). Its view is
+  zoomed out only as far as a pan stays smooth (`delayReach`, the pane's `limits` a
+  function: a height in strips, fewer the more poles and zeros there are, `DELAY_COST`,
+  `DELAY_FRAME`, `DELAY_HIGH`; never less than shows all poles and zeros). A root that
+  has come to a zero stays there. A pole with a zero at its
+  place stays there (`fixed`), and a branch that cannot be found stays where it was
+  (`lost`). What needs a polynomial's roots (`solveLocus`) asks whether `locus.tau` is
+  there. Checked: every point against the equation, and how many roots a view has against
+  how often 1 + k G goes around 0 along its edge.
+- A transfer function that is kept as samples (`sys.sampled`: one that Julia sent so, or a
+  derived one that is no rational function with a delay) has an icon after its name in the
+  list, values on stems (`SAMPLES_ICON`, a `.sampled`), whose tip says so and what it has
+  not: no root locus and no time response.
+- Hidden for now is also of one plot alone (`session.hid`, by label: the names of the
+  plots; `hidAt`, `hideIn`, `showIn`, `everyPlotOf`): a plot's right-click menu ("Hide L in
+  This Plot") hides the curve there and in no other plot, the time responses and the root
+  locus too, and the dashed eye of that plot's card shows it again there (of one that the
+  list's eye hid in all, in that plot alone: it stays hidden in the others). The list's
+  eye is dashed while a transfer function is hidden anywhere (`hidSomewhere`; its tip
+  names the plots), and a click then shows it in all its plots; open, a click hides it in
+  all (`session.shown`). Show All shows all in all. Julia says it with
+  `control_plots_show(G, plot; hidden = true)` (`hidden_in` of the entry, the plots by the
+  names they are said by; `sentHid`), and "Code" says `hidden = true` in the call of each
+  plot that it is hidden in. The `hidden` of `control_plots` is of all its plots.
 - The file and the page change together but must not need to: the page ignores what it does
   not know and uses defaults for what is missing; a new field gets a new name.
 

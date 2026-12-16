@@ -76,6 +76,11 @@ const CUSTOM_ICON =
 const FOCUS_ICON =
   '<circle cx="10" cy="10" r="5.500"/><circle cx="10" cy="10" r="1.800"/><path d="M10 1.500v3M10 15.500v3M1.500 10h3M15.500 10h3"/>';
 const PIN_ICON = '<path d="M7 3h6M8 3v5l-2.500 3v1.500h9V11L12 8V3M10 12.500V18"/>';
+// (A function that is kept as samples: values at some places, on stems.)
+const SAMPLES_ICON =
+  '<path d="M2.500 16.500h15M5 16.500v-4M8.500 16.500v-8.500M12 16.500v-10M15.500 16.500v-5.500"/>' +
+  '<circle cx="5" cy="11" r="1.300"/><circle cx="8.500" cy="6.500" r="1.300"/>' +
+  '<circle cx="12" cy="5" r="1.300"/><circle cx="15.500" cy="9.500" r="1.300"/>';
 const UNFOCUS_ICON =
   '<circle cx="10" cy="10" r="5.500"/><path d="M10 1.500v3M10 15.500v3M1.500 10h3M15.500 10h3M6 6l8 8"/>';
 const PLOTS_ICON =
@@ -652,12 +657,13 @@ function juliaCode() {
     // Then the plots that it is in, a call for each: of those that a tab has; a root locus
     // that is of it too. One that is added from a variable is said by that, the others by
     // their labels. (Hidden for now: said in each, and only of one that is in a plot.)
-    const ref = d || v ? text(sys.label) : name,
-      hid = !isShown(sys) ? ["hidden = true"] : [];
-    const show = (plot, more) =>
+    const ref = d || v ? text(sys.label) : name;
+    const show = (plot, more) => {
+      const all = [...more, ...(!isShown(sys) || hidAt(sys, plot) ? ["hidden = true"] : [])];
       shows.push(
-        `control_plots_show(${ref}, ${plotVars.get(plot)}${[...more, ...hid].length ? "; " + [...more, ...hid].join(", ") : ""})`,
+        `control_plots_show(${ref}, ${plotVars.get(plot)}${all.length ? "; " + all.join(", ") : ""})`,
       );
+    };
     for (const q of plotVars.keys())
       if (!kindOf(q) && (typeOf(q) === "rl" ? locusSaid(q) === sys : partsOf(sys).includes(q)))
         show(q, []);
@@ -836,6 +842,10 @@ function readSystems(doc) {
     // (And the plots that Julia declared, by their names: `prefs.plotted` says which each is.)
     sys.inPlots = Array.isArray(s.in_plots)
       ? s.in_plots.filter((name) => typeof name === "string")
+      : [];
+    // (And those of its plots that it is hidden in for now, by the names Julia has them by.)
+    sys.hiddenIn = Array.isArray(s.hidden_in)
+      ? s.hidden_in.filter((name) => typeof name === "string")
       : [];
     finish(sys);
     // What the table of the margins and the tips say of it is worked out when it is first
@@ -1172,8 +1182,58 @@ const sentParts = (sys) => [
 ];
 const partsOf = (sys) =>
   Array.isArray(session.plots[sys.label]) ? session.plots[sys.label] : sentParts(sys);
+// Hidden for now in one plot, and in no other (`session.hid`, by label: the names of those
+// plots; until the page says so, those that Julia said, `hidden_in` of the file). The
+// list's eye hides in all of them at once, `session.shown`.
+const sentHid = (sys) => {
+  if (sys.hidAt !== placing) {
+    sys.hidAt = placing;
+    sys.hidNow = (sys.hiddenIn || [])
+      .flatMap((name) => [PART_OF[name], plotNamed(name, false), plotNamed(name, true)])
+      .filter(Boolean);
+  }
+  return sys.hidNow;
+};
+const hidIn = (sys) =>
+  session.hid && Array.isArray(session.hid[sys.label]) ? session.hid[sys.label] : sentHid(sys);
+const hidAt = (sys, plot) => hidIn(sys).includes(plot);
+const setHid = (sys, plots) => {
+  const those = [...new Set(plots)];
+  if (!session.hid) session.hid = {};
+  if (those.slice().sort().join() === sentHid(sys).slice().sort().join())
+    delete session.hid[sys.label];
+  else session.hid[sys.label] = those;
+};
+// (Every plot that it is in, hidden there or not: by its name, of its time responses, and
+// the root locus plots that are of it.)
+const everyPlotOf = (sys) => [
+  ...new Set([
+    ...partsOf(sys),
+    ...(timeOn(sys) ? wiresOf(sys).pairs.flatMap((key) => placesOf(wiresOf(sys), key)) : []),
+    ...lociOf(sys),
+  ]),
+];
+// (Hidden for now somewhere: in all its plots, or in some of those that it is in.)
+const hidSomewhere = (sys) => !isShown(sys) || everyPlotOf(sys).some((plot) => hidAt(sys, plot));
+function hideIn(sys, plot) {
+  setHid(sys, [...hidIn(sys), plot]);
+  changed();
+}
+// (Shown again in that plot alone: one that the eye hid in all of them stays hidden in
+// the others.)
+function showIn(sys, plot) {
+  if (!isShown(sys)) {
+    setHid(sys, [...hidIn(sys), ...everyPlotOf(sys)]);
+    flag(session.shown, sys, true, !sys.hidden);
+  }
+  setHid(
+    sys,
+    hidIn(sys).filter((q) => q !== plot),
+  );
+  changed();
+}
 const inPlot = (sys, plot) =>
-  (carriedTo(sys, [plot]) || (isShown(sys) && partsOf(sys).includes(plot))) &&
+  (carriedTo(sys, [plot]) || (isShown(sys) && partsOf(sys).includes(plot) && !hidAt(sys, plot))) &&
   (typeOf(plot) !== "sens" || !!sensOf(sys));
 const shownIn = (plot) => systems.filter((sys) => inPlot(sys, plot));
 // (The one that is carried over a plot shows there as one held in view does: the plot is
@@ -1270,7 +1330,7 @@ function tracesIn(g) {
   const out = [];
   systems.forEach((sys, i) => {
     const carried = !!preview && preview.sys === sys && preview.plot === g.name;
-    if (!carried && !(isShown(sys) && timeOn(sys))) return;
+    if (!carried && !(isShown(sys) && timeOn(sys) && !hidAt(sys, g.name))) return;
     const w = wiresOf(sys);
     // (`n`: which of its responses in this plot, the first of them in its own dashes.)
     let n = 0;
@@ -2009,7 +2069,8 @@ function makePane(stage, group, o) {
     pane.follow();
     // (It is zoomed out only as far as its axes can still be drawn, and their numbers worked
     // with: the same for every transfer function.)
-    if (o.limits && (bounded(xr, o.limits.x, o.logx) || bounded(yr, o.limits.y, false))) return;
+    const limits = typeof o.limits === "function" ? o.limits() : o.limits;
+    if (limits && (bounded(xr, limits.x, o.logx) || bounded(yr, limits.y, false))) return;
     if (!pane.setting) {
       group.auto = false;
       if (o.moved) o.moved(pane);
@@ -3077,7 +3138,14 @@ function plotGroup(name, el) {
       square: true,
       xlabel: "Real",
       ylabel: "Imaginary",
-      limits: LIMITS.plane,
+      // (Of one with a delay, the view is only as high as its branches, of which there
+      // are more the higher it is, are worked out within a frame: `delayReach`.)
+      limits: () => {
+        const L = g.sys && g.sys.locus;
+        if (!L || !L.tau) return LIMITS.plane;
+        const most = delayReach(L);
+        return { x: [-1e12, 1e12, 4 * most], y: [-1e12, 1e12, most] };
+      },
     });
     g.panes.push(rp);
     rule(rp, "width", 0);
@@ -3386,7 +3454,7 @@ const locusOf = (plot) => {
     (plot === "rl" && session.loci.rl !== ""
       ? systems.find((s) => s.listed && s.locus && isShown(s))
       : null);
-  return sys && isShown(sys) ? sys : null;
+  return sys && isShown(sys) && !hidAt(sys, plot) ? sys : null;
 };
 // (The root locus plots that are of it, shown or not.)
 const lociOf = (sys) =>
@@ -3528,6 +3596,11 @@ function putIn(sys, plot) {
   if (locus && !sys.locus) return;
   // (One that was hidden for now shows again, where it was and here.)
   if (!isShown(sys)) flag(session.shown, sys, true, !sys.hidden);
+  if (hidAt(sys, plot))
+    setHid(
+      sys,
+      hidIn(sys).filter((q) => q !== plot),
+    );
   if (!locus) setParts(sys, [...partsOf(sys), plot]);
   // (The root locus of that plot is of it, in the place of the one it was of.)
   if (locus) {
@@ -4166,11 +4239,15 @@ function fitLocus(rl) {
     const reach = 1.6 * L.scale;
     far = Math.max(far, L.scale);
     for (const [x, y] of L.poles.concat(L.zeros)) take(x, y);
-    let prev = null;
+    let prev = null,
+      was = 0;
     for (let i = 0; i <= 120; i++) {
-      const r = solveLocus(L, L.kmin * Math.pow(L.kmax / L.kmin, i / 120), prev);
+      const k = L.kmin * Math.pow(L.kmax / L.kmin, i / 120);
+      // (With a delay: the branches from the poles, which are those that say where to look.)
+      const r = L.tau ? delayRoots(L, k, prev, was) : solveLocus(L, k, prev);
       if (!r) continue;
       prev = r;
+      was = k;
       for (let j = 0; j < L.n; j++)
         if (Math.hypot(r.re[j], r.im[j]) <= reach) take(r.re[j], r.im[j]);
     }
@@ -4592,8 +4669,24 @@ function drawNow() {
     if (rl.sys && !kept(rl, `${version}|${rl.sys.label}`, true)) {
       const L = rl.sys.locus,
         s = (rl.sets = locusPoints(L, pane));
+      // (With a delay there are more branches than poles: those that the delay adds, of
+      // which the view says how many show. Each a line in the transfer function's colour,
+      // one of the lower half plane in dots, as the lower of a pair is.)
+      for (let j = rl.branches.length; j < s.n; j++) {
+        rl.colors[j] = rl.sys.color;
+        rl.branches.push(
+          addLine(pane, { x: [], y: [] }, { line_color: rl.sys.color, line_width: rl.sys.width }),
+        );
+      }
       rl.branches.forEach((l, j) => {
-        l.source.data = { x: s.xs[j], y: s.ys[j] };
+        const more = s.strips && j >= L.n && j < s.n,
+          dots = more && s.strips[j - L.n] < 0;
+        if (more && l.dots !== dots) {
+          l.dots = dots;
+          l.line.glyph.line_dash = dots ? DASHES.dot : [];
+          l.line.muted_glyph.line_dash = dots ? DASHES.dot : [];
+        }
+        l.source.data = j < s.n ? { x: s.xs[j], y: s.ys[j] } : { x: [], y: [] };
       });
       // (A zero has the colour of the branch that ends nearest to it.)
       const end = (s.count - 1) * s.n,
@@ -4820,13 +4913,14 @@ function listen(pane) {
               }))(trace.sys, trace.key),
             ]
           : []),
-        // (And hidden for now, in every plot: its eye is dashed then, and shows it again.)
+        // (And hidden for now, in this plot alone: its eye is dashed then, and shows it
+        // again, as the dashed eye of the plot's card does.)
         ...((locus || picked) && isShown(locus || picked)
           ? [
               ((sys) => ({
-                label: `Hide ${sys.label}`,
+                label: `Hide ${sys.label} in This Plot`,
                 icon: EYE_SOME_ICON,
-                run: () => toggle(sys),
+                run: () => hideIn(sys, g.name),
               }))(locus || picked),
             ]
           : []),
@@ -6060,6 +6154,9 @@ function setShown(change) {
     // there is nothing to show of it until it is carried onto a plot.)
     if (on === !sys.hidden) delete session.shown[sys.label];
     else session.shown[sys.label] = on;
+    // (Shown so, it shows in every plot it is in. `change.all`: of which that is so, where
+    // the others are left as they are; without it, of all.)
+    if (on && (!change.all || change.all(sys)) && hidIn(sys).length) setHid(sys, []);
   }
   if (focused && !isShown(focused)) setFocus(null);
   if (lit && !isShown(lit)) light(null);
@@ -6078,13 +6175,18 @@ let eyeHold = 0,
   eyeHeld = false;
 const toggle = (sys) => {
   if (nowhere(sys)) return;
-  setShown((s) => (s === sys ? !isShown(s) : isShown(s)));
+  // (Hidden for now anywhere, it shows again in all its plots; else it is hidden in all.)
+  const show = hidSomewhere(sys),
+    change = (s) => (s === sys ? show : isShown(s));
+  change.all = (s) => s === sys;
+  setShown(change);
 };
 function removeEverywhere(sys) {
   setParts(sys, []);
   flag(session.time, sys, false, sys.wantsTime);
   for (const plot of lociOf(sys)) session.loci[plot] = "";
   delete session.shown[sys.label];
+  if (session.hid) delete session.hid[sys.label];
   if (focused === sys) setFocus(null);
   if (lit === sys) light(null);
   makeLocusLines();
@@ -6249,7 +6351,7 @@ function setDerived(spec, was) {
   if (was && was !== spec.label) {
     dropDerived(was);
     // (What was set of it goes with it to its new name.)
-    for (const m of ["shown", "time", "wires", "span", "plots", "margins", "looks"]) {
+    for (const m of ["shown", "hid", "time", "wires", "span", "plots", "margins", "looks"]) {
       if (session[m] && Object.hasOwn(session[m], was)) {
         session[m][spec.label] = session[m][was];
         delete session[m][was];
@@ -6602,14 +6704,22 @@ function showList() {
     const none = nowhere(sys);
     eye.type = "button";
     eye.className = "eye";
-    eye.innerHTML = lineIcon(on ? EYE_ICON : none ? EYE_OFF_ICON : EYE_SOME_ICON);
-    eye.dataset.tip = on
+    // (Dashed too while it is hidden in some of its plots only: `hideIn`.)
+    const some = !none && isShown(sys) && hidSomewhere(sys),
+      open = on && !some;
+    eye.innerHTML = lineIcon(open ? EYE_ICON : none ? EYE_OFF_ICON : EYE_SOME_ICON);
+    eye.dataset.tip = open
       ? "Hide in every plot for now. Hold to remove it from every plot"
       : none
         ? "In no plot. Drag it onto a plot"
-        : "Hidden for now. Click to show it in its plots again; hold to remove it from them";
-    eye.setAttribute("aria-label", `${on ? "Hide" : "Show"} ${sys.label}`);
-    eye.setAttribute("aria-pressed", on);
+        : some
+          ? `Hidden for now in ${everyPlotOf(sys)
+              .filter((plot) => hidAt(sys, plot))
+              .map(titleOf)
+              .join(", ")}. Click to show it in all its plots again; hold to remove it from them`
+          : "Hidden for now. Click to show it in its plots again; hold to remove it from them";
+    eye.setAttribute("aria-label", `${open ? "Hide" : "Show"} ${sys.label}`);
+    eye.setAttribute("aria-pressed", open);
     // (Held: out of every plot. The click that the hold ends with is not one.)
     eye.onpointerdown = (e) => {
       if (e.button !== 0 || none) return;
@@ -6644,7 +6754,17 @@ function showList() {
       e.stopPropagation();
       setFocus(null);
     };
-    li.append(key, el("span", "name", sys.label), pin, margins, eye);
+    // (One that is kept as samples of its response, not as zeros, poles and a gain: said
+    // after its name.)
+    const sampled = sys.sampled ? el("span", "sampled") : "";
+    if (sampled) {
+      sampled.innerHTML = lineIcon(SAMPLES_ICON, 14);
+      sampled.dataset.tip =
+        "Kept as samples of its frequency response, not as zeros and poles: " +
+        "read between them. No root locus and no time response";
+      sampled.setAttribute("aria-label", "Kept as samples");
+    }
+    li.append(key, el("span", "name", sys.label), sampled, pin, margins, eye);
     // (A variable: before those, which of the others it is.)
     if (sys.variable) {
       const pick = el("span", "which");
@@ -6680,8 +6800,8 @@ function showList() {
           ? []
           : [
               {
-                label: isShown(sys) ? "Hide for Now" : "Show Again",
-                icon: isShown(sys) ? EYE_SOME_ICON : EYE_ICON,
+                label: hidSomewhere(sys) ? "Show Again" : "Hide for Now",
+                icon: hidSomewhere(sys) ? EYE_ICON : EYE_SOME_ICON,
                 run: () => toggle(sys),
               },
               {
@@ -6800,7 +6920,9 @@ function showList() {
       list.append(li);
     }
   }
-  $("show-all").disabled = !listed.length || listed.every(isShown);
+  // (To show: one that is hidden for now, in all its plots or in one of them.)
+  $("show-all").disabled =
+    !listed.length || listed.every((sys) => isShown(sys) && !hidSomewhere(sys));
   $("hide-all").disabled = !systems.some(isShown);
   showMargins();
   const cards = $("cards");
@@ -8185,19 +8307,20 @@ function equip(g) {
     g.el.querySelector("h2 > button.icon").before(hid);
   }
   const hiddenIn = () => {
+    const hid = (sys) => !isShown(sys) || hidAt(sys, g.name);
     if (g.type === "rl") {
       const sys = locusSaid(g.name);
-      return sys && !isShown(sys) ? [sys] : [];
+      return sys && hid(sys) ? [sys] : [];
     }
     if (g.time)
       return systems.filter(
         (sys) =>
           sys.listed &&
-          !isShown(sys) &&
+          hid(sys) &&
           timeOn(sys) &&
           wiresOf(sys).pairs.some((key) => placesOf(wiresOf(sys), key).includes(g.name)),
       );
-    return systems.filter((sys) => sys.listed && !isShown(sys) && partsOf(sys).includes(g.name));
+    return systems.filter((sys) => sys.listed && hid(sys) && partsOf(sys).includes(g.name));
   };
   g.showHidden = () => {
     const those = hiddenIn(),
@@ -8205,39 +8328,29 @@ function equip(g) {
     if (hid.hidden === !those.length && hid.dataset.names === names) return;
     hid.hidden = !those.length;
     hid.dataset.names = names;
-    hid.dataset.tip = `Hidden for now in this plot: ${names}. Click to show one again`;
-    hid.setAttribute("aria-label", "Hidden in this plot");
+    hid.setAttribute("aria-label", `Hidden for now in this plot: ${names}`);
   };
-  hid.onclick = () => {
-    const those = hiddenIn(),
-      r = hid.getBoundingClientRect();
-    if (!those.length) return;
-    ui.openMenu(
-      r.left,
-      r.bottom + 4,
-      [
-        ...those.map((sys) => ({
-          label: `Show ${sys.label}`,
-          icon: EYE_ICON,
-          run: () => toggle(sys),
-        })),
-        ...(those.length > 1
-          ? [
-              null,
-              {
-                label: "Show All of These",
-                icon: EYE_ICON,
-                run: () => setShown((s) => isShown(s) || those.includes(s)),
-              },
-            ]
-          : []),
-      ],
-      () => {
-        hid.setAttribute("aria-pressed", "true");
-        return () => hid.removeAttribute("aria-pressed");
-      },
-    );
-  };
+  // (Pointed at, it lists them at once, each to show again in this plot.)
+  ui.hoverMenu(hid, () => {
+    const those = hiddenIn();
+    return [
+      ...those.map((sys) => ({
+        label: `Show ${sys.label}`,
+        icon: EYE_ICON,
+        run: () => showIn(sys, g.name),
+      })),
+      ...(those.length > 1
+        ? [
+            null,
+            {
+              label: "Show All",
+              icon: EYE_ICON,
+              run: () => those.forEach((sys) => showIn(sys, g.name)),
+            },
+          ]
+        : []),
+    ];
+  });
   g.showHidden();
   min.onclick = () => setFolded(g.name, !folded(g.name));
   max.onclick = () => setMaxed(g.name, maxed() !== g.name);
@@ -8990,7 +9103,10 @@ function carrySystem(li, sys) {
         label = sys.label;
       // (A root locus is of one: it takes the place of the one that the plot is of.)
       if (typeOf(plot) === "rl") {
-        if (!sys.locus) return { say: `${label} has no root locus` };
+        if (!sys.locus)
+          return {
+            say: `${label} has no root locus${sys.sampled ? ": it is kept as samples" : ""}`,
+          };
         const of = locusSaid(plot),
           there = of === sys && isShown(sys);
         return {
@@ -9201,18 +9317,31 @@ function keep() {
 // ---- The layouts that there were ------------------------------------------------------------
 // Back and forward among the layouts, as among the pages of a browser (the buttons before
 // Fit; Alt+Left, Alt+Right): which plots show, where and how large, their titles and
-// kinds (`layoutNow`), not how each is panned and zoomed. With each goes what was in its
-// plots over time when it was left (`inLayout`: `session.wires`, `time`, `synced`), which
-// comes back with it, for the transfer functions that are still there. Going there is a
-// step of what Ctrl+Z takes back, as any other change.
+// kinds, and which transfer functions are in each, shown or hidden for now (`layoutNow`),
+// not how each is panned and zoomed. With each goes how long a time its plots over time
+// were of and which of those went together when it was left (`inLayout`: `session.span`,
+// `synced`), which comes back with it. Going there is a step of what Ctrl+Z takes back,
+// as any other change.
 const LAYOUTS = { list: [], at: -1, most: 100 };
 // (Of all the tabs, and not which of them shows: to show another tab is no step of this.)
+// (And which transfer functions are in which plots, shown or hidden for now there, `has`:
+// to carry one onto a plot, take it out or hide it is a step of this too.)
 const layoutNow = () =>
-  JSON.stringify({ titles: prefs.titles, placed: prefs.placed || {}, tabs: tabsKept() });
+  JSON.stringify({
+    titles: prefs.titles,
+    placed: prefs.placed || {},
+    tabs: tabsKept(),
+    has: {
+      plots: session.plots,
+      hid: session.hid || {},
+      shown: session.shown,
+      loci: session.loci,
+      wires: session.wires,
+      time: session.time,
+    },
+  });
 const inLayout = () =>
   JSON.stringify({
-    wires: session.wires,
-    time: session.time,
     synced: session.synced || [],
     span: session.span || {},
   });
@@ -9269,7 +9398,7 @@ function layoutTravel(by) {
     bodeKind,
   });
   L.at = to;
-  Object.assign(s.session, rest);
+  Object.assign(s.session, rest, key.has || {});
   HISTORY.restoring = false;
   restore(s);
   showLayoutSteps();

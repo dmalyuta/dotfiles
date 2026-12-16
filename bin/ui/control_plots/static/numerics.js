@@ -87,8 +87,9 @@ function zpkSystem(s, bare) {
     own,
     crit,
     unbounded,
-    // (A delay has no root locus that is of so many branches.)
-    locus: tau || bare ? null : makeLocus(z, p, k),
+    // (With a delay: the branches from the poles, and of the endless ones that the delay
+    // adds, those by the view: `makeDelayLocus`.)
+    locus: bare ? null : tau ? makeDelayLocus(z, p, k, tau) : makeLocus(z, p, k),
     time: bare ? null : makeTime(z, p, k, tau),
     rational: { z, p, k, tau },
     // How far beyond its own frequencies a curve of it is followed (a delay turns the phase
@@ -1417,7 +1418,7 @@ function loopPeaks(sys) {
     return { s: { value: Infinity, w: NaN }, t: { value: Infinity, w: NaN } };
   // (A peak is by a pole of the closed loop: those frequencies are among the ones looked at.)
   const near = [...sys.crit];
-  const L = sys.locus,
+  const L = sys.locus && !sys.locus.tau ? sys.locus : null,
     r = L && solveLocus(L, 1, null);
   if (r)
     for (let i = 0; i < L.n; i++) {
@@ -2167,6 +2168,7 @@ function solveLocus(L, k, prev) {
 const STEP = 4,
   SETS = 40000;
 function locusPoints(L, pane) {
+  if (L.tau) return delayLocusPoints(L, pane);
   const n = L.n,
     fr = pane.frame(),
     kx = fr.width / (pane.xr.end - pane.xr.start),
@@ -2266,6 +2268,510 @@ function locusPoints(L, pane) {
     ys.push(y.subarray(0, o));
   }
   return { n, count, k: Float64Array.from(ks), gap: gaps, re, im, xs, ys };
+}
+
+// ---- The root locus of one with a delay ------------------------------------------------------
+// 1 + k G(s) = 0 with G(s) = gain Π(s − z) / Π(s − p) e^(−s tau) is no polynomial: it has a
+// root for each pole, which starts there at k = 0, and one more in every strip of 2π / tau
+// along the imaginary axis, which comes in from the far left (where e^(−s tau) is as large as
+// k is small). All of them are followed from one gain to the next by Newton's method on
+// log(−k G(s)) = 0, whose slope is G'(s) / G(s) = Σ 1/(s − z) − Σ 1/(s − p) − tau: exact, at
+// any zoom. Of the delay's own branches, those that can come by the view are followed.
+const DELAY_MOST = 64,
+  DELAY_STEP = 60, // pixels that a root moves from one gain to the next, at most
+  DELAY_BEND = 1.2; // and that it is from where the slope at the gain before said
+function makeDelayLocus(zeros, poles, gain, tau) {
+  if (gain === 0 || !Number.isFinite(gain) || poles.length + zeros.length > 60) return null;
+  const base = makeLocus(zeros, poles, gain),
+    k0 = base ? base.kmin * 1e6 : 1 / Math.abs(gain);
+  if (!(k0 > 0) || !Number.isFinite(k0)) return null;
+  // (A pole with a zero at its very place is no pole of G: its branch stays where it is,
+  // `fixed`, and neither of the two is in what is solved, `lp` and `lz`.)
+  const scale = base ? base.scale : 1 / tau,
+    fixed = new Uint8Array(poles.length),
+    lz = zeros.slice();
+  poles.forEach((p, i) => {
+    const at = lz.findIndex((z) => Math.hypot(z[0] - p[0], z[1] - p[1]) < 1e-9 * scale);
+    if (at < 0) return;
+    fixed[i] = 1;
+    lz.splice(at, 1);
+  });
+  const L = {
+    n: poles.length,
+    tau,
+    gain,
+    poles,
+    zeros,
+    fixed,
+    lz,
+    lp: poles.filter((_, i) => !fixed[i]),
+    // (For `delayAt`: those as numbers in a row, the logarithm of the gain's size, and the
+    // half turn that −k G has of a gain over 0.)
+    zf: Float64Array.from(lz.flat()),
+    pf: Float64Array.from(poles.filter((_, i) => !fixed[i]).flat()),
+    lg: Math.log(Math.abs(gain)),
+    turn: gain > 0 ? Math.PI : 0,
+    scale,
+    start: true,
+    kmin: k0 * 1e-6,
+    kmax: k0 * 1e8,
+  };
+  // (The least gain is one at which every root is still next to its pole: within a
+  // thousandth of the room that the pole has.)
+  poles.forEach((_, i) => {
+    if (fixed[i]) return;
+    const { group, lc, room } = delayBy(L, i),
+      k = Math.exp(group.length * Math.log(1e-3 * room) - lc);
+    if (k > 0 && k < L.kmin) L.kmin = k;
+  });
+  return L;
+}
+// How high a view of it can be and still be worked out within a frame: the time that
+// takes goes with how many branches there are (those of the poles, two for each strip of
+// the view's height, and those next to it that the poles and zeros can bend into it) and
+// with how many poles and zeros each is worked out from. DELAY_COST: what one branch
+// takes, in milliseconds, and what each pole or zero adds to that; DELAY_FRAME: what all
+// may take (measured with loops of 4 to 22 poles and zeros: with more, a pan has frames
+// that are too long, as much for the lines that are drawn as for working them out).
+// Never less than shows all the poles and zeros with room around them.
+const DELAY_COST = [0.08, 0.008],
+  DELAY_FRAME = 4,
+  DELAY_HIGH = 8; // strips at most: the wider the view, the more gains too
+function delayReach(L) {
+  const order = L.lp.length + L.lz.length,
+    most = DELAY_FRAME / (DELAY_COST[0] + DELAY_COST[1] * order),
+    strips = clamp(Math.floor((most - L.n - order / 2 - 1) / 2), 1, DELAY_HIGH);
+  return Math.max((strips * 2 * Math.PI) / L.tau, 6 * L.scale);
+}
+// log(−k G(s)) at s = x + jy, as DLM + j DPH (the angle between −π and π), and G'/G there,
+// DQR + j DQI. `lnk`: the logarithm of the gain.
+let DLM = 0,
+  DPH = 0,
+  DQR = 0,
+  DQI = 0;
+function delayAt(L, lnk, x, y) {
+  // (The factors as one number, wr + j wi, a zero's and a pole's by turns so that it stays
+  // one that can be said: one logarithm and one angle for all of them. This is worked out
+  // for every root at every gain.)
+  const zf = L.zf,
+    pf = L.pf,
+    nz = zf.length,
+    np = pf.length;
+  let wr = 1,
+    wi = 0,
+    qr = -L.tau,
+    qi = 0;
+  for (let i = 0; i < nz || i < np; i += 2) {
+    if (i < nz) {
+      const dx = x - zf[i],
+        dy = y - zf[i + 1],
+        d2 = dx * dx + dy * dy,
+        t = wr * dx - wi * dy;
+      wi = wr * dy + wi * dx;
+      wr = t;
+      qr += dx / d2;
+      qi -= dy / d2;
+    }
+    if (i < np) {
+      const dx = x - pf[i],
+        dy = y - pf[i + 1],
+        d2 = dx * dx + dy * dy,
+        t = (wr * dx + wi * dy) / d2;
+      wi = (wi * dx - wr * dy) / d2;
+      wr = t;
+      qr -= dx / d2;
+      qi += dy / d2;
+    }
+  }
+  const ph = L.turn - y * L.tau + Math.atan2(wi, wr);
+  DLM = lnk + L.lg - x * L.tau + 0.5 * Math.log(wr * wr + wi * wi);
+  DPH = ph - 2 * Math.PI * Math.round(ph / (2 * Math.PI));
+  DQR = qr;
+  DQI = qi;
+}
+// The root next to x + jy, for the gain e^lnk: NX + j NY, and whether one was found (NOK).
+// (No step is longer than `cap`: far from a root the slope says little.)
+let NX = 0,
+  NY = 0,
+  NOK = false;
+function delayRoot(L, lnk, x, y, cap) {
+  NOK = false;
+  let fine = false;
+  for (let turn = 0; turn < 60; turn++) {
+    delayAt(L, lnk, x, y);
+    const err = Math.hypot(DLM, DPH),
+      q2 = DQR * DQR + DQI * DQI;
+    if (!Number.isFinite(err) || !(q2 > 0)) return;
+    if (err < 1e-11) break;
+    let dx = -(DLM * DQR + DPH * DQI) / q2,
+      dy = -(DPH * DQR - DLM * DQI) / q2;
+    const len = Math.hypot(dx, dy);
+    if (len > cap) {
+      dx *= cap / len;
+      dy *= cap / len;
+    }
+    x += dx;
+    y += dy;
+    // (As near as the numbers go: next to a zero, at a large gain, that is not as near as
+    // elsewhere, the root being a hair from the zero.)
+    if (len < 4e-16 * (1 + Math.hypot(x, y))) {
+      fine = true;
+      break;
+    }
+  }
+  delayAt(L, lnk, x, y);
+  NX = x;
+  NY = y;
+  const err = Math.hypot(DLM, DPH);
+  NOK = err < 1e-8 || (fine && err < 1e-3);
+}
+// What G is next to its pole i: c / (s − p)^μ, with c of the size e^lc at the angle ac, and
+// which poles are at that place (`group`, μ of them). `room`: how far the next pole or zero
+// that is elsewhere is.
+function delayBy(L, i) {
+  const p = L.poles[i],
+    same = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9 * L.scale,
+    group = L.poles.map((q, j) => (!L.fixed[j] && same(p, q) ? j : -1)).filter((j) => j >= 0);
+  let lc = Math.log(Math.abs(L.gain)) - p[0] * L.tau,
+    ac = (L.gain > 0 ? 0 : Math.PI) - p[1] * L.tau,
+    room = Infinity;
+  for (const z of L.lz) {
+    const d = Math.hypot(p[0] - z[0], p[1] - z[1]);
+    room = Math.min(room, d);
+    lc += Math.log(d);
+    ac += Math.atan2(p[1] - z[1], p[0] - z[0]);
+  }
+  L.poles.forEach((q, j) => {
+    if (group.includes(j) || L.fixed[j]) return;
+    const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    room = Math.min(room, d);
+    lc -= Math.log(d);
+    ac -= Math.atan2(p[1] - q[1], p[0] - q[0]);
+  });
+  return { group, lc, ac, room: Math.min(room, L.scale, 1 / L.tau) };
+}
+// Where the branches are at a gain so small that each is next to where it starts: those of
+// the poles (of several at one place, around it, as many ways as there are), then those of
+// the delay whose strips are at the heights `ws`.
+function delayStart(L, lnk, ws) {
+  const np = L.poles.length,
+    N = np + ws.length,
+    re = new Float64Array(N),
+    im = new Float64Array(N);
+  for (let i = 0; i < np; i++) {
+    const p = L.poles[i];
+    if (L.fixed[i]) {
+      re[i] = p[0];
+      im[i] = p[1];
+      continue;
+    }
+    const { group, lc, ac } = delayBy(L, i),
+      mu = group.length,
+      r = Math.exp((lnk + lc) / mu),
+      a = (ac + Math.PI + 2 * Math.PI * group.indexOf(i)) / mu;
+    const rad = Number.isFinite(r) && r > 0 ? Math.min(r, 0.1 * L.scale) : 1e-9 * L.scale;
+    delayRoot(L, lnk, p[0] + rad * Math.cos(a), p[1] + rad * Math.sin(a), 2 * rad);
+    re[i] = NOK ? NX : p[0] + rad * Math.cos(a);
+    im[i] = NOK ? NY : p[1] + rad * Math.sin(a);
+    if (Math.abs(im[i]) < 1e-12 * L.scale) im[i] = 0;
+  }
+  const more = L.lz.length - L.lp.length,
+    lg = lnk + Math.log(Math.abs(L.gain));
+  ws.forEach((signed, q) => {
+    // (As large as 1 where |s|^more e^(−x tau) is 1 / (k |gain|), and at the height that the
+    // angle of s, not yet π, leaves it at: found by saying both over. In the upper half
+    // plane; one below is the mirror image of that.)
+    const w = Math.abs(signed);
+    let x = lg / L.tau,
+      y = w;
+    for (let turn = 0; turn < 80; turn++) {
+      const nx = (lg + more * Math.log(Math.hypot(x, y) || 1)) / L.tau,
+        ny = Math.max(0, w - (more * (Math.PI - Math.atan2(y, x))) / L.tau);
+      if (Math.abs(nx - x) + Math.abs(ny - y) < 1e-12 * (1 + Math.abs(nx) + ny)) break;
+      x = nx;
+      y = ny;
+    }
+    delayRoot(L, lnk, x, y, 0.5 * (Math.PI / L.tau));
+    re[np + q] = NOK ? NX : x;
+    im[np + q] = (signed < 0 ? -1 : 1) * (NOK ? NY : y);
+  });
+  return { re, im };
+}
+// The roots for the gain e^ub, each from where it was for e^ua (`prev`): first where the
+// slope says it has gone, then from where it was, then from a little off the real axis (two
+// that have met on it leave it, one up and one down). Two that come to one root are told
+// apart: the other is its mirror image, or, on the real axis, as far the other way from
+// where they met. `failed`: the roots that were not found, or are still one with another
+// (`bad`: there are some); `lost`: those that were given up before, which stay where they
+// were.
+function delayAdvance(L, ua, ub, prev) {
+  const N = prev.re.length,
+    re = new Float64Array(N),
+    im = new Float64Array(N),
+    ok = new Uint8Array(N),
+    // (Where the slope said each would be: how far it is from that says how much its
+    // branch bends.)
+    px = new Float64Array(N),
+    py = new Float64Array(N),
+    tiny = 1e-10 * L.scale,
+    lost = prev.lost ? Uint8Array.from(prev.lost) : new Uint8Array(N),
+    failed = [];
+  const solve = (i, x, y, cap) => {
+    delayRoot(L, ub, x, y, cap);
+    if (!NOK) return false;
+    re[i] = NX;
+    im[i] = Math.abs(NY) < tiny ? 0 : NY;
+    ok[i] = 1;
+    return true;
+  };
+  // (`hold` of where they were: the gain is so small yet that those of the poles are at
+  // the poles.)
+  const hold = prev.hold === true,
+    still = (i) => (i < L.n && (hold || L.fixed[i] === 1)) || lost[i] > 0;
+  for (let i = 0; i < N; i++) {
+    const x = prev.re[i],
+      y = prev.im[i],
+      size = Math.max(L.scale, Math.hypot(x, y)),
+      cap = 0.25 * size;
+    px[i] = x;
+    py[i] = y;
+    // (One that has come to a zero, as near as the numbers say, is there for good.)
+    if (ub > ua && !still(i)) {
+      const zf = L.zf;
+      for (let z = 0; z < zf.length; z += 2)
+        if (Math.hypot(x - zf[z], y - zf[z + 1]) < 1e-7 * Math.max(L.scale, Math.hypot(x, y))) {
+          lost[i] = 2;
+          break;
+        }
+    }
+    if (still(i)) {
+      re[i] = x;
+      im[i] = y;
+      continue;
+    }
+    delayAt(L, ua, x, y);
+    const q2 = DQR * DQR + DQI * DQI;
+    let dx = q2 > 0 ? (-(ub - ua) * DQR) / q2 : 0,
+      dy = q2 > 0 ? ((ub - ua) * DQI) / q2 : 0;
+    const len = Math.hypot(dx, dy);
+    if (!Number.isFinite(len)) dx = dy = 0;
+    else if (len > cap) {
+      dx *= cap / len;
+      dy *= cap / len;
+    }
+    px[i] = x + dx;
+    py[i] = y + dy;
+    const near = () => Math.hypot(NX - x, NY - y) <= Math.max(4 * len, 1e-3 * size);
+    if (solve(i, x + dx, y + dy, cap) && near()) continue;
+    if (solve(i, x, y, cap) && near()) continue;
+    const up = i % 2 ? -1 : 1;
+    let best = null;
+    for (const off of [1e-7, 1e-5, 1e-3, 1e-2]) {
+      for (const side of [up, -up]) {
+        delayRoot(L, ub, x + dx, y + side * off * size, cap);
+        if (!NOK) continue;
+        const d = Math.hypot(NX - x, NY - y);
+        if (d <= 0.05 * size && (!best || d < best[2] * 0.999)) best = [NX, NY, d];
+      }
+    }
+    if (best) {
+      re[i] = best[0];
+      im[i] = Math.abs(best[1]) < tiny ? 0 : best[1];
+      ok[i] = 1;
+    } else {
+      re[i] = x;
+      im[i] = y;
+      failed.push(i);
+    }
+  }
+  const one = (i, j) =>
+    Math.hypot(re[i] - re[j], im[i] - im[j]) < 1e-8 * Math.max(L.scale, Math.hypot(re[i], im[i]));
+  for (let i = 0; i < N; i++)
+    for (let j = i + 1; j < N; j++) {
+      if (!ok[i] || !ok[j] || !one(i, j)) continue;
+      if (im[i] !== 0) im[j] = -im[i];
+      else {
+        const mid = (prev.re[i] + prev.re[j]) / 2,
+          cap = 0.25 * Math.max(L.scale, Math.abs(mid));
+        if (!solve(j, 2 * mid - re[i], 0, cap)) {
+          ok[j] = 0;
+          re[j] = prev.re[j];
+          im[j] = prev.im[j];
+          failed.push(j);
+        }
+      }
+    }
+  for (let i = 0; i < N; i++)
+    for (let j = i + 1; j < N; j++)
+      if (ok[i] && ok[j] && one(i, j) && !failed.includes(j)) {
+        re[j] = prev.re[j];
+        im[j] = prev.im[j];
+        failed.push(j);
+      }
+  // (Nor does one come to the zero that another is at already.)
+  const taken = (i, j) =>
+    lost[i] === 2 &&
+    ok[j] === 1 &&
+    Math.hypot(re[i] - re[j], im[i] - im[j]) < 1e-6 * Math.max(L.scale, Math.hypot(re[i], im[i]));
+  for (let i = 0; i < N; i++)
+    for (let j = 0; j < N; j++)
+      if (i !== j && taken(i, j) && !failed.includes(j)) {
+        re[j] = prev.re[j];
+        im[j] = prev.im[j];
+        failed.push(j);
+      }
+  return { re, im, px, py, bad: failed.length > 0, failed, lost, hold };
+}
+// The roots of the branches from the poles alone, for the gain k: next to `prev` (those of
+// a gain near it), or, without that, as for a gain that is small. (For a fit of the view.)
+function delayRoots(L, k, prev, kprev) {
+  if (!prev) return delayStart(L, Math.log(k), []);
+  return delayAdvance(L, Math.log(kprev), Math.log(k), prev);
+}
+// The branches for the view of `pane`, as locusPoints has them: `n` of them (those of the
+// poles first, then the delay's that are by the view, `strips` their heights at the far
+// left), at gains so near each other that no root moves more than a few pixels where it
+// shows.
+function delayLocusPoints(L, pane) {
+  const fr = pane.frame(),
+    kx = fr.width / (pane.xr.end - pane.xr.start),
+    ky = fr.height / (pane.yr.end - pane.yr.start);
+  const mx = (pane.xr.start + pane.xr.end) / 2,
+    my = (pane.yr.start + pane.yr.end) / 2;
+  const hx = pane.xr.end - pane.xr.start,
+    hy = pane.yr.end - pane.yr.start;
+  const np = L.poles.length,
+    unit = Math.PI / L.tau;
+  // (A strip's branch is at (c0 − 2m) π / tau at the far left, and no further from that
+  // than the poles and zeros can turn the phase: in the upper half plane, the poles by
+  // half a turn each upwards at most, the zeros downwards.)
+  const c0 = (L.gain > 0 ? 1 : 0) + L.lz.length - L.lp.length,
+    up = (L.lp.length + 1) * unit,
+    down = (L.lz.length + 1) * unit;
+  // (Those of the upper half plane, and the mirror image of each below: the ones by the
+  // view, and of too many the nearest to its middle.)
+  const lo = my - hy,
+    hi = my + hy,
+    top = Math.max(Math.abs(lo), Math.abs(hi)) + up + down;
+  let strips = [];
+  for (let w = (((c0 % 2) + 2) % 2) * unit, i = 0; w <= top && i < 4000; w += 2 * unit, i++) {
+    if (w >= lo - up && w <= hi + down) strips.push(w);
+    if (w > 0 && -w >= lo - down && -w <= hi + up) strips.push(-w);
+  }
+  if (strips.length > DELAY_MOST)
+    strips = strips.sort((a, b) => Math.abs(a - my) - Math.abs(b - my)).slice(0, DELAY_MOST);
+  const n = np + strips.length,
+    ks = [],
+    sets = [],
+    gaps = [];
+  // How far a step is, as a part of the most it may be: in pixels that a root moves
+  // (DELAY_STEP), and in how far it is from where the slope said (DELAY_BEND: a quarter of
+  // that is how far the line between the two is from the branch). So a branch that runs
+  // straight, as the delay's do away from the poles, is of few points.
+  const step = (a, b) => {
+    let far = 0;
+    for (let i = 0; i < n; i++) {
+      const lox = Math.min(a.re[i], b.re[i]),
+        hix = Math.max(a.re[i], b.re[i]),
+        loy = Math.min(a.im[i], b.im[i]),
+        hiy = Math.max(a.im[i], b.im[i]);
+      if (hix < mx - hx || lox > mx + hx || hiy < my - hy || loy > my + hy) continue;
+      far = Math.max(
+        far,
+        Math.hypot((b.re[i] - a.re[i]) * kx, (b.im[i] - a.im[i]) * ky) / DELAY_STEP,
+        Math.hypot((b.re[i] - b.px[i]) * kx, (b.im[i] - b.py[i]) * ky) / DELAY_BEND,
+      );
+    }
+    return far;
+  };
+  // The gains: those that the branches from the poles are followed for, and on both sides
+  // of them as far as takes the delay's branches across the view, which they have no end
+  // in: one is at x where k |gain| |s|^more is e^(x tau). Below the least gain of the
+  // poles' branches, those are at the poles (`hold`).
+  const more = L.lz.length - L.lp.length,
+    lg = Math.log(Math.abs(L.gain)),
+    high = Math.max(Math.abs(my - hy), Math.abs(my + hy));
+  const gainAt = (x, low) => {
+    const a = Math.log(Math.max(Math.abs(x), 1e-3 * L.scale)),
+      b = Math.log(Math.hypot(x, high) || 1),
+      size = low ? (more < 0 ? a : b) : more < 0 ? b : a;
+    return x * L.tau - lg - more * size;
+  };
+  const lmin = Math.log(L.kmin),
+    first0 = strips.length ? Math.min(lmin, gainAt(mx - hx, true) - 1) : lmin,
+    last = strips.length
+      ? Math.max(Math.log(L.kmax), gainAt(mx + hx, false) + 1)
+      : Math.log(L.kmax);
+  let u = first0,
+    prev = delayStart(L, u, strips),
+    h = 0.1;
+  // (At no gain at all: the poles themselves, and the delay's as far out as they start.)
+  const first = { re: Float64Array.from(prev.re), im: Float64Array.from(prev.im) };
+  L.poles.forEach((p, i) => {
+    first.re[i] = p[0];
+    first.im[i] = p[1];
+  });
+  ks.push(0);
+  sets.push(first);
+  gaps.push(false);
+  if (u < lmin)
+    prev = { re: Float64Array.from(first.re), im: Float64Array.from(first.im), hold: true };
+  ks.push(Math.exp(u));
+  sets.push(prev);
+  gaps.push(false);
+  while (u < last && ks.length < SETS) {
+    const next = Math.min(u + h, prev.hold ? lmin : last),
+      r = delayAdvance(L, u, next, prev),
+      far = step(prev, r);
+    if ((far > 1 || r.bad) && h > 1e-9) {
+      h /= 2;
+      continue;
+    }
+    if (r.hold && next >= lmin) {
+      // (From here on the poles' branches leave the poles.)
+      const from = delayStart(L, lmin, []);
+      for (let i = 0; i < np; i++) {
+        r.re[i] = from.re[i];
+        r.im[i] = from.im[i];
+      }
+      r.hold = false;
+    }
+    // (One that is not found with a step as short as that is given up: it stays where it
+    // was, and the others go on.)
+    if (r.bad) {
+      r.lost = Uint8Array.from(r.lost);
+      for (const i of r.failed) r.lost[i] = 1;
+      h = 1e-3;
+    }
+    ks.push(Math.exp(next));
+    sets.push(r);
+    gaps.push(false);
+    prev = r;
+    u = next;
+    if (far < 1 / 3 && !r.bad) h = Math.min(h * 1.6, 1.5);
+  }
+  const count = ks.length,
+    re = new Float64Array(count * n),
+    im = new Float64Array(count * n);
+  const farx = FAR / kx,
+    fary = FAR / ky,
+    xs = [],
+    ys = [];
+  for (let j = 0; j < n; j++) {
+    const x = new Float64Array(count),
+      y = new Float64Array(count);
+    for (let q = 0; q < count; q++) {
+      re[q * n + j] = sets[q].re[j];
+      im[q * n + j] = sets[q].im[j];
+      x[q] = clamp(sets[q].re[j], mx - farx, mx + farx);
+      y[q] = clamp(sets[q].im[j], my - fary, my + fary);
+    }
+    xs.push(x);
+    ys.push(y);
+  }
+  // (`lost`: how many were given up on the way.)
+  const lost = prev.lost ? prev.lost.reduce((a, b) => a + (b === 1 ? 1 : 0), 0) : 0;
+  return { n, count, k: Float64Array.from(ks), gap: gaps, re, im, xs, ys, strips, lost };
 }
 
 // The Bode plot's points of a system, for frequencies x0 to x1 as the axis has them (rad/s

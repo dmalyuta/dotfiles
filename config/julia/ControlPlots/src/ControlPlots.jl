@@ -838,9 +838,9 @@ and the others), a plot by its title, one of the page's own `:bode`, `:nyquist` 
   Default: `:reference => :output` with a controller, else `:open`.
 - `controller`: the label of the one that is the controller K of that loop. A transfer
   function has one controller in the page: the same in all its calls.
-- `hidden`: `true` to have it in the plot but hidden for now. The page hides a transfer
-  function in all its plots at once (the dashed eye of its list), so one that is hidden in
-  one plot is hidden in the others too. Default: `false`.
+- `hidden`: `true` to have it in the plot but hidden for now, in that plot alone (the
+  dashed eye of the plot's card shows it again there, the one of the list in all its
+  plots). Default: `false`.
 """
 function control_plots_show(G, plot; io = nothing, controller = nothing, hidden::Bool = false)
     what = "control_plots_show"
@@ -879,6 +879,8 @@ function control_plots_show(G, plot; io = nothing, controller = nothing, hidden:
     isempty(times) && (io !== nothing || K !== nothing) && throw(ArgumentError(
         "$what: `io` and `controller` are of a response in a plot over time, and $(join((repr(n) for n in vcat(inside, shows)), ", ")) is none"))
     key = isempty(times) ? nothing : response_key(io === nothing ? (K === nothing && get(entry, "controller", nothing) === nothing ? :open : (:reference => :output)) : io)
+    # (The plots of this call, by the names they are said by.)
+    said = vcat(shows, inside, times)
     append!(shows, get(entry, "plots", String[]))
     entry["plots"] = String[p for p in PLOTS if p in shows]
     if !isempty(inside)
@@ -891,7 +893,9 @@ function control_plots_show(G, plot; io = nothing, controller = nothing, hidden:
         entry["time_response"] = true
         K === nothing || (entry["controller"] = K)
     end
-    hidden && (entry["hidden"] = true)
+    # (Hidden in these plots only, by the names they are said by: `hidden_in`. The `hidden`
+    # of `control_plots` is of all its plots.)
+    hidden && (entry["hidden_in"] = union(get(entry, "hidden_in", String[]), said))
     write_state()
 end
 

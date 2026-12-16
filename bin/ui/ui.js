@@ -544,6 +544,58 @@ const ui = (() => {
     if ($("menu") && $("menu").contains(e.target)) e.preventDefault();
   });
 
+  // A menu that shows as soon as its button `btn` is pointed at, under it, with what
+  // `items()` gives then (as for openMenu), in the place of a tip; a click opens it too.
+  // It is put away once the mouse has been off both for a moment (the gap between them is
+  // crossed in less). The button is lit, `aria-pressed`, while it is open. An item that is
+  // clicked does not put it away, the mouse being on it still: it then lists what
+  // `items()` gives after that, until that is nothing.
+  function hoverMenu(btn, items) {
+    let away = 0;
+    const fill = (list) => {
+      const menu = $("menu");
+      menu.textContent = "";
+      for (const item of list) {
+        if (!item) {
+          menu.appendChild(document.createElement("hr"));
+          continue;
+        }
+        const b = menuItem(item);
+        b.onclick = () => {
+          item.run();
+          const next = items();
+          if (next.length) fill(next);
+          else closeMenu();
+        };
+        menu.appendChild(b);
+      }
+    };
+    const open = (e) => {
+      const list = items(),
+        menu = $("menu");
+      if (!list.length || (e && e.buttons)) return;
+      if (!menu.hidden && btn.getAttribute("aria-pressed") === "true") return;
+      const r = btn.getBoundingClientRect();
+      openMenu(r.left, r.bottom + 4, list, () => {
+        const move = (e) => {
+          clearTimeout(away);
+          if (!btn.contains(e.target) && !menu.contains(e.target))
+            away = setTimeout(closeMenu, 250);
+        };
+        fill(list);
+        btn.setAttribute("aria-pressed", "true");
+        document.addEventListener("pointermove", move, true);
+        return () => {
+          clearTimeout(away);
+          document.removeEventListener("pointermove", move, true);
+          btn.removeAttribute("aria-pressed");
+        };
+      });
+    };
+    btn.addEventListener("pointerenter", open);
+    btn.addEventListener("click", () => open());
+  }
+
   // A menu of the .menubar: its button `btn` opens `menu` (a .menu) under it, filled with
   // what `items()` gives each time (as for openMenu; nothing in the list is a line that
   // parts two groups). An item to tick leaves the menu open, ticked the other way, and so
@@ -1326,6 +1378,7 @@ const ui = (() => {
     tip,
     openMenu,
     closeMenu,
+    hoverMenu,
     barMenu,
     menusClosed,
     dropdown,

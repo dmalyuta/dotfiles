@@ -473,6 +473,18 @@ dialog.empty pre {
   flex: 0 1 auto;
   margin-right: auto;
 }
+/* (One that is kept as samples: an icon after its name, which says so.) */
+#systems li .sampled {
+  display: inline-flex;
+  margin-right: auto;
+  color: var(--muted);
+}
+#systems li .name:has(+ .sampled) {
+  margin-right: 6px;
+}
+#systems li.focused .sampled {
+  margin-right: 0;
+}
 #systems li .pin {
   display: none;
   padding: 2px;

@@ -17,57 +17,182 @@
   --series-2: var(--cat-5);
 }
 
-.icon-button { display: inline-flex; align-items: center; gap: 6px; }
-.icon-button.busy svg { animation: turn 0.8s linear infinite; }
-@keyframes turn { to { transform: rotate(360deg); } }
-.live { display: inline-flex; align-items: center; gap: 6px; min-width: 9em; color: var(--muted); }
-.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; }
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.icon-button.busy svg {
+  animation: turn 0.8s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 9em;
+  color: var(--muted);
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c, var(--muted));
+  flex: none;
+}
 
 /* The verdict */
-.verdict-head { display: flex; flex-wrap: wrap; gap: 12px 40px; align-items: flex-start; }
-.status { font-size: 26px; font-weight: 600; display: flex; align-items: center; gap: 12px; }
+.verdict-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 40px;
+  align-items: flex-start;
+}
+.status {
+  font-size: 26px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 /* The dot at the middle of the verdict's own line, whatever lines follow under it: 1lh is that
    line's height. */
-.status .dot { width: 14px; height: 14px; align-self: flex-start; margin-top: calc((1lh - 14px) / 2); }
-.status small { display: block; font-size: 13px; font-weight: 400; color: var(--text-2); }
-.checks { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; color: var(--text-2); }
-.checks li { display: flex; align-items: baseline; gap: 8px; }
-.checks li .dot { transform: translateY(-1px); }
-.checks b { color: var(--text-1); font-weight: 600; }
+.status .dot {
+  width: 14px;
+  height: 14px;
+  align-self: flex-start;
+  margin-top: calc((1lh - 14px) / 2);
+}
+.status small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+.checks {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  color: var(--text-2);
+}
+.checks li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.checks li .dot {
+  transform: translateY(-1px);
+}
+.checks b {
+  color: var(--text-1);
+  font-weight: 600;
+}
 /* A count of events, with the colour of its kind. */
-.status .count { white-space: nowrap; }
-.status .count .key-band { display: inline-block; margin-right: 5px; }
-.status small + small { margin-top: 2px; }
-.tile .value.good { color: var(--good); }
-.tile .value.warn { color: var(--warn); }
-.tile .value.bad { color: var(--critical); }
+.status .count {
+  white-space: nowrap;
+}
+.status .count .key-band {
+  display: inline-block;
+  margin-right: 5px;
+}
+.status small + small {
+  margin-top: 2px;
+}
+.tile .value.good {
+  color: var(--good);
+}
+.tile .value.warn {
+  color: var(--warn);
+}
+.tile .value.bad {
+  color: var(--critical);
+}
 
 /* The charts */
 /* On the right, also where they don't fit next to the title and take a line of their own. */
-.chart-tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.chart-tools {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+}
 /* The two lines over the charts: the first right under the title, the second above the charts. */
-#span-note { margin-bottom: 0; }
-.timeline { position: relative; margin-top: 8px; user-select: none; }
-.timeline canvas { display: block; width: 100%; }
-.timeline #over { position: absolute; inset: 0; cursor: crosshair; }
-.timeline #over.pans { cursor: grab; }
-.timeline #over.panning { cursor: grabbing; }
+#span-note {
+  margin-bottom: 0;
+}
+.timeline {
+  position: relative;
+  margin-top: 8px;
+  user-select: none;
+}
+.timeline canvas {
+  display: block;
+  width: 100%;
+}
+.timeline #over {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+}
+.timeline #over.pans {
+  cursor: grab;
+}
+.timeline #over.panning {
+  cursor: grabbing;
+}
 /* In the tooltip, the series nearest to the pointer: in bold, on a faint band of its colour
    (--c of the row), as wide as the tooltip. */
 #tip .r.near {
-  font-weight: 600; margin: 0 -6px; padding: 0 6px; border-radius: 4px;
+  font-weight: 600;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: 4px;
   background: color-mix(in srgb, var(--c) 24%, transparent);
 }
-#tip .r.near span:first-child { color: var(--text-1); }
-.hist { height: 240px; }
-.hist canvas { display: block; width: 100%; height: 100%; }
+#tip .r.near span:first-child {
+  color: var(--text-1);
+}
+.hist {
+  height: 240px;
+}
+.hist canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 
 /* The tables */
-/* As tall with few gaps in the span shown as with many: zooming doesn't change the page's height. */
-#gaps-card .scroll { height: 320px; overflow-y: auto; }
-#boots tr.pick { cursor: pointer; }
-#boots tr.pick:hover td { background: var(--surface-2); }
-#boots tr.shown td { background: var(--surface-2); color: var(--text-1); }
-#boots tr.shown td:first-child { box-shadow: inset 3px 0 0 var(--cat-1); }
-#boots td:first-child, #boots th:first-child { padding-left: 10px; }
-.table h2 + .sub { margin-bottom: 0; }
+/* As tall with few gaps in the span shown as with many: zooming doesn't change the page's height.
+   */
+#gaps-card .scroll {
+  height: 320px;
+  overflow-y: auto;
+}
+#boots tr.pick {
+  cursor: pointer;
+}
+#boots tr.pick:hover td {
+  background: var(--surface-2);
+}
+#boots tr.shown td {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+#boots tr.shown td:first-child {
+  box-shadow: inset 3px 0 0 var(--cat-1);
+}
+#boots td:first-child,
+#boots th:first-child {
+  padding-left: 10px;
+}
+.table h2 + .sub {
+  margin-bottom: 0;
+}

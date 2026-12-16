@@ -18,6 +18,7 @@ BokehJS, which is in static/vendor/ (nothing is fetched from the network).
 import argparse
 import json
 import os
+import re
 import sys
 from http.server import BaseHTTPRequestHandler
 
@@ -40,13 +41,20 @@ FILES = {
     "/theme.css": ("../../theme.css", "text/css; charset=utf-8"),
     "/ui.js": ("../../ui.js", "text/javascript; charset=utf-8"),
 }
+ICONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "icons")
+ICON = re.compile(r"/icons/[a-z0-9-]+\.svg")
 # BokehJS: its version is in the name, so the browser keeps these for good.
-LAYOUTS_MOST = 256 * 1024   # bytes of the saved layouts, at most
+LAYOUTS_MOST = 256 * 1024  # bytes of the saved layouts, at most
 VENDOR = {
-    f"/vendor/{name}-{BOKEH}.min.js": (f"vendor/{name}-{BOKEH}.min.js", "text/javascript; charset=utf-8")
+    f"/vendor/{name}-{BOKEH}.min.js": (
+        f"vendor/{name}-{BOKEH}.min.js",
+        "text/javascript; charset=utf-8",
+    )
     for name in ("bokeh", "bokeh-api", "bokeh-mathjax")
 }
-STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "control_plots")
+STATE = os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "control_plots"
+)
 EMPTY = b'{"format": 1, "run": "", "source": null, "systems": []}'
 
 
@@ -103,6 +111,14 @@ class Handler(BaseHTTPRequestHandler):
             name, ctype = FILES[path]
             with open(os.path.join(STATIC, name), "rb") as f:
                 self.send(200, f.read(), ctype)
+        elif ICON.fullmatch(path):
+            # (The icons that the dotfiles' pages share, bin/ui/icons: each a file, which the
+            # page draws with `<use href="icons/NAME.svg#i">`, in the colour of its text.)
+            try:
+                with open(os.path.join(ICONS, path.rsplit("/", 1)[1]), "rb") as f:
+                    self.send(200, f.read(), "image/svg+xml")
+            except OSError:
+                self.send(404, b"Not found", "text/plain")
         else:
             self.send(404, b"Not found", "text/plain")
 
@@ -138,15 +154,31 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     p = argparse.ArgumentParser(
         prog="gui control_plots",
-        description="Show the Bode plot, the Nyquist plot, the Nichols chart, the root locus and the time responses of the transfer "
-                    "functions that Julia sends with control_plots(G) (using ControlPlots).")
-    p.add_argument("--local", action="store_true",
-                   help="serve the page from this command until Ctrl+C, not at http://control_plots.localhost")
-    p.add_argument("--port", type=int, default=0, help="with --local: port on 127.0.0.1 (default: any free one)")
-    p.add_argument("--dir", default=STATE,
-                   help="where Julia writes the transfer functions (default: ~/.local/state/control_plots; another implies --local)")
+        description="Show the Bode plot, the Nyquist plot, the Nichols chart, the root locus and "
+        "the time responses of the transfer functions that Julia sends with control_plots(G) "
+        "(using ControlPlots).",
+    )
+    p.add_argument(
+        "--local",
+        action="store_true",
+        help="serve the page from this command until Ctrl+C, not at http://control_plots.localhost",
+    )
+    p.add_argument(
+        "--port",
+        type=int,
+        default=0,
+        help="with --local: port on 127.0.0.1 (default: any free one)",
+    )
+    p.add_argument(
+        "--dir",
+        default=STATE,
+        help="where Julia writes the transfer functions (default: ~/.local/state/control_plots; "
+        "another implies --local)",
+    )
     p.add_argument("--no-browser", action="store_true", help="only print the address")
-    p.add_argument("--dump", action="store_true", help="print what Julia sent last as JSON and exit")
+    p.add_argument(
+        "--dump", action="store_true", help="print what Julia sent last as JSON and exit"
+    )
     args = p.parse_args()
 
     if args.dump:

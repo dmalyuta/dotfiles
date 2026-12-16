@@ -1,5 +1,19 @@
 # Notes for Claude
 
+## Lines: 100 characters
+
+Lines are at most 100 characters wide, in code and in comments. Write new code that way, and
+when a line you touch is longer, break it. A longer line stays only where it has to: text that
+cannot be broken without changing what it is (the path data of an icon, a `data:` URL, the text
+of a `data-tip` or another attribute in HTML, a string or template of markup in JavaScript), and
+a line that a program reads as one (the `# gui: ...` line of a tool).
+
+The files of `bin/ui` are formatted by programs, with that width: JavaScript, CSS and HTML by
+Prettier (`bin/ui/.prettierrc.json`; `npx prettier --write` on the files changed, not on
+`static/vendor/`), Python by `ruff format` (`bin/ui/ruff.toml`). After a change to one of them,
+format it again, so that it stays as the formatter has it; a comment that is too long is wrapped
+by hand, as neither of them does that.
+
 ## Web pages: one theme
 
 A script that shows a web page (`gui sleep_stats`, `gui refresh_stats`, `gui scan_image`,
@@ -23,10 +37,10 @@ form controls, tiles, tables, legends and tooltip everywhere.
   width the page says its content needs, the `fit` of what that gives back, `--side-default`:
   in `gui control_plots` what the table of the margins needs to show without scrolling
   sideways), a box that scrolls sideways doing so by the mouse wheel (`ui.wheelAcross`), a `.dropdown` (`ui.dropdown`: what its button shows is its
-  `face`; `ui.choice` for one of a few things with an icon each; an item that takes something away is a `danger` one, one of several to tick `stays`; `floats`: its list over the page, in a box that scrolls; `most`: how many entries of a long list show at once, the rest following the mouse as `ui.glide` has it, with no scrollbar; in a dialog its list is not cut off by the dialog), what the page asks in a
-  `dialog.dialog` (`ui.ask` for a name, with the names that there are already and that what is typed is part of listed under the text box, its `offers` (a plain list as wide as the box, under what they are, `offersTitle`), to take one and save over it; `ui.choose` for which way to go on, with a key for
-  each way; `ui.asking` while any `dialog.dialog` is open, also one of the page's own), a list or a tip too long for its box, which follows the mouse (`ui.glide`, a
-  tip's `.wide`), the options that a cookie remembers (`ui.cookie`), the tab's icon made
+  `face`; `ui.choice` for one of a few things with an icon each; an item that takes something away is a `danger` one, one of several to tick `stays`; `floats`: its list over the page, in a box that scrolls; `bare`: no arrow, as a menu's three lines; `search`: a text box first in its list, which shows only the entries that have its letters in that order; `most`: how many entries of a long list show at once, the rest following the mouse as `ui.glide` has it, with no scrollbar; in a dialog its list is not cut off by the dialog), what the page asks in a
+  `dialog.dialog` (`ui.ask` for a name, with what else the page asks under the text box, its `also`, and the names that there are already and that what is typed is part of listed there, its `offers` (a plain list as wide as the box, under what they are, `offersTitle`), to take one and save over it; `ui.choose` for which way to go on, with a key for
+  each way; `ui.asking` while any `dialog.dialog` is open, also one of the page's own), a list or a tip too long for its box, which follows the mouse (`ui.glide`; a row, as of tabs, from side to side, `across`; a
+  tip's `.wide`), the options that a cookie remembers (`ui.cookie`, as several cookies where they are too long for one), the tab's icon made
   from the page's `svg.logo` (`ui.tabIcon`), whether the page is in use and asking the
   server only while it is (`ui.inUse`, `ui.whileInUse`), and small things (`ui.themeColor`,
   `ui.lineIcon`, `ui.press`). A page's `app.js` has only what that page does (as the dialog
@@ -34,11 +48,29 @@ form controls, tiles, tables, legends and tooltip everywhere.
   went); what a second page would need as well is moved into `ui.js` (and its looks into
   `theme.css`: the top line's `.brand`, a work area's `.pane` with its `.stage`), and every
   page that uses it is checked: its looks against a screenshot of before, and what it does.
+- An icon that a page's HTML has is a file of `bin/ui/icons` (`NAME.svg`: a drawing on a 20 by
+  20 grid, in a `<g id="i">`, which shows by itself too, in black), not path data in the HTML.
+  The page draws it with `<svg viewBox="0 0 20 20" width="16" height="16" fill="none"
+  stroke="currentColor" …><use href="icons/NAME.svg#i" /></svg>`: the size and the line's
+  width are the page's, and the colour is that of the text around it, which an `<img>` would
+  not have. The tool's server serves the directory at `/icons/` (`ICON` in
+  `control_plots/server.py`; `gui control_plots` is the first page that has its icons so). Not
+  so: the page's `svg.logo`, which `ui.tabIcon` makes the tab's icon from, and the icons that
+  a page's script draws (`ui.lineIcon` of path data in `app.js`).
 - Sharing comes first: before a page gets a control, a look or a behaviour, look for it in
   `theme.css`, `ui.js` and the other pages, and use that one (a number to set is a `.field`
   with its slider and number box, as in `gui scan_image`'s panel; a choice with icons a
   `.dropdown`, whose button shows the icon of the one chosen). What is not there yet and
   another page could use is written into the shared files, not into the page.
+- Whatever a page asks or says over itself is a `dialog.dialog` of the theme, the same on
+  every page and for every question: in the middle of the window, over the page blurred,
+  its title with an icon, what it asks, its `.buttons` (`ui.ask`, `ui.choose`, or a dialog
+  of the page's own with that class). No other overlay, and none with a look of its own.
+- A tool's panel has no scrollbar where the page says so (`ui.arrows` of its `.cards`): a
+  faint arrow at the top or the bottom while there is more that way (`gui control_plots`).
+- Tabs over a work area are a `.tabs` of `theme.css`: a `.dropdown` that lists them all (to
+  search), the `.strip` of `.tab`s (a `.name`, a `.close`), a button for another; a thin
+  line under the row, the tab that shows with a line of `--accent`.
 - The entries of a `.list` have no gap between them: the mouse is always on one of them.
 - Use the theme's variables for every colour: text, surfaces, grid, the categorical colours
   (`--cat-1` to `--cat-6`) and the status colours (`--good`, `--warn`, `--critical`). A page gives
@@ -172,8 +204,8 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   with Shift, or once it was held still for half a second, when it is dashed; one that crosses
   a line of gaps comes apart there the same way, `transpose`). A tip by the mouse keeps the
   widest width it has had, so its numbers stand still, and a plot's
-  × hides it. The root locus is of one transfer function, the one chosen in the list (an
-  icon before its eye), each branch in a colour of its own (the two from a pair of complex
+  × hides it. The root locus is of one transfer function, the one carried onto its plot from
+  the list, each branch in a colour of its own (the two from a pair of complex
   poles in one, the lower in dots). The page works it out from the zeros, poles and gain,
   for the view that shows, as the curves are (`locusPoints`).
 - A transfer function is sent as what it is (`kind` "zpk": zeros, poles, gain, delay), not
@@ -184,7 +216,7 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
 - The time responses (of an impulse, a unit step and a unit ramp, a plot each; the button
   of the top line is of the one that its `.dropdown` chooses) are worked out by the page
   too, for the view that shows (`makeTime`, `timePoints`), of the transfer functions that
-  `control_plots(G; time_response = true)` or the eye's menu (its "Time Response…") puts in
+  `control_plots(G; time_response = true)` or a carry onto the plot puts in
   them; `root_locus = true` says which one the root locus is of. Of each, the open loop's
   response, or the closed loop's from an input to an output (Yc, W, V to Y, E, U, as one over
   1 + G K times [GK G 1; 1 −G −1; K 1 −K]), with another of the list as the controller K
@@ -208,12 +240,15 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   matrix, of the loop as first and second order parts, each then made exact on 1 + L = 0
   (`closedLoop`, `eigenvalues`, `polish`), not the roots of a polynomial, which a loop of a
   high order has too few digits for; and what is made of them is checked against L itself
-  (`agrees`), else it is not used (S and T are then samples).
+  (`agrees`), else it is not used (S and T are then samples, and beyond the samples said
+  from L itself, `beyond` in `sensOf`, so their curves have no end either).
 - The Bode button's `.dropdown` chooses the sensitivity plot in its place: the Bode plot of
-  S = 1/(1 + L), solid, and T = L/(1 + L), dashed, of those the eye's menu, a carry onto it
+  S = 1/(1 + L), solid, and T = L/(1 + L), dashed, of those that a carry onto it
   or `control_plots(G; sensitivity = true)` puts in it (`sensOf`, `session.sens`), with a
-  line at each pole (dashed) and zero (dotted) of L in the right half plane unless its
-  settings hide them.
+  mark on the magnitude's 0 dB line at each pole (a triangle that points down at it) and
+  zero (a circle) of L in the right half plane, of its colour with a light rim, drawn under
+  the curves (before them in the figure's renderers, `makeLines`), and a tip, unless
+  its settings hide them. Its right-click menu takes the curve under the mouse out of it.
 - An entry of the list carried onto a plot shows in it (`carrySystem`, `putIn`): while it is
   over one, the plot is lit as a drop, says what letting go does ("Show G in Nyquist Plot"),
   and shows it, the others dim (`preview`). A middle click on an entry, or on a curve that
@@ -316,20 +351,116 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   (`titled`; Enter or a click elsewhere takes it, Escape leaves it, nothing is its name
   again; `prefs.titles`, by the plot's name, in the cookie): the mouse is a text cursor
   over the title, and the hand that carries the plot over the rest of the card's top line.
-- A transfer function that is taken out of every plot is hidden (`nowhere`, in
-  `changed`): the eye says so, not "in some"; shown again, it is in the plots it was sent
-  for.
+- The eye of an entry of the list has three states: open, the transfer function shows in
+  the plots it is in; dashed, it is hidden for now in all of them (`session.shown` false,
+  what it is in kept) and a click shows it there again; closed, it is in no plot
+  (`nowhere`, `visible`: no flag is set for that, and its tip says to drag it onto a
+  plot). A click goes between the first two (`toggle`); the eye held for `EYE_HOLD` ms
+  takes it out of every plot (`removeEverywhere`). Carried onto a plot, one that is hidden
+  for now shows again, where it was and there. "Code" says `hidden` and `plots` only of
+  one that is in a plot.
 - How long a time a time response is of is found from the response (`horizonOf`: until it
   has settled, or, not stable, until it is on its way), or set in the plot's settings: a
   card of the panel, under the margins, that the gear by the plot's title shows.
 - A layout of the plots is saved under a name with the Custom button's list, in
   `~/.local/state/control_plots/layouts.json` (the server's `/api/layouts`: the page sends
   all of them when one is saved or deleted), so it is there for good and in any browser.
-- A transfer function that shows need not show in every plot: which of the Bode plot, the
-  Nyquist plot and the Nichols chart it is in is what `control_plots(G; plots = [:bode])`
-  said (`plots` in the file: all three without it), until the list's eye, held, opens a
-  menu to tick them in (`inPlot`, `session.plots`); the eye is dashed then. A plot's right-click menu hides the curve under the mouse in that plot:
-  the same setting (the eye's menu shows it there again).
+- Every plot is one of a type (`typeOf`: "bode", "sens", "nyq", "nic", "rl", and the
+  kinds over time) or another of that type ("bode:2": `plotGroup` makes any of them,
+  `anotherPlot` one that a layout needs, in a card made after the first's, `freshPlot`
+  the lowest name that no tab has; `ofType`), as many as the tabs have, in one tab or
+  several. Nothing in the code is of "the" Bode plot: what is done for a type is done for
+  each plot of it (`draw`, the fits in `FITS`, `markAt`, `frequencyLine`). A button of the
+  top line (or an entry of its list) dragged onto a plot adds another one of its type
+  where a tab has one already, empty; a card carried by its title is that plot, moved.
+- A transfer function is in the plots that it was put in, each plot for itself
+  (`session.plots`, by label: the names of the Bode, sensitivity, Nyquist and Nichols
+  plots it is in; `partsOf`, `inPlot`, `setPart`). Carried onto a plot it is in that one
+  only (`putIn`), and no other plot changes. Until the page says otherwise it is in what
+  Julia said (`sentParts`: `plots` of the file for the first Bode, Nyquist and Nichols
+  plots, `sensitivity`, and `in_plots`, the names of declared plots): in none without
+  that, so the default view is the plots, empty, each with a hint to drag one there. Hidden by the list's eye, it shows in none of its plots, and
+  shown again in all it was in. A plot's right-click menu has, first, "Remove L from This
+  Plot", which takes the curve under the mouse out of that plot alone, then "Hide L",
+  which hides it for now in every plot (its eye dashed). A plot of a type
+  other than its first that no tab has any more has nothing in it (`vacate`), so another
+  of its name starts empty.
+- A root locus plot is of one transfer function, its own (`session.loci` by the plot's
+  name, "" for none; `locusSaid`, `locusOf`, `lociOf`, `setLocus`): the one carried onto
+  it, in the place of the one before (the drop says so); its right-click menu takes it
+  out; one that the eye hides has no root locus. The list has no icon for it.
+- What a plot shows or hides is the plot's own (`prefs.per`, `PER_PLOT`; a settings card
+  for each plot, `plotSettings`), and the View menu's item is of all plots of that type
+  (`tickedIn`, `plotsOfType`). Only the margins that a loop should keep (`prefs.need`) are
+  the same in every Nichols chart.
+- A plot's card has, at the right of its title: settings (the gear), fold, fill the tab,
+  this plot alone, close. Folded (`button.fold`, `prefs.folded` by the plot's name,
+  `setFolded`, `.pane.folded`), the card is only its title, `FOLD` pixels high, fainter and
+  with a dashed border, and the others of its column have the room it leaves (`place`); the
+  button then has the icon of opening it. Filling the tab (`button.max`, `max` of the tab,
+  `setMaxed`, `maxed`) lays that plot alone over all of the tab, the others as they were
+  behind it, and the button puts it back. Alone (`button.only`, `setSplit({ plot })`) is of
+  that very plot, not of the first of its type.
+- An empty Nyquist plot is fitted to all of the unit circle, about the origin.
+- Julia declares a layout: `control_plots_tab("Loop")` starts a tab, and the plots declared
+  after it are in it (`control_plots_declare_bode`, `_sensitivity`, `_nyquist`,
+  `_nichols`, `_root_locus`, `control_plots_declare_timeseries`), each giving back what
+  stands for the plot, which `control_plots(G; plots = [plot_bode])` and `responses =
+  [plot_output => (:reference => :output)]` take; `control_plots_timeseries_sync(a, b)`
+  has time axes go together. In the file: `tabs` (`name`), `plots_declared` (`name`,
+  `type`, `tab`, `order`), `time_plots` with `tab` and `order`, and `in_plots` of a
+  transfer function. The page (`declare`) makes a tab that is named for the first time
+  (`prefs.tabsSeen`; the first in the place of its own tab, if that is as at first), and
+  takes a declared plot to be the one it was (`prefs.plotted`, by name), else one of its
+  type with that title, else a new one in its tab (a grid in an empty tab, else a column
+  at the right); after that the layout is the user's.
+- Julia says where the plots of a tab are, in splits: `control_plots_vsplit()` (the plots
+  declared after it side by side, `|`), `control_plots_hsplit()` (one over the other,
+  `----`), one in another, each closed by `control_plots_endsplit()` (and all by
+  `control_plots_tab`). In the file each declared plot has its `path` (the splits it is
+  in, the outer first: `id`, and `dir` "row" or "col"). The page (`declare`, `pathOf`)
+  lays a tab out as they say, every part of a split as large as the others, when they are
+  said for the first time or otherwise than before (`prefs.splitsSeen`, by the tab's name,
+  a sum of what was said, which a step back leaves); between that the layout is the
+  user's. A split is said as a block too, `@control_plots_vsplit begin … end` and
+  `@control_plots_hsplit begin … end` (the two calls around the block; a `begin` block is
+  no scope, so a plot declared in it is a variable of the script, which a `do` block's
+  would not be), and "Code" says the splits of each tab that way, a plot of one further
+  in (not the sizes).
+- A plot's card has, before its gear, a dashed eye while some of what is in the plot is
+  hidden for now (`button.hid`, `showHidden` from `showList`): its tip names those, and a
+  click lists them, to show one again or all.
+- Ctrl+T is another tab (a browser gives that key to a page only in a window of its own,
+  as an app window, not in one of its tabs).
+- `control_plots_layout("My Layout")` loads a layout that was saved in the page: Julia
+  reads the page's `layouts.json` and fails if none has that name; the file says `layout`
+  (`name`, and an `id` that is another with each call), which the page opens once for each
+  `id`, without asking (`layoutSaid`, `prefs.layoutSeen`, which a step back leaves). A saved
+  layout keeps the title of each of its plots (`titles`, by the plot's name, set where it
+  is opened: `titlesOf`), so Julia can say a plot by its title, in `plots` and `responses`,
+  as well as by what a declare gave back: it fails for a title that the layout does not
+  have or has several times (one saved before it had `titles` is not checked). The page
+  finds a named plot as the one declared, else the first of a tab with that title
+  (`plotNamed`; `declaredIn` looks once for each state of the options, `placing`).
+- While a transfer function is carried over a plot, it shows there as one held in view
+  does: the others dim, and the plot, if it is one that is fitted, fitted to it alone
+  (`aimed`, `fittedIn`, `followBode`: where "Adjust Y Axis to Focused Plot" is on; else to
+  all that would be in it), and as before when the mouse leaves it (`showPreview`).
+- Julia says a transfer function and where it shows apart: `control_plots_add(G; color,
+  …)` (and `control_plots_derive("L", "C * G")`, or `("L", C * G)` for one that Julia
+  works out; `control_plots_var`) puts it into the list, in no plot, and
+  `control_plots_show(G, plot; io, controller, hidden)` into a plot, a call for each: `G`
+  the object that was added (`ADDED`) or its label, `plot` what a declare gave back, a
+  title, or a list; `io` and `controller` for a plot over time. They write the same file
+  as `control_plots` and `control_plots_derived`, which stay and say both in one call.
+  `hidden` is false unless said, also of a derived one: in its plots but hidden for now,
+  in all of them (the page hides in all plots at once).
+- "Code" has three parts, an empty line between: `# Layout` (the tabs, where there are
+  several or one has a name of its own; the splits; every plot of every tab declared with
+  its title, in a variable `plot_…`; the synced sets), `# Transfer functions` (a
+  `control_plots_add`, `control_plots_derive` or `control_plots_var` for each, with what
+  the list has set of it) and `# Plots` (a `control_plots_show` for each plot that each
+  is in, and for each response in a plot over time).
 - The tip of an entry of the list has, under what the transfer function is, what it is in
   numbers (`facts`: zeros, poles, those in the right half plane, relative degree, type, its delay, and
   where its resonant peaks are). A frequency is said in one unit, the one of the Bode
@@ -379,7 +510,8 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   change it takes back).
 - Under the stability margins, a card "Bandwidth" has, of the same transfer functions (each
   as a loop gain L), the frequency where |S| first rises through −3 dB (ω_B), where |L|
-  first falls through 0 dB (ω_c) and where |T| first falls through −3 dB (ω_BT):
+  first falls through 0 dB (ω_c) and where |T| last falls through −3 dB (ω_BT: the highest frequency at which it does,
+  so a mode that lifts |T| over −3 dB again counts):
   `bandwidthOf`, `showBandwidth`, in the unit of the Bode plot's axis, said once after the
   card's title.
 - A derived transfer function is one that the page makes of the others, by their labels
@@ -400,8 +532,8 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   `show(lastDoc)`). One that cannot be made (`systems.broken`) is listed by name, in red,
   with why. The dialog has the others in a table under its fields (label and description,
   a few rows at a time, following the mouse; a row's tip is the one of its entry of the
-  list, beside the dialog; a click writes the label into the expression). A derived one is in no plot until it is shown (`hidden` true unless said), and
-  "Code" says each as a `control_plots_derived` call.
+  list, beside the dialog; a click writes the label into the expression). A derived one is in no plot until it is put in one, and
+  "Code" says each as a `control_plots_derive` call.
 - Read again (another derived one, a step back), a transfer function that is as it was is
   the same object (`READ` in `readSystems`: the file's by their entries, the derived ones by
   what they say and what they are made of), so nothing that was worked out of it is worked
@@ -481,14 +613,21 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   Julia says goes in only if Julia says it, `said`). The function can be called several
   times, each call naming more; with `sync = true` the time axes of one call's plots go
   together (`sync` of each in the file, a name for the set; `declareSync`, once for what
-  Julia says, `session.syncSeen`, then the page's to change); `show_input` (true, false, or
+  Julia says, `session.syncSeen`, then the page's to change); `duration` says how long a time a plot is of (`duration` of each in the file;
+  `declareSpans`, once for what Julia says, `session.spansSeen`, in the order of the
+  calls, so plots whose time axes go together have the one said last;
+  `control_plots_timeseries_sync(a, b; duration = 20)` says it of all of a set; "Code"
+  says it of every plot over time, as the end of the time that shows now (`lasts`), and of
+  a set once, in its sync call). A time that the view was taken to (the wheel, the Zoom
+  tool) is kept as the time that is set when another run starts. How long a
+  time each plot is of, and which go together (`session.span`, `session.synced`), stay
+  over another run of Julia that does not say them: they are of the plots; `show_input` (true, false, or
   by name) says whether a plot shows what goes in (`show_input` of each in the file; set
   as the plot's own "Input" option the same way, `session.inputsSeen`). A plot over time's title is followed by "to" and a `.dropdown` of what goes in
   (Impulse, Step, Ramp: `rekind`, which makes it a plot of that kind with all that was
   its); its default title is "Response" (`baseTitle`; `titleOf` says "Response to Step").
   Its × takes what was put in it out of the time responses (`unplace`: not what is only
-  in the first of each kind because nothing says where it is), the eye's menu ticks "Time
-  Response…" for one that has a response in a plot that shows, and a kind chosen at the
+  in the first of each kind because nothing says where it is), and a kind chosen at the
   top line's Time Response shows one plot of it in the place of the others, whose
   responses go with them until a step back. "Code" says the plots over time that show
   (not one alone that is the first of its kind and has no title of its own), and each
@@ -497,9 +636,37 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   the controller itself, the object, never by its label (`loopOf`, `delayedLoop`,
   `responseOf`'s `responsesBy`): a variable is another transfer function under the same
   label when another is chosen for it.
-- The root locus is of one transfer function or of none (`locusSystem`): the one whose
-  icon in the list was clicked (again: none, `session.locus` ""), else the one that Julia
-  asked for; with neither, of the first that has one only while the root locus plot shows.
+- The first root locus plot, with nothing carried onto it, is of the one that Julia asked
+  for (`root_locus = true`), else of the first that shows and has one; another root locus
+  plot is empty until something is carried onto it.
+- The work area has tabs (`prefs.tabs`, each a name and a layout, `prefs.tab` the one that
+  shows; `tabsKept`, `showTabs`, `setTab`, `newTab`, `closeTab`): the row over the plots,
+  `#tabs`, which `showSplit` lays the plots out under. The layout that shows is still
+  `prefs.split`: everything that sets it sets the tab that shows. A plot is the same plot in
+  every tab that has it (its title, view and what is in it), so a name for another plot
+  over time is one that no tab has (`plotsAnywhere`), and a card's × takes the responses
+  out only of a plot that no other tab has (`elsewhere`). A new tab is "Layout N", N one more
+  than the highest that a tab has now (one that was closed gives its number back), with no plot yet (`emptySplit`, `isEmpty`: it says so, `#no-plots`,
+  and all of it is the place for a plot that is carried there); only the first tab has the
+  plots as at first. The name of the tab that shows is clicked to type another; × or a
+  middle click closes one (not the last); Ctrl+Left and Ctrl+Right show the one beside it,
+  without going around; a tab is dragged to another place among them (`dragTab`). A plot
+  carried over a tab lights it (`.taking`) and after `TAB_DWELL` ms that tab shows, to put
+  the plot down in it; carried by its card, it goes out of the tab it came from. The tabs
+  are part of what Ctrl+Z takes back and of the layouts that Alt+Left goes back through
+  (`layoutNow`: all the tabs, not which of them shows, so to show another tab is no step
+  of that; going back shows the first tab whose layout is another). Which button of the top
+  line is lit (Default, Custom, a plot alone) is of the layout that was last set, and
+  stays as it is when another tab shows (`showSplit.told`).
+- A saved layout is of one tab (`split`) or of all the tabs (`tabs`, `tab`, with `split`
+  the one that showed, for a page of before): the dialog that saves asks which, with the
+  tabs to choose one from, where there are several. One of one tab opens in the tab that
+  shows; one with tabs takes the place of all the tabs, asked first (`useLayout`), and has
+  the icon of tabs before its name in the Custom list.
+- A plot's card has little around it (`.work .pane` in the page's `style.css`, `GAP` between
+  cards): the room is the plots'. Its gear, pointed at, lights the card of its settings in
+  the panel if that is open (`.card.settings.lit`); a click that opens that card brings
+  it into view in the panel, as a middle click does, which opens it too (`gearMore`).
 - The file and the page change together but must not need to: the page ignores what it does
   not know and uses defaults for what is missing; a new field gets a new name.
 

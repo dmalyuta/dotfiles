@@ -14,81 +14,237 @@
 }
 
 /* (The title's line, .brand of the theme, does not get narrower than what it holds.) */
-.brand { min-width: min-content; }
+.brand {
+  min-width: min-content;
+}
 /* Previous and next image edited, under the image's name: greyed out without one to go to */
 /* (Where they have too little room for their names, they are only their icons.) */
-.nav { display: flex; gap: 8px; flex: none; container-type: inline-size; }
-.nav button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
-@container (max-width: 320px) { .nav button span { display: none; } }
+.nav {
+  display: flex;
+  gap: 8px;
+  flex: none;
+  container-type: inline-size;
+}
+.nav button {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-left: 8px;
+  padding-right: 8px;
+  white-space: nowrap;
+}
+@container (max-width: 320px) {
+  .nav button span {
+    display: none;
+  }
+}
 /* What the last commit came to, above its button. */
-#commit-note { margin: 0 2px; overflow-wrap: anywhere; }
-#commit-note.failed { color: var(--critical); }
+#commit-note {
+  margin: 0 2px;
+  overflow-wrap: anywhere;
+}
+#commit-note.failed {
+  color: var(--critical);
+}
 /* "Latest", while there is an image that it has not opened yet. */
-.nav button.fresh { border-color: var(--accent); color: var(--accent); }
-.nav button.fresh svg { color: var(--accent); }
-.nav button svg { flex: none; color: var(--muted); }
-.nav button:disabled { opacity: 0.4; }
+.nav button.fresh {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.nav button.fresh svg {
+  color: var(--accent);
+}
+.nav button svg {
+  flex: none;
+  color: var(--muted);
+}
+.nav button:disabled {
+  opacity: 0.4;
+}
 /* The logo: a page under the scanner's beam, a photo to its left (tinted, the writing faint) and
    the scan to its right (white, the writing black). The tab's icon is made from it (app.js). */
-.logo .photo { fill: var(--photo); }
-.logo .scanned { fill: var(--paper); }
-.logo .sheet { stroke: var(--muted); }
-.logo .ink-photo { stroke: var(--pen-1); opacity: 0.4; }
-.logo .ink { stroke: var(--pen-1); }
-.logo .beam { stroke: var(--accent); }
+.logo .photo {
+  fill: var(--photo);
+}
+.logo .scanned {
+  fill: var(--paper);
+}
+.logo .sheet {
+  stroke: var(--muted);
+}
+.logo .ink-photo {
+  stroke: var(--pen-1);
+  opacity: 0.4;
+}
+.logo .ink {
+  stroke: var(--pen-1);
+}
+.logo .beam {
+  stroke: var(--accent);
+}
 /* The images to change to or to drag onto the edited one (the list follows the mouse, see
    glide in app.js) */
-#files li { cursor: grab; font-variant-numeric: tabular-nums; }
-#files li.gone { color: var(--muted); }
+#files li {
+  cursor: grab;
+  font-variant-numeric: tabular-nums;
+}
+#files li.gone {
+  color: var(--muted);
+}
 /* A pen at the right of the ones that were edited */
-#files .mark { flex: none; width: 14px; height: 14px; color: var(--muted); opacity: 0.75; }
-#files li[aria-selected="true"] .mark { color: var(--accent); opacity: 1; }
-#files li .mark.unsaved { color: var(--warn); opacity: 1; }
+#files .mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  opacity: 0.75;
+}
+#files li[aria-selected="true"] .mark {
+  color: var(--accent);
+  opacity: 1;
+}
+#files li .mark.unsaved {
+  color: var(--warn);
+  opacity: 1;
+}
 /* What is dragged out of the list */
 .drag-chip {
-  position: fixed; top: -400px; left: 0; padding: 6px; border-radius: 7px; font-size: 13px;
-  display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 220px;
-  background: var(--surface-2); color: var(--text-1); border: 1px solid var(--accent);
+  position: fixed;
+  top: -400px;
+  left: 0;
+  padding: 6px;
+  border-radius: 7px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  background: var(--surface-2);
+  color: var(--text-1);
+  border: 1px solid var(--accent);
 }
-.drag-chip canvas { display: block; border-radius: 4px; }
-.drag-chip span { padding: 0 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drag-chip canvas {
+  display: block;
+  border-radius: 4px;
+}
+.drag-chip span {
+  padding: 0 6px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* An added image whose own image was deleted since */
-#links li.gone > span { color: var(--muted); }
+#links li.gone > span {
+  color: var(--muted);
+}
 
 /* The original and the cleaned image, side by side */
-.work { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
-#orig, #clean { cursor: crosshair; }
+.work {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+#orig,
+#clean {
+  cursor: crosshair;
+}
 /* The image pointed at in the list, over the edited one */
-.peek { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; background: var(--page); pointer-events: none; }
-.peek[hidden], .drop-hint[hidden] { display: none; }
-.peek img { max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; object-fit: contain; border-radius: 4px; }
+.peek {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: var(--page);
+  pointer-events: none;
+}
+.peek[hidden],
+.drop-hint[hidden] {
+  display: none;
+}
+.peek img {
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: 4px;
+}
 .peek span {
-  position: absolute; left: 12px; bottom: 12px; padding: 4px 10px; border-radius: 6px; font-size: 12px;
-  background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border);
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--border);
 }
 /* Where an image that is being dragged can be dropped */
 .drop-hint {
-  position: absolute; inset: 8px; display: grid; place-items: center; pointer-events: none;
-  border: 2px dashed var(--accent); border-radius: 10px;
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 2px dashed var(--accent);
+  border-radius: 10px;
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 .drop-hint span {
-  padding: 8px 16px; border-radius: 8px; font-size: 14px; font-weight: 600;
-  background: var(--surface-2); color: var(--text-1); border: 1px solid var(--border);
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--surface-2);
+  color: var(--text-1);
+  border: 1px solid var(--border);
 }
-.drop-hint.over { background: color-mix(in srgb, var(--accent) 20%, transparent); border-style: solid; }
-#clean.panning, #orig.panning { cursor: grabbing; }
+.drop-hint.over {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-style: solid;
+}
+#clean.panning,
+#orig.panning {
+  cursor: grabbing;
+}
 
 /* Sizes of the ink blobs, under the min area slider */
 #hist {
-  display: block; width: 100%; height: 72px; margin-top: 8px;
-  border: 1px solid var(--border); border-radius: 6px; cursor: crosshair;
+  display: block;
+  width: 100%;
+  height: 72px;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: crosshair;
 }
-.hist-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.hist-axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 
 /* The two kinds of highlight, in their colours */
-#hl-kind [data-kind="add"] svg { color: var(--hl-add); }
-#hl-kind [data-kind="sub"] svg { color: var(--hl-sub); }
+#hl-kind [data-kind="add"] svg {
+  color: var(--hl-add);
+}
+#hl-kind [data-kind="sub"] svg {
+  color: var(--hl-sub);
+}
 /* The help of an .info, which can be several sentences */
-#tip { max-width: 300px; }
+#tip {
+  max-width: 300px;
+}

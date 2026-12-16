@@ -52,7 +52,8 @@ DATA = os.path.join(os.path.expanduser("~"), ".cache", "refresh_stats")
 MODE_FILE = os.path.join(os.path.expanduser("~"), ".local", "state", "refresh_stats", "mode")
 MODES = {
     "always": "The screen's refreshes are recorded all the time.",
-    "efficient": "The screen's refreshes are recorded only while the machine is in use, not while it is idle with a still screen.",
+    "efficient": "The screen's refreshes are recorded only while the machine is in use, "
+    "not while it is idle with a still screen.",
     "off": "The screen's refreshes aren't recorded.",
 }
 TAIL_BYTES = 256 * 1024  # Enough of a file's end for the rows of the last quarter of an hour.
@@ -177,12 +178,19 @@ def set_mode(mode):
     print(f"Recording mode: {mode}" + ("" if was == mode else f" (was {was})") + f". {MODES[mode]}")
     # The collector follows the file by itself, if it runs.
     try:
-        active = subprocess.run(["systemctl", "--user", "-q", "is-active", "refresh-monitor.service"], timeout=10).returncode == 0
+        active = (
+            subprocess.run(
+                ["systemctl", "--user", "-q", "is-active", "refresh-monitor.service"], timeout=10
+            ).returncode
+            == 0
+        )
     except (OSError, subprocess.SubprocessError):
         active = True
     if not active and mode != "off":
-        print("The recording isn't running, though: start it with systemctl --user start refresh-monitor "
-              "(provision sets it up).")
+        print(
+            "The recording isn't running, though: start it with "
+            "systemctl --user start refresh-monitor (provision sets it up)."
+        )
 
 
 def modes(folder, first):
@@ -216,7 +224,15 @@ def boot_info(data, boot, now_boot):
         "current": boot == now_boot,
         "meta": meta,
         "totals": summary.get("totals", {}),
-        "event_count": len(events(data, folder, booted - 60, time.time() if boot == now_boot else updated, boot == now_boot)),
+        "event_count": len(
+            events(
+                data,
+                folder,
+                booted - 60,
+                time.time() if boot == now_boot else updated,
+                boot == now_boot,
+            )
+        ),
         "first": first or meta.get("booted") or updated,
         "last": updated,
     }
@@ -252,17 +268,27 @@ def update(data, q):
     info = boot_info(data, boot, current_boot())
     now = time.time()
     end = now if info["current"] else info["last"]
-    info.update({
-        "now": now,
-        "res": res,
-        "rows": rows_after(os.path.join(folder, f"{res}.csv"), num("since")),
-        "gaps": rows_after(os.path.join(folder, "gaps.csv"), num("gaps_since")) if os.path.exists(
-            os.path.join(folder, "gaps.csv")) else "",
-        "events": events(data, folder, (info["meta"].get("booted") or info["first"]) - 60, end, info["current"]),
-        "modes": modes(folder, info["first"]),
-        # The mode set now, for the running boot: the last of `modes` once the collector follows.
-        "mode": read_mode() if info["current"] else None,
-    })
+    info.update(
+        {
+            "now": now,
+            "res": res,
+            "rows": rows_after(os.path.join(folder, f"{res}.csv"), num("since")),
+            "gaps": rows_after(os.path.join(folder, "gaps.csv"), num("gaps_since"))
+            if os.path.exists(os.path.join(folder, "gaps.csv"))
+            else "",
+            "events": events(
+                data,
+                folder,
+                (info["meta"].get("booted") or info["first"]) - 60,
+                end,
+                info["current"],
+            ),
+            "modes": modes(folder, info["first"]),
+            # The mode set now, for the running boot: the last of `modes` once the collector
+            # follows.
+            "mode": read_mode() if info["current"] else None,
+        }
+    )
     return info
 
 
@@ -303,23 +329,45 @@ def main():
         prog="gui refresh_stats",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Show how regularly the screen is refreshed, as a page in the browser.\n"
-                    "With a mode, set when that is recorded in the background instead.",
-        epilog="modes, for this machine, from now on until another is set (now: " + read_mode() + "):\n"
-               "  always      Record all the time. A frame is drawn at every refresh for it, so the\n"
-               "              graphics card never idles: that costs power on a still screen.\n"
-               "  efficient   Record only while the machine is in use: there was input in the last\n"
-               "              second, or an app keeps the screen awake (a video). Costs nothing\n"
-               "              while it is idle with a still screen, which then isn't recorded.\n"
-               "  off         Don't record. Sleeps and hibernations still are.\n\n"
-               "More in `man gui-refresh_stats`.")
-    p.add_argument("mode", nargs="?", choices=list(MODES), metavar="always|efficient|off",
-                   help="set when the recording is made, and exit (see below)")
-    p.add_argument("--local", action="store_true",
-                   help="serve the page from this command until Ctrl+C, not at http://refresh_stats.localhost")
-    p.add_argument("--port", type=int, default=0, help="with --local: port on 127.0.0.1 (default: any free one)")
-    p.add_argument("--dir", default=DATA, help="the recordings (default: ~/.cache/refresh_stats; another implies --local)")
+        "With a mode, set when that is recorded in the background instead.",
+        epilog="modes, for this machine, from now on until another is set (now: "
+        + read_mode()
+        + "):\n"
+        "  always      Record all the time. A frame is drawn at every refresh for it, so the\n"
+        "              graphics card never idles: that costs power on a still screen.\n"
+        "  efficient   Record only while the machine is in use: there was input in the last\n"
+        "              second, or an app keeps the screen awake (a video). Costs nothing\n"
+        "              while it is idle with a still screen, which then isn't recorded.\n"
+        "  off         Don't record. Sleeps and hibernations still are.\n\n"
+        "More in `man gui-refresh_stats`.",
+    )
+    p.add_argument(
+        "mode",
+        nargs="?",
+        choices=list(MODES),
+        metavar="always|efficient|off",
+        help="set when the recording is made, and exit (see below)",
+    )
+    p.add_argument(
+        "--local",
+        action="store_true",
+        help="serve the page from this command until Ctrl+C, not at http://refresh_stats.localhost",
+    )
+    p.add_argument(
+        "--port",
+        type=int,
+        default=0,
+        help="with --local: port on 127.0.0.1 (default: any free one)",
+    )
+    p.add_argument(
+        "--dir",
+        default=DATA,
+        help="the recordings (default: ~/.cache/refresh_stats; another implies --local)",
+    )
     p.add_argument("--no-browser", action="store_true", help="only print the address")
-    p.add_argument("--dump", action="store_true", help="print the boots and their totals as JSON and exit")
+    p.add_argument(
+        "--dump", action="store_true", help="print the boots and their totals as JSON and exit"
+    )
     args = p.parse_args()
 
     if args.mode:

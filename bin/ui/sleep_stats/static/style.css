@@ -1,24 +1,73 @@
 /* What only the sleep stats page needs, on top of ../../theme.css. */
-.predictions { display: flex; flex-direction: column; gap: 8px; }
+.predictions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 
 /* Fit parameters */
-.fit { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 4px 0 10px; }
-.fit .param .label { color: var(--text-2); font-size: 12.5px; }
-.fit .param .value { font-size: 24px; font-weight: 600; }
-.fit .param .value small { font-size: 14px; font-weight: 400; color: var(--text-2); }
-.fit .param .eq { color: var(--muted); font-size: 12.5px; }
-.fit .stats { flex-basis: 100%; color: var(--muted); font-size: 12.5px; }
-
+.fit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 4px 0 10px;
+}
+.fit .param .label {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.fit .param .value {
+  font-size: 24px;
+  font-weight: 600;
+}
+.fit .param .value small {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+.fit .param .eq {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.fit .stats {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12.5px;
+}
 
 /* Slider under suspend-then-hibernate */
-.slider { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; margin-top: 12px; }
-.slider label { color: var(--text-2); }
-.slider input { width: 100%; accent-color: var(--hibernate); margin: 0; }
-.slider output { font-weight: 600; min-width: 6.5em; text-align: right; font-variant-numeric: tabular-nums; }
-
+.slider {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  margin-top: 12px;
+}
+.slider label {
+  color: var(--text-2);
+}
+.slider input {
+  width: 100%;
+  accent-color: var(--hibernate);
+  margin: 0;
+}
+.slider output {
+  font-weight: 600;
+  min-width: 6.5em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 
 /* Battery */
-.tile.hero { grid-column: span 2; }
-.tile.hero .value { font-size: 34px; }
+.tile.hero {
+  grid-column: span 2;
+}
+.tile.hero .value {
+  font-size: 34px;
+}
 
-td.woke { white-space: normal; min-width: 240px; color: var(--muted); }
+td.woke {
+  white-space: normal;
+  min-width: 240px;
+  color: var(--muted);
+}

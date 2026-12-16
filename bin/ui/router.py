@@ -59,7 +59,10 @@ def tools():
     """The tools: for each name the file it is started with, as ../gui finds it."""
     found = {}
     for name in sorted(os.listdir(HERE)):
-        for entry in (os.path.join(HERE, name, name + ".py"), os.path.join(HERE, name, "server.py")):
+        for entry in (
+            os.path.join(HERE, name, name + ".py"),
+            os.path.join(HERE, name, "server.py"),
+        ):
             if os.path.isfile(entry):
                 found[name] = entry
                 break
@@ -92,30 +95,47 @@ def listed():
         if missing(entry):
             continue
         head = "\n".join(read(entry).splitlines()[:40])
-        title = re.search(r"<title>(.*?)</title>", read(os.path.join(HERE, name, "static", "index.html")), re.S)
+        title = re.search(
+            r"<title>(.*?)</title>", read(os.path.join(HERE, name, "static", "index.html")), re.S
+        )
         title = html.unescape(title[1].strip()) if title else name
         about = re.search(r"^# gui: *(.*)$", head, re.M)
         about = about[1].strip() if about else ""
         if about.lower().startswith(title.lower() + ":"):  # (not the title again)
-            about = about[len(title) + 1:].strip()
-        out.append((name, " ".join(w[:1].upper() + w[1:] for w in title.split()), about[:1].upper() + about[1:]))
+            about = about[len(title) + 1 :].strip()
+        out.append(
+            (
+                name,
+                " ".join(w[:1].upper() + w[1:] for w in title.split()),
+                about[:1].upper() + about[1:],
+            )
+        )
     out += [(name, title, about) for name, (title, about, _) in PAGES.items()]
-    return sorted(out, key=lambda page: (ORDER.index(page[0]) if page[0] in ORDER else len(ORDER), page[0]))
+    return sorted(
+        out, key=lambda page: (ORDER.index(page[0]) if page[0] in ORDER else len(ORDER), page[0])
+    )
 
 
 def home_page(port):
     """The list's page: index.html with a button for each page, which links to it (on the port
     that this was asked on, if not the usual one)."""
     links = "".join(
-        f'    <a class="go" href="http://{html.escape(name)}.localhost{port}/" data-tip="{html.escape(about)}">'
-        f'<span>{html.escape(title)}</span></a>\n'
-        for name, title, about in listed())
+        f'    <a class="go" href="http://{html.escape(name)}.localhost{port}/" '
+        f'data-tip="{html.escape(about)}">'
+        f"<span>{html.escape(title)}</span></a>\n"
+        for name, title, about in listed()
+    )
     return read(FILES["/"][0]).replace("<!-- tools -->\n", links).encode()
 
 
 def reply(conn, status, body, content_type="text/plain; charset=utf-8", headers=()):
-    head = [f"HTTP/1.1 {status}", f"Content-Type: {content_type}", f"Content-Length: {len(body)}",
-            "Connection: close", *headers]
+    head = [
+        f"HTTP/1.1 {status}",
+        f"Content-Type: {content_type}",
+        f"Content-Length: {len(body)}",
+        "Connection: close",
+        *headers,
+    ]
     conn.sendall("\r\n".join(head).encode() + b"\r\n\r\n" + body)
 
 
@@ -137,9 +157,18 @@ def answer_home(conn, lines, port):
         return reply(conn, "404 Not Found", b"Not found\n")
     tag = f'"{zlib.crc32(body):x}"'
     headers = ["Cache-Control: no-cache", f"ETag: {tag}"]
-    asked = next((l.split(":", 1)[1].strip() for l in lines[1:] if l.lower().startswith("if-none-match:")), None)
+    asked = next(
+        (l.split(":", 1)[1].strip() for l in lines[1:] if l.lower().startswith("if-none-match:")),
+        None,
+    )
     if asked == tag:
-        return conn.sendall(("HTTP/1.1 304 Not Modified\r\nConnection: close\r\n" + "\r\n".join(headers) + "\r\n\r\n").encode())
+        return conn.sendall(
+            (
+                "HTTP/1.1 304 Not Modified\r\nConnection: close\r\n"
+                + "\r\n".join(headers)
+                + "\r\n\r\n"
+            ).encode()
+        )
     reply(conn, "200 OK", b"" if method == "HEAD" else body, content_type, headers)
 
 
@@ -157,8 +186,12 @@ def tool_socket(name):
                 raise
         # Its socket isn't there yet (the first time since login), or was given up.
         try:
-            subprocess.run(["systemctl", "--user", "start", f"gui@{name}.socket"], timeout=20,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(
+                ["systemctl", "--user", "start", f"gui@{name}.socket"],
+                timeout=20,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         except subprocess.SubprocessError as e:
             raise OSError(str(e)) from e
 
@@ -196,13 +229,20 @@ def handle(conn):
             head += data
         conn.settimeout(None)
         lines = head.split(b"\r\n\r\n")[0].decode("latin-1").split("\r\n")
-        host = next((l.split(":", 1)[1].strip().lower() for l in lines[1:] if l.lower().startswith("host:")), "")
+        host = next(
+            (
+                l.split(":", 1)[1].strip().lower()
+                for l in lines[1:]
+                if l.lower().startswith("host:")
+            ),
+            "",
+        )
         name = serve.host_name(host)
-        port = host[len(name):] if re.fullmatch(r":\d+", host[len(name):]) else ""
+        port = host[len(name) :] if re.fullmatch(r":\d+", host[len(name) :]) else ""
         if name in ("localhost", "127.0.0.1", "[::1]"):
             name = "gui"
         elif name.endswith(".localhost"):
-            name = name[:-len(".localhost")]
+            name = name[: -len(".localhost")]
         else:
             return reply(conn, "403 Forbidden", b"Only for the pages at .localhost\n")
         if name == "gui":
@@ -214,15 +254,28 @@ def handle(conn):
             elif re.fullmatch(r"[a-z0-9_-]+", name) and name in tools():
                 lacks = missing(tools()[name])
                 if lacks:
-                    return reply(conn, "404 Not Found",
-                                 f"gui {name} has nothing to show on this machine: there is no {lacks}\n".encode())
+                    return reply(
+                        conn,
+                        "404 Not Found",
+                        (
+                            f"gui {name} has nothing to show on this machine: there is no {lacks}\n"
+                        ).encode(),
+                    )
                 to = tool_socket(name)
             else:
-                return reply(conn, "404 Not Found",
-                             f"No page called {name}. The pages are listed at http://gui.localhost{port}/\n".encode())
+                return reply(
+                    conn,
+                    "404 Not Found",
+                    (
+                        f"No page called {name}. "
+                        f"The pages are listed at http://gui.localhost{port}/\n"
+                    ).encode(),
+                )
         except OSError as e:
             what = PAGES[name][0] if name in PAGES else f"gui {name}"
-            return reply(conn, "502 Bad Gateway", f"{what} doesn't answer ({e.strerror or e}).\n".encode())
+            return reply(
+                conn, "502 Bad Gateway", f"{what} doesn't answer ({e.strerror or e}).\n".encode()
+            )
         to.sendall(head)
         pipe(conn, to)
     except OSError:
@@ -237,9 +290,14 @@ def main():
     p = argparse.ArgumentParser(
         prog="router.py",
         description="Serve the gui tools' pages by name, at http://NAME.localhost. Started by "
-                    "the user unit gui-router.socket, see `gui help`.")
-    p.add_argument("--port", type=int, default=8380,
-                   help="without systemd: the port on 127.0.0.1 to listen on (default: %(default)s)")
+        "the user unit gui-router.socket, see `gui help`.",
+    )
+    p.add_argument(
+        "--port",
+        type=int,
+        default=8380,
+        help="without systemd: the port on 127.0.0.1 to listen on (default: %(default)s)",
+    )
     args = p.parse_args()
     sock = serve.activated()
     idle = serve.IDLE if sock else None

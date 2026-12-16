@@ -1,6 +1,7 @@
 /* The default theme of the web pages that the dotfiles' scripts show (gui sleep_stats,
-   gui refresh_stats, gui scan_image, and the list of them at http://gui.localhost): dark, with cards on a near-black page. A page links this
-   file first, then its own style.css with what only it needs. See "Web pages" in the repo's
+   gui refresh_stats, gui scan_image, and the list of them at http://gui.localhost): dark, with
+   cards on a near-black page. A page links this file first, then its own style.css with what only
+   it needs. See "Web pages" in the repo's
    CLAUDE.md. */
 :root {
   color-scheme: dark;
@@ -12,7 +13,7 @@
   --muted: #898781;
   --grid: #2c2c2a;
   --axis: #383835;
-  --border: rgba(255, 255, 255, 0.10);
+  --border: rgba(255, 255, 255, 0.1);
   /* Categorical colours, for series and kinds of things. A page names its own after these. */
   --cat-1: #3987e5;
   --cat-2: #d95926;
@@ -52,23 +53,52 @@
   --pen-6: #8d5bd6;
   --pen-7: #7a8794;
   --pen-8: #ffffff;
-  /* (The mouse over something whose look is set by a click on it: a pencil, its tip the hot spot.) */
-  --cursor-pencil: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M2.500 19.500l1.200-4.700L14.900 3.600a1.700 1.700 0 0 1 2.400 0l1.100 1.100a1.700 1.700 0 0 1 0 2.400L7.200 18.300z' fill='%23111111' stroke='%23f2f2f2' stroke-width='1.300' stroke-linejoin='round'/%3E%3Cpath d='M13.200 5.300l3.500 3.500M3.700 14.800l3.500 3.500' fill='none' stroke='%23f2f2f2' stroke-width='1.300'/%3E%3C/svg%3E") 2 20;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* (The mouse over something whose look is set by a click on it: a pencil, its tip the hot spot.)
+     */
+  --cursor-pencil: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M2.500 19.500l1.200-4.700L14.900 3.600a1.700 1.700 0 0 1 2.400 0l1.100 1.100a1.700 1.700 0 0 1 0 2.400L7.200 18.300z' fill='%23111111' stroke='%23f2f2f2' stroke-width='1.300' stroke-linejoin='round'/%3E%3Cpath d='M13.200 5.300l3.500 3.500M3.700 14.800l3.500 3.500' fill='none' stroke='%23f2f2f2' stroke-width='1.300'/%3E%3C/svg%3E")
+    2 20;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 /* Thin scrollbars: a rounded thumb on no track. */
-* { scrollbar-width: thin; scrollbar-color: var(--axis) transparent; }
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--axis) transparent;
+}
 /* Where the scrollbar's parts can be styled (Chromium, WebKit), do that instead: only there can
    the arrow buttons at its ends be left out. */
 @supports selector(::-webkit-scrollbar) {
-  * { scrollbar-width: auto; scrollbar-color: auto; }
-  ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: var(--axis); border-radius: 4px; }
-  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
-  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  * {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--axis);
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--muted);
+  }
+  ::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
 }
 body {
   margin: 0;
@@ -77,89 +107,305 @@ body {
   font-size: 14px;
   line-height: 1.45;
 }
-main, .top { max-width: 1500px; margin: 0 auto; padding: 0 16px; }
-main { display: flex; flex-direction: column; gap: 16px; padding-bottom: 32px; }
+main,
+.top {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 32px;
+}
 
-h1 { font-size: 22px; font-weight: 600; margin: 0; }
-h2 { font-size: 16px; font-weight: 600; margin: 0; }
-h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
-.sub { color: var(--text-2); margin: 2px 0 10px; }
-.meta { color: var(--muted); margin: 4px 0 0; }
-.note { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
-.note b, .readout b { color: var(--text-2); font-weight: 600; }
+h1 {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0;
+}
+h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.sub {
+  color: var(--text-2);
+  margin: 2px 0 10px;
+}
+.meta {
+  color: var(--muted);
+  margin: 4px 0 0;
+}
+.note {
+  color: var(--muted);
+  font-size: 12.5px;
+  margin: 8px 0 0;
+}
+.note b,
+.readout b {
+  color: var(--text-2);
+  font-weight: 600;
+}
 
 .top {
-  display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
-  padding-top: 20px; padding-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-top: 20px;
+  padding-bottom: 16px;
 }
 .banner {
-  max-width: 1468px; margin: 0 auto 16px; padding: 10px 14px; border-radius: 8px;
-  border: 1px solid var(--critical); color: var(--text-1);
+  max-width: 1468px;
+  margin: 0 auto 16px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--critical);
+  color: var(--text-1);
 }
 
 button {
-  font: inherit; font-size: 13px; color: var(--text-1); background: var(--surface-2);
-  border: 1px solid var(--border); border-radius: 6px; padding: 5px 11px; cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-1);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 11px;
+  cursor: pointer;
 }
-button:hover { border-color: rgba(255, 255, 255, 0.25); }
-button:disabled { color: var(--muted); cursor: default; border-color: var(--border); }
-button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 2px;
+button:hover {
+  border-color: rgba(255, 255, 255, 0.25);
 }
-button.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
-button.primary:disabled { opacity: 0.5; }
-button.primary.other { background: var(--accent-2); border-color: var(--accent-2); color: var(--page); }
+button:disabled {
+  color: var(--muted);
+  cursor: default;
+  border-color: var(--border);
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button.primary {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+button.primary:disabled {
+  opacity: 0.5;
+}
+button.primary.other {
+  background: var(--accent-2);
+  border-color: var(--accent-2);
+  color: var(--page);
+}
 /* A button that takes the thing away for good (button.danger) is red, and asks to be pressed
    again before it does (.armed, while it does: filled). */
-button.danger { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 45%, var(--border)); }
-button.danger:hover { border-color: var(--critical); }
-button.danger:disabled { opacity: 0.5; }
-button.danger.armed { background: var(--critical); border-color: var(--critical); color: var(--on-accent); font-weight: 600; }
+button.danger {
+  color: var(--critical);
+  border-color: color-mix(in srgb, var(--critical) 45%, var(--border));
+}
+button.danger:hover {
+  border-color: var(--critical);
+}
+button.danger:disabled {
+  opacity: 0.5;
+}
+button.danger.armed {
+  background: var(--critical);
+  border-color: var(--critical);
+  color: var(--on-accent);
+  font-weight: 600;
+}
 /* A button that is only an icon (what it does is its title). */
-button.icon { display: inline-flex; align-items: center; padding: 5px 6px; }
-.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+button.icon {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 6px;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
 
 /* Form controls */
-select, input[type="number"], input[type="text"] {
-  font: inherit; font-size: 13px; color: var(--text-1); background: var(--surface-2);
-  border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px;
+select,
+input[type="number"],
+input[type="text"] {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-1);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
 }
-select { max-width: 320px; }
-input[type="number"] { font-variant-numeric: tabular-nums; }
-input[type="range"], input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
+select {
+  max-width: 320px;
+}
+input[type="number"] {
+  font-variant-numeric: tabular-nums;
+}
+input[type="range"],
+input[type="radio"],
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
 input[type="color"] {
-  width: 30px; height: 24px; padding: 0; background: none; cursor: pointer;
-  border: 1px solid var(--border); border-radius: 6px;
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 /* The controls at the right of the page's top line. */
-.controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; color: var(--text-2); font-size: 13px; }
-.controls label, .choices label, .check { display: inline-flex; align-items: center; gap: 6px; }
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 16px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.controls label,
+.choices label,
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 /* A setting: its name and value in a line, a slider (or choices) below, then a note. */
-.field { margin-top: 12px; }
-.field-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; }
-.field-head input[type="number"] { width: 84px; padding: 2px 6px; text-align: right; }
+.field {
+  margin-top: 12px;
+}
+.field-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.field-head input[type="number"] {
+  width: 84px;
+  padding: 2px 6px;
+  text-align: right;
+}
 /* (A number box has no arrows to step it with: it is typed into, or set with its slider.) */
-input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
-input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.field input[type="range"] { display: block; width: 100%; margin: 6px 0 0; }
-.field .note { margin-top: 4px; }
-.choices { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; font-size: 13px; }
-.check { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.field input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 6px 0 0;
+}
+.field .note {
+  margin-top: 4px;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.check {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
 /* A list of things to pick from or remove. */
-.list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
 /* (No gap between two entries: the mouse is always on one of them.) */
-.list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 4px 3px 8px; border-radius: 6px; color: var(--text-2); }
-.list li:first-child { padding-top: 2px; }
-.list li:last-child { padding-bottom: 2px; }
-.list li:hover, .list li.hover { background: var(--surface-2); }
-.list li.picked { background: var(--surface-2); color: var(--text-1); box-shadow: inset 3px 0 0 var(--accent); }
-.list li.none { color: var(--muted); padding-left: 0; background: none; }
-.list li button { padding: 0 7px; }
+.list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 3px 8px;
+  border-radius: 6px;
+  color: var(--text-2);
+}
+.list li:first-child {
+  padding-top: 2px;
+}
+.list li:last-child {
+  padding-bottom: 2px;
+}
+.list li:hover,
+.list li.hover {
+  background: var(--surface-2);
+}
+.list li.picked {
+  background: var(--surface-2);
+  color: var(--text-1);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.list li.none {
+  color: var(--muted);
+  padding-left: 0;
+  background: none;
+}
+.list li button {
+  padding: 0 7px;
+}
 /* Colours to pick from: a button each, its colour in --c; the one chosen is pressed. */
-.swatches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.swatch { width: 26px; height: 26px; padding: 0; border-radius: 50%; background: var(--c); border-color: var(--muted); }
-.swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
-.swatch-edit { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.swatch {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--c);
+  border-color: var(--muted);
+}
+.swatch[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.swatch-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
 
 /* A question that the page asks (a <dialog class="dialog">, opened as a modal one): in the
    middle of the window, with the page behind it blurred as behind a pane of glass. Its title
@@ -169,278 +415,910 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
    for each way, with an icon: those that do something filled (.primary, .primary.other). */
 dialog.dialog {
   /* (As wide as its buttons need in one line, if that is more: its text does not widen it.) */
-  width: fit-content; min-width: min(440px, calc(100vw - 72px)); max-width: calc(100vw - 72px);
-  padding: 20px; color: var(--text-1);
+  width: fit-content;
+  min-width: min(440px, calc(100vw - 72px));
+  max-width: calc(100vw - 72px);
+  padding: 20px;
+  color: var(--text-1);
   background: color-mix(in srgb, var(--surface) 88%, transparent);
-  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(18px);
 }
 /* (A dialog with nothing in it to focus is focused itself, as a whole: no ring around it.) */
-dialog.dialog:focus-visible { outline: none; }
-dialog.dialog::backdrop { background: rgba(0, 0, 0, 0.35); backdrop-filter: blur(9px) saturate(1.15); }
-dialog.dialog[open] { animation: dialog-in 0.14s ease-out; }
-@keyframes dialog-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
-@media (prefers-reduced-motion: reduce) { dialog.dialog[open] { animation: none; } }
-.dialog h2 { display: flex; align-items: center; gap: 8px; }
-.dialog h2 svg { flex: none; color: var(--accent); }
-.dialog .ask { display: grid; gap: 6px; margin-top: 14px; font-size: 13px; color: var(--text-2); }
-.dialog .ask input { width: 100%; padding: 7px 10px; font-size: 14px; }
-.dialog .note.problem { color: var(--critical); min-height: 1.4em; margin-top: 6px; }
-.dialog .say { margin: 14px 0 4px; font-size: 14px; line-height: 1.45; color: var(--text-2); }
+dialog.dialog:focus-visible {
+  outline: none;
+}
+dialog.dialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(9px) saturate(1.15);
+}
+dialog.dialog[open] {
+  animation: dialog-in 0.14s ease-out;
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.dialog[open] {
+    animation: none;
+  }
+}
+.dialog h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dialog h2 svg {
+  flex: none;
+  color: var(--accent);
+}
+.dialog .ask {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.dialog .ask input {
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 14px;
+}
+.dialog .note.problem {
+  color: var(--critical);
+  min-height: 1.4em;
+  margin-top: 6px;
+}
+.dialog .say {
+  margin: 14px 0 4px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
 /* (What it is about, if that is several things: a .list of them, which scrolls. What the one
    pointed at looks like shows beside the dialog, in an .aside: a panel as high as the dialog
    and as wide as its picture, to the right of it.) */
-dialog.dialog:has(.aside) { overflow: visible; }
-.dialog .aside {
-  position: absolute; left: calc(100% + 12px); top: -1px; bottom: -1px; box-sizing: border-box;
-  padding: 10px; display: grid; place-items: center; pointer-events: none;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 14px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6); backdrop-filter: blur(18px);
+dialog.dialog:has(.aside) {
+  overflow: visible;
 }
-.dialog .aside[hidden] { display: none; }
+.dialog .aside {
+  position: absolute;
+  left: calc(100% + 12px);
+  top: -1px;
+  bottom: -1px;
+  box-sizing: border-box;
+  padding: 10px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(18px);
+}
+.dialog .aside[hidden] {
+  display: none;
+}
 /* (The page sizes the picture: as high as the panel has room, no wider than the window has.) */
-.dialog .aside img { display: block; border-radius: 6px; }
-.dialog .list { max-height: 40vh; overflow-y: auto; margin: 8px 0 4px; }
-.dialog .list li { padding: 4px 8px; }
-.dialog .list li:first-child { padding-top: 3px; }
-.dialog .list li:last-child { padding-bottom: 3px; }
-.dialog .say, .dialog .ask, .dialog .note, .dialog .list { box-sizing: border-box; width: 0; min-width: 100%; }
-.dialog .buttons { justify-content: flex-end; margin-top: 12px; }
-.dialog .buttons button { white-space: nowrap; }
-.dialog .buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 84px; padding: 6px 14px; }
-.dialog .buttons svg { flex: none; }
+.dialog .aside img {
+  display: block;
+  border-radius: 6px;
+}
+.dialog .list {
+  max-height: 40vh;
+  overflow-y: auto;
+  margin: 8px 0 4px;
+}
+.dialog .list li {
+  padding: 4px 8px;
+}
+.dialog .list li:first-child {
+  padding-top: 3px;
+}
+.dialog .list li:last-child {
+  padding-bottom: 3px;
+}
+.dialog .say,
+.dialog .ask,
+.dialog .note,
+.dialog .list {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+}
+.dialog .buttons {
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.dialog .buttons button {
+  white-space: nowrap;
+}
+.dialog .buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 84px;
+  padding: 6px 14px;
+}
+.dialog .buttons svg {
+  flex: none;
+}
 
 /* The menu of a right-click, at the mouse: what can be done with the thing there, each with an
    icon (.danger: it takes the thing away). A right-click by itself changes nothing. */
 .menu {
-  position: fixed; z-index: 20; min-width: 170px; padding: 4px; font-size: 13px;
-  background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
+  position: fixed;
+  z-index: 20;
+  min-width: 170px;
+  padding: 4px;
+  font-size: 13px;
+  background: var(--surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
 }
-.menu[hidden] { display: none; }
-.menu button {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 14px 6px 8px;
-  border: 0; border-radius: 5px; background: none; color: var(--text-2); text-align: left;
+.menu[hidden] {
+  display: none;
 }
-.menu button:hover, .menu button:focus-visible { background: var(--surface); color: var(--text-1); outline: none; }
-.menu button.danger, .menu button.danger:hover { color: var(--critical); border: 0; }
-.menu svg { flex: none; }
-/* An item to tick has a check mark, which shows while it is ticked, before its icon if it has one; a line (hr)
-   parts groups of items */
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 14px 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-2);
+  text-align: left;
+}
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--surface);
+  color: var(--text-1);
+  outline: none;
+}
+.menu button.danger,
+.menu button.danger:hover {
+  color: var(--critical);
+  border: 0;
+}
+.menu svg {
+  flex: none;
+}
+/* An item to tick has a check mark, which shows while it is ticked, before its icon if it has
+   one; a line (hr) parts groups of items */
 /* (Not the .check of a form, which stands off from what is above it.) */
-.menu svg.check { margin: 0; }
-.menu button[aria-checked="false"] svg.check { visibility: hidden; }
-.menu button[aria-checked="true"] { color: var(--text-1); }
-.menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 6px; }
-/* (An item that folds out, a .sub: an arrow at its right, and its own items in a .menu beside it.) */
-.menu button .more { margin-left: auto; padding-left: 10px; box-sizing: content-box; color: var(--muted); visibility: visible; }
-.menu button.sub { margin: 0; }
-.menu button.sub.open { background: var(--surface); color: var(--text-1); }
+.menu svg.check {
+  margin: 0;
+}
+.menu button[aria-checked="false"] svg.check {
+  visibility: hidden;
+}
+.menu button[aria-checked="true"] {
+  color: var(--text-1);
+}
+.menu hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 4px 6px;
+}
+/* (An item that folds out, a .sub: an arrow at its right, and its own items in a .menu beside it.)
+   */
+.menu button .more {
+  margin-left: auto;
+  padding-left: 10px;
+  box-sizing: content-box;
+  color: var(--muted);
+  visibility: visible;
+}
+.menu button.sub {
+  margin: 0;
+}
+.menu button.sub.open {
+  background: var(--surface);
+  color: var(--text-1);
+}
 /* The menus of a tool, after its title, as a program's menu bar has them: each a button that
    opens a .menu under it */
-.menubar { display: flex; flex: none; gap: 2px; }
-.menubar button { border-color: transparent; background: none; color: var(--text-2); padding: 4px 10px; }
-.menubar button:hover, .menubar button[aria-expanded="true"] { background: var(--surface-2); color: var(--text-1); border-color: transparent; }
+.menubar {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.menubar button {
+  border-color: transparent;
+  background: none;
+  color: var(--text-2);
+  padding: 4px 10px;
+}
+.menubar button:hover,
+.menubar button[aria-expanded="true"] {
+  background: var(--surface-2);
+  color: var(--text-1);
+  border-color: transparent;
+}
 
 /* A choice among things with an icon each: a button that shows the one chosen, and opens the
    list of them below it. */
-.dropdown { position: relative; display: inline-block; }
-.dropdown > button, .dropdown li { display: flex; align-items: center; gap: 8px; }
-.dropdown svg { flex: none; }
-.dropdown > button svg:last-child { color: var(--muted); margin-left: 2px; }
+.dropdown {
+  position: relative;
+  display: inline-block;
+}
+.dropdown > button,
+.dropdown li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dropdown svg {
+  flex: none;
+}
+.dropdown > button svg:last-child {
+  color: var(--muted);
+  margin-left: 2px;
+}
 .dropdown ul {
-  position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; min-width: 100%; margin: 0;
-  padding: 4px; list-style: none; font-size: 13px;
-  background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  font-size: 13px;
+  background: var(--surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
 }
-.dropdown ul[hidden] { display: none; }
+.dropdown ul[hidden] {
+  display: none;
+}
 /* (One with more entries than show at once, .long: no scrollbar, it follows the mouse, ui.js.
    And a dialog does not cut off the list of a dropdown in it, nor get a scrollbar from it.) */
-.dropdown ul.long { overflow: hidden; }
-dialog.dialog:has(.dropdown ul:not([hidden])) { overflow: visible; }
-.dropdown li { padding: 5px 12px 5px 8px; border-radius: 5px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
-.dropdown li:hover, .dropdown li:focus-visible { background: var(--surface); color: var(--text-1); outline: none; }
-.dropdown li[aria-selected="true"] { color: var(--text-1); font-weight: 600; }
+.dropdown ul.long {
+  overflow: hidden;
+}
+dialog.dialog:has(.dropdown ul:not([hidden])) {
+  overflow: visible;
+}
+.dropdown li {
+  padding: 5px 12px 5px 8px;
+  border-radius: 5px;
+  color: var(--text-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dropdown li:hover,
+.dropdown li:focus-visible {
+  background: var(--surface);
+  color: var(--text-1);
+  outline: none;
+}
+.dropdown li[aria-selected="true"] {
+  color: var(--text-1);
+  font-weight: 600;
+}
 /* Its button can say what the
    choice is of, before the one chosen (.lead). A line parts items that are not of the choice
    (a li with the role separator) from it: one of those to tick has aria-checked. */
-.dropdown > button .lead { color: var(--text-2); }
-.dropdown li[role="separator"] { height: 0; padding: 0; margin: 4px 6px; border-top: 1px solid var(--border); border-radius: 0; cursor: default; }
-.dropdown li[aria-checked="true"] { color: var(--text-1); font-weight: 600; }
-.dropdown li.danger, .dropdown li.danger:hover { color: var(--critical); }
+.dropdown > button .lead {
+  color: var(--text-2);
+}
+.dropdown li[role="separator"] {
+  height: 0;
+  padding: 0;
+  margin: 4px 6px;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  cursor: default;
+}
+.dropdown li[aria-checked="true"] {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.dropdown li.danger,
+.dropdown li.danger:hover {
+  color: var(--critical);
+}
 /* (One that can be taken away has a cross at its right for that.) */
-.dropdown li button.remove { margin-left: auto; display: inline-flex; padding: 2px; border-color: transparent; background: none; color: var(--muted); }
-.dropdown li button.remove:hover { color: var(--critical); background: var(--surface-2); }
+.dropdown li button.remove {
+  margin-left: auto;
+  display: inline-flex;
+  padding: 2px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.dropdown li button.remove:hover {
+  color: var(--critical);
+  background: var(--surface-2);
+}
 
 .card {
-  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
-  padding: 16px; min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  min-width: 0;
 }
-.row { display: grid; gap: 16px; }
-.row.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); }
-.row.three { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.row {
+  display: grid;
+  gap: 16px;
+}
+.row.two {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+}
+.row.three {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
 .row-head {
-  display: flex; justify-content: space-between; align-items: flex-end; gap: 12px;
-  flex-wrap: wrap; margin-bottom: 4px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
 }
 
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; }
-.seg button { border: 0; border-radius: 0; background: transparent; color: var(--text-2); }
-.seg > :first-child { border-radius: 6px 0 0 6px; }
-.seg > :last-child { border-radius: 0 6px 6px 0; }
-.seg > * + button { border-left: 1px solid var(--border); }
-.seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--text-1); font-weight: 600; }
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.seg button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-2);
+}
+.seg > :first-child {
+  border-radius: 6px 0 0 6px;
+}
+.seg > :last-child {
+  border-radius: 0 6px 6px 0;
+}
+.seg > * + button {
+  border-left: 1px solid var(--border);
+}
+.seg button[aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-weight: 600;
+}
 /* A button is as wide as its label is in bold (the label again, in data-label), so that the
    group keeps its width whichever one is pressed. */
-.seg button[data-label] { display: inline-grid; justify-items: center; }
+.seg button[data-label] {
+  display: inline-grid;
+  justify-items: center;
+}
 /* ... and an icon before its label. */
-.seg button[data-label]:has(> svg) { grid-template-columns: auto auto; align-items: center; column-gap: 6px; }
-.seg button[data-label]:has(> svg)::after { grid-column: 2; }
-.seg button[data-label]::after { content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
+.seg button[data-label]:has(> svg) {
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: 6px;
+}
+.seg button[data-label]:has(> svg)::after {
+  grid-column: 2;
+}
+.seg button[data-label]::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+}
 /* A button of the group can have a .dropdown after it, for how it does what it does: only an
    icon and the arrow, joined to the button (and lit with it: .on). */
-.seg .dropdown { display: flex; }
-.seg .dropdown > button { padding: 5px 7px 5px 0; gap: 2px; }
+.seg .dropdown {
+  display: flex;
+}
+.seg .dropdown > button {
+  padding: 5px 7px 5px 0;
+  gap: 2px;
+}
 /* (One with only the arrow stands nearer to it.) */
-.seg button:has(+ .dropdown > button > svg:only-child) { padding-right: 4px; }
-.seg .dropdown.on > button { background: var(--surface-2); color: var(--text-1); }
+.seg button:has(+ .dropdown > button > svg:only-child) {
+  padding-right: 4px;
+}
+.seg .dropdown.on > button {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
 /* Its icon is dimmer than the button's own. */
-.seg .dropdown > button svg { color: var(--muted); }
+.seg .dropdown > button svg {
+  color: var(--muted);
+}
 
-.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--text-2); font-size: 12.5px; margin-bottom: 4px; }
-.legend span { display: inline-flex; align-items: center; gap: 6px; }
-.key-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
-.key-ring { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); }
-.key-line { width: 16px; height: 2px; border-radius: 1px; background: var(--c); }
-.key-band { width: 12px; height: 10px; border-radius: 2px; background: var(--c); }
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  margin-bottom: 4px;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.key-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.key-ring {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+}
+.key-line {
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--c);
+}
+.key-band {
+  width: 12px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--c);
+}
 
 /* Charts */
-.plot { height: var(--h); position: relative; }
-.plot svg { display: block; overflow: visible; }
-.plot .empty { color: var(--muted); display: grid; place-items: center; height: 100%; }
-svg .grid { stroke: var(--grid); stroke-width: 1; }
-svg .base { stroke: var(--axis); stroke-width: 1; }
-svg .tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-svg .unit { fill: var(--muted); font-size: 11px; font-weight: 600; }
-svg .end-label { fill: var(--text-2); font-size: 12px; font-weight: 600; }
-svg .marker-label { fill: var(--text-2); font-size: 11px; }
-svg .cross { stroke: var(--text-2); stroke-width: 1; }
+.plot {
+  height: var(--h);
+  position: relative;
+}
+.plot svg {
+  display: block;
+  overflow: visible;
+}
+.plot .empty {
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+svg .grid {
+  stroke: var(--grid);
+  stroke-width: 1;
+}
+svg .base {
+  stroke: var(--axis);
+  stroke-width: 1;
+}
+svg .tick {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+svg .unit {
+  fill: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+svg .end-label {
+  fill: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+svg .marker-label {
+  fill: var(--text-2);
+  font-size: 11px;
+}
+svg .cross {
+  stroke: var(--text-2);
+  stroke-width: 1;
+}
 
-.readout { color: var(--text-2); margin: 8px 0 0; font-size: 13px; }
+.readout {
+  color: var(--text-2);
+  margin: 8px 0 0;
+  font-size: 13px;
+}
 
 /* Tiles: a figure with its label and a detail line */
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 12px; margin-top: 12px; }
-.tile { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
-.tile .label { color: var(--text-2); font-size: 12.5px; }
-.tile .value { font-size: 20px; font-weight: 600; }
-.tile .detail { color: var(--muted); font-size: 12.5px; }
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.tile {
+  background: var(--surface-2);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.tile .label {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.tile .value {
+  font-size: 20px;
+  font-weight: 600;
+}
+.tile .detail {
+  color: var(--muted);
+  font-size: 12.5px;
+}
 
 /* Table */
-.table summary { cursor: pointer; font-weight: 600; }
-.scroll { overflow-x: auto; margin-top: 12px; }
-table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--grid); white-space: nowrap; }
-th { color: var(--text-2); font-weight: 600; }
-td.num, th.num { text-align: right; }
-td.dim { color: var(--muted); }
-.tag { display: inline-flex; align-items: center; gap: 6px; }
+.table summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.scroll {
+  overflow-x: auto;
+  margin-top: 12px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  text-align: left;
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid var(--grid);
+  white-space: nowrap;
+}
+th {
+  color: var(--text-2);
+  font-weight: 600;
+}
+td.num,
+th.num {
+  text-align: right;
+}
+td.dim {
+  color: var(--muted);
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 
 /* A tool: a page that fills the window (<body class="tool">), with a side panel of cards
    (.side) next to the work area (.work), which the page lays out. The cards (.cards) scroll on
    their own; the panel's one main action stays in view below them (.foot, where what else is
-   done with the whole thing can stand beside it: save it as another, delete it). What the tool works
-   on can be chosen at the panel's top (.picker: a button as wide as the panel, which names it);
-   the list to choose from (.browse) then takes the place of the cards and of the main action,
+   done with the whole thing can stand beside it: save it as another, delete it). What the tool
+   works on can be chosen at the panel's top (.picker: a button as wide as the panel, which names
+   it); the list to choose from (.browse) then takes the place of the cards and of the main action,
    with a row of its own actions (a .foot too, with a button.primary.other) above it. */
-body.tool { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
-body.tool .top, body.tool main { max-width: none; margin: 0; }
-body.tool .top { align-items: center; padding-top: 14px; padding-bottom: 12px; }
-body.tool main { display: grid; grid-template-columns: var(--side-width, var(--side-default, 348px)) minmax(0, 1fr); gap: 16px; padding-bottom: 16px; min-height: 0; }
+body.tool {
+  height: 100vh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+body.tool .top,
+body.tool main {
+  max-width: none;
+  margin: 0;
+}
+body.tool .top {
+  align-items: center;
+  padding-top: 14px;
+  padding-bottom: 12px;
+}
+body.tool main {
+  display: grid;
+  grid-template-columns: var(--side-width, var(--side-default, 348px)) minmax(0, 1fr);
+  gap: 16px;
+  padding-bottom: 16px;
+  min-height: 0;
+}
 /* (Where the page has it, ui.sideWidth, the gap after the panel is a bar that gives it another
    width (--side-width), dragged; lit as the gaps between a work area's parts are. A page
    can say what width the panel has until then, --side-default: the `fit` of ui.sideWidth.) */
-body.tool main:has(> .side-bar) { position: relative; }
-.side-bar { position: absolute; z-index: 2; width: 16px; cursor: col-resize; touch-action: none; }
-.side-bar::after { content: ""; position: absolute; inset: 6px; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity 0.12s; }
-.side-bar:hover::after, .side-bar.held::after { opacity: 0.8; }
-body:has(.side-bar.held), body:has(.side-bar.held) * { cursor: col-resize !important; user-select: none; }
-.side { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.side > [hidden] { display: none; }
+body.tool main:has(> .side-bar) {
+  position: relative;
+}
+.side-bar {
+  position: absolute;
+  z-index: 2;
+  width: 16px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.side-bar::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.side-bar:hover::after,
+.side-bar.held::after {
+  opacity: 0.8;
+}
+body:has(.side-bar.held),
+body:has(.side-bar.held) * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.side > [hidden] {
+  display: none;
+}
 /* (The cards are as wide as the panel. While there is more of them than fits, which the page
    says with .scrolls, their scrollbar stands clear of them.) */
-.cards { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; padding: 0 0 1px 0; }
-.cards.scrolls { padding-right: 8px; }
+.cards {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 0 1px 0;
+}
+.cards.scrolls {
+  padding-right: 8px;
+}
 /* A faint line (an hr before the cards) parts them from what is above them in the panel (what
    the tool works on, and going from one to another): that is not of the settings. The cards
    and their scrollbar stand clear of it. */
-.side > hr { flex: none; width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--border); }
-.side > hr:has(+ .cards[hidden]) { display: none; }
-.picker > button {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px 8px 14px;
-  font-size: 14px; font-weight: 600; text-align: left; background: var(--surface); border-radius: 10px;
+.side > hr {
+  flex: none;
+  width: 100%;
+  margin: 2px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
-.picker > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.picker > button svg { flex: none; margin-left: auto; color: var(--muted); transition: transform 0.15s; }
+.side > hr:has(+ .cards[hidden]) {
+  display: none;
+}
+.picker > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px 8px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  background: var(--surface);
+  border-radius: 10px;
+}
+.picker > button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker > button svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
 /* A circle before the name (a .state) says whether the thing is as it was last saved (filled) or
    changed since (.changed: a ring). */
-.picker .state { flex: none; box-sizing: border-box; width: 10px; height: 10px; border: 1.5px solid var(--text-2); border-radius: 50%; background: var(--text-2); }
-.picker .state.changed { background: none; }
-.picker .state[hidden] { display: none; }
-.picker > button[aria-expanded="true"] svg { transform: rotate(180deg); }
-.browse {
-  flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+.picker .state {
+  flex: none;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--text-2);
+  border-radius: 50%;
+  background: var(--text-2);
 }
-.browse > .note { margin: 4px 8px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker .state.changed {
+  background: none;
+}
+.picker .state[hidden] {
+  display: none;
+}
+.picker > button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.browse {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.browse > .note {
+  margin: 4px 8px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* (Its list has no scrollbar: the page moves it with the mouse.) */
-.browse ul { flex: 1; min-height: 0; overflow: hidden; margin: 0; padding: 0; list-style: none; font-size: 13px; }
-.browse li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; color: var(--text-2); cursor: pointer; }
-.browse li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.browse li:hover, .browse li:focus-visible { background: var(--surface-2); color: var(--text-1); outline: none; }
-.browse li[aria-selected="true"] { color: var(--text-1); font-weight: 600; }
+.browse ul {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.browse li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.browse li > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browse li:hover,
+.browse li:focus-visible {
+  background: var(--surface-2);
+  color: var(--text-1);
+  outline: none;
+}
+.browse li[aria-selected="true"] {
+  color: var(--text-1);
+  font-weight: 600;
+}
 /* Their scrollbar stands clear of the cards, and is dimmer than elsewhere until pointed at: the
    panel is mostly scrolled with the wheel. */
 @supports selector(::-webkit-scrollbar) {
-  .cards::-webkit-scrollbar-thumb { background: var(--grid); }
-  .cards::-webkit-scrollbar-thumb:hover { background: var(--axis); }
+  .cards::-webkit-scrollbar-thumb {
+    background: var(--grid);
+  }
+  .cards::-webkit-scrollbar-thumb:hover {
+    background: var(--axis);
+  }
 }
 @supports not selector(::-webkit-scrollbar) {
-  .cards { scrollbar-color: var(--grid) transparent; }
+  .cards {
+    scrollbar-color: var(--grid) transparent;
+  }
 }
-.side .card { flex: none; padding: 14px; }
-.side .card > .note:first-of-type { margin-top: 4px; }
-.foot { display: flex; gap: 8px; }
+.side .card {
+  flex: none;
+  padding: 14px;
+}
+.side .card > .note:first-of-type {
+  margin-top: 4px;
+}
+.foot {
+  display: flex;
+  gap: 8px;
+}
 /* (Its buttons are as wide as each other, whatever they say: the main action, and what else
    can be done with the thing beside it.) */
-.foot button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; padding-left: 8px; padding-right: 8px; }
-.foot svg { flex: none; }
+.foot button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.foot svg {
+  flex: none;
+}
 /* (A .dropdown after the action is as wide as what it says.) */
-.foot .dropdown { flex: none; }
-.foot .dropdown > button { height: 100%; gap: 6px; }
-.work { display: grid; gap: 16px; min-width: 0; min-height: 0; }
+.foot .dropdown {
+  flex: none;
+}
+.foot .dropdown > button {
+  height: 100%;
+  gap: 6px;
+}
+.work {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  min-height: 0;
+}
 /* The top line of a tool: at its left a .brand (the title with its logo, the menus, and what
    there is to say, a .meta: one line, cut short, so that a long message moves nothing), at
    its right the .controls, in one line. */
-.brand { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1 1 0; }
-.brand h1 { display: inline-flex; align-items: center; gap: 10px; flex: none; }
-.brand .meta { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.tool .top .controls { flex: none; flex-wrap: nowrap; }
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+.brand h1 {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.brand .meta {
+  margin: 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.tool .top .controls {
+  flex: none;
+  flex-wrap: nowrap;
+}
 /* A card of the work area that shows one thing (a .pane): its title, with an icon, over a
    .stage, which fills the rest of it and holds what the page draws. */
-.pane { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; padding: 12px; }
-.pane h2 { display: flex; align-items: center; gap: 8px; }
-.pane h2 svg { flex: none; color: var(--text-2); }
-.stage { position: relative; background: var(--page); border-radius: 6px; overflow: hidden; min-width: 0; min-height: 0; }
+.pane {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+}
+.pane h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pane h2 svg {
+  flex: none;
+  color: var(--text-2);
+}
+.stage {
+  position: relative;
+  background: var(--page);
+  border-radius: 6px;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
 
 /* A tool's options, in the top line before its tools: one group (a div) for each tool, of which
    the page shows that of the tool in use. A size or other number is an .opt: its name, a short
    slider and a number box. */
-.options { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 14px; }
-.options > div { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 14px; }
-.options > [hidden], .options [hidden], .opt[hidden] { display: none; }
+.options {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px 14px;
+}
+.options > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px 14px;
+}
+.options > [hidden],
+.options [hidden],
+.opt[hidden] {
+  display: none;
+}
 /* In a window too narrow for one line, the options are a line of their own under the tools,
    which is there whether a tool has any or not (so that nothing moves when the tool changes) */
 /* (Where they do not fit on the top line, which the page says with .wrapped, they are a line of
@@ -448,95 +1326,467 @@ body.tool .top .controls { flex: none; flex-wrap: nowrap; }
    makes room for that line, as high as the page says in --options-h, wherever the options of
    any tool need it (.reserve), also for a tool whose options fit: it stays where it is from
    tool to tool.) */
-body.tool .top { position: relative; }
-body.tool .top.stack { flex-wrap: wrap; }
-.top.wrapped .options { position: absolute; top: 100%; left: 380px; right: 16px; min-height: 30px; }
-body.tool:has(.top.reserve) .work { padding-top: calc(var(--options-h, 30px) + 12px); }
-.options .swatches, .options .buttons, .options .readout, .options .check { margin: 0; }
-.options .readout { white-space: nowrap; }
-.options .swatches { flex-wrap: nowrap; }
-.options .swatch { width: 22px; height: 22px; }
-.opt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
-.opt input[type="range"] { width: 96px; margin: 0; }
-.opt input[type="number"] { width: 58px; padding: 2px 6px; text-align: right; }
+body.tool .top {
+  position: relative;
+}
+body.tool .top.stack {
+  flex-wrap: wrap;
+}
+.top.wrapped .options {
+  position: absolute;
+  top: 100%;
+  left: 380px;
+  right: 16px;
+  min-height: 30px;
+}
+body.tool:has(.top.reserve) .work {
+  padding-top: calc(var(--options-h, 30px) + 12px);
+}
+.options .swatches,
+.options .buttons,
+.options .readout,
+.options .check {
+  margin: 0;
+}
+.options .readout {
+  white-space: nowrap;
+}
+.options .swatches {
+  flex-wrap: nowrap;
+}
+.options .swatch {
+  width: 22px;
+  height: 22px;
+}
+.opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.opt input[type="range"] {
+  width: 96px;
+  margin: 0;
+}
+.opt input[type="number"] {
+  width: 58px;
+  padding: 2px 6px;
+  text-align: right;
+}
 
 /* Help that shows when it is pointed at: a small "i" after a title or a name (which a .lbl
    keeps it with), its text in data-tip, which the page shows in #tip */
 .info {
-  flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; padding: 0; margin-left: 6px;
-  border-radius: 50%; border-color: var(--axis); background: transparent; color: var(--muted);
-  cursor: help; vertical-align: 1px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  margin-left: 6px;
+  border-radius: 50%;
+  border-color: var(--axis);
+  background: transparent;
+  color: var(--muted);
+  cursor: help;
+  vertical-align: 1px;
 }
 /* (Its "i" is drawn, a dot over a stem, not a letter of a font: a letter is where its font
    has it, a little off the middle of the circle.) */
 .info::before {
-  content: ""; width: 13px; height: 13px; background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Ccircle cx='6.5' cy='3.6' r='1'/%3E%3Crect x='5.75' y='5.5' width='1.5' height='4.5' rx='.6'/%3E%3C/svg%3E") center / 13px 13px no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Ccircle cx='6.5' cy='3.6' r='1'/%3E%3Crect x='5.75' y='5.5' width='1.5' height='4.5' rx='.6'/%3E%3C/svg%3E") center / 13px 13px no-repeat;
+  content: "";
+  width: 13px;
+  height: 13px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Ccircle cx='6.5' cy='3.6' r='1'/%3E%3Crect x='5.75' y='5.5' width='1.5' height='4.5' rx='.6'/%3E%3C/svg%3E")
+    center / 13px 13px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Ccircle cx='6.5' cy='3.6' r='1'/%3E%3Crect x='5.75' y='5.5' width='1.5' height='4.5' rx='.6'/%3E%3C/svg%3E")
+    center / 13px 13px no-repeat;
 }
-.info:hover, .info:focus-visible { color: var(--text-1); border-color: var(--text-2); }
-.lbl { display: inline-flex; align-items: center; }
+.info:hover,
+.info:focus-visible {
+  color: var(--text-1);
+  border-color: var(--text-2);
+}
+.lbl {
+  display: inline-flex;
+  align-items: center;
+}
 /* Either-or choices of a card, one to a line: the name of each, then its .seg, which start at
    the same place */
 .pairs {
-  display: grid; grid-template-columns: max-content max-content; justify-content: start; align-items: center;
-  gap: 8px 12px; margin-top: 14px; font-size: 13px; color: var(--text-2);
+  display: grid;
+  grid-template-columns: max-content max-content;
+  justify-content: start;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--text-2);
 }
-.pairs > div { display: contents; }
+.pairs > div {
+  display: contents;
+}
 /* (Each toggle is as wide as its own buttons, not as the widest of them.) */
-.pairs .seg { justify-self: start; }
-.pairs .seg button { padding: 3px 10px; }
+.pairs .seg {
+  justify-self: start;
+}
+.pairs .seg button {
+  padding: 3px 10px;
+}
 
 /* (A page can make it a popover, to show over a dialog too: it is still placed by the page,
    and looks the same.) */
 :is(#tip, .tip) {
-  position: fixed; inset: auto; margin: 0; overflow: visible; color: inherit;
-  z-index: 10; pointer-events: none; max-width: 320px;
-  background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
-  padding: 8px 10px; font-size: 12.5px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow: visible;
+  color: inherit;
+  z-index: 10;
+  pointer-events: none;
+  max-width: 320px;
+  background: var(--surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
 }
-:is(#tip, .tip) .t { font-weight: 600; margin-bottom: 4px; }
-:is(#tip, .tip) .r { display: flex; justify-content: space-between; gap: 16px; }
-:is(#tip, .tip) .r span:first-child { color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
-:is(#tip, .tip) .r span:last-child { font-variant-numeric: tabular-nums; }
-:is(#tip, .tip) .w { color: var(--muted); margin-top: 4px; word-break: break-word; }
+:is(#tip, .tip) .t {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+:is(#tip, .tip) .r {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+:is(#tip, .tip) .r span:first-child {
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+:is(#tip, .tip) .r span:last-child {
+  font-variant-numeric: tabular-nums;
+}
+:is(#tip, .tip) .w {
+  color: var(--muted);
+  margin-top: 4px;
+  word-break: break-word;
+}
 /* In a tool, a tip is a text that can be several sentences, each on a line of its own (the
    data-tip of a control or of an .info). One that the page puts together (.rich: a title, a
    .t, then a row for each value, an .r, or other parts) is wider. */
-:where(body.tool) :is(#tip, .tip) { line-height: 1.45; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; }
-:is(#tip, .tip).rich { max-width: 460px; white-space: normal; color: var(--text-1); }
-:is(#tip, .tip).rich .r { white-space: nowrap; }
+:where(body.tool) :is(#tip, .tip) {
+  line-height: 1.45;
+  color: var(--text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+:is(#tip, .tip).rich {
+  max-width: 460px;
+  white-space: normal;
+  color: var(--text-1);
+}
+:is(#tip, .tip).rich .r {
+  white-space: nowrap;
+}
 /* (One beside an entry of a list, .beside: a little of what is under it shows through,
    until the mouse is over it.) */
-#tip.beside { pointer-events: auto; opacity: 0.86; transition: opacity 0.12s; }
-#tip.beside:hover { opacity: 1; }
+#tip.beside {
+  pointer-events: auto;
+  opacity: 0.86;
+  transition: opacity 0.12s;
+}
+#tip.beside:hover {
+  opacity: 1;
+}
 /* (One in parts, each a .part: cards of the same look, one under the other with a gap, each
    as wide as it needs.) */
-#tip:has(> .part) { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0; border: 0; background: none; box-shadow: none; }
-#tip[hidden]:has(> .part) { display: none; }
+#tip:has(> .part) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+#tip[hidden]:has(> .part) {
+  display: none;
+}
 #tip:has(> .part) > * {
-  box-sizing: border-box; max-width: 100%; margin: 0; padding: 8px 10px;
-  background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
 }
 /* (A part of one that is too wide for the room, a .wide, shows what fits of it, and follows
    the mouse: ui.js. Where there is more of it, it fades out.) */
-:is(#tip, .tip) .wide { overflow: hidden; }
-:is(#tip, .tip) .wide.more { mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent); }
+:is(#tip, .tip) .wide {
+  overflow: hidden;
+}
+:is(#tip, .tip) .wide.more {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 18px,
+    #000 calc(100% - 18px),
+    transparent
+  );
+}
 /* (More tips than the one, each a .tip by a point that goes with what is pointed at: a row
    only, so smaller.) */
-.tip { padding: 4px 8px; z-index: 9; }
+.tip {
+  padding: 4px 8px;
+  z-index: 9;
+}
 
-/* Something that is on its way: a ring that turns (on the compositor, so also while the page works). */
-.spinner { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; will-change: transform; animation: spin 0.8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+/* Something that is on its way: a ring that turns (on the compositor, so also while the page
+   works). */
+.spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  will-change: transform;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}
 
 /* Under the text box of a dialog that asks for a name: the names that there are already and
    that what is typed is part of (ui.ask's `offers`), to take one of them. */
-dialog.dialog .offers { margin: 12px 0 0; }
-dialog.dialog .offers[hidden] { display: none; }
-dialog.dialog .offers .head { display: block; margin: 0 0 4px; font-size: 12px; color: var(--muted); }
-dialog.dialog .offers ul { margin: 0; padding: 0; list-style: none; max-height: 168px; overflow-y: auto; }
-dialog.dialog .offers li { padding: 5px 10px; border-radius: 6px; font-size: 13px; color: var(--text-2); cursor: pointer; }
-dialog.dialog .offers li:hover { background: var(--surface-2); color: var(--text-1); }
-dialog.dialog .offers li[aria-selected="true"] { color: var(--text-1); font-weight: 600; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+dialog.dialog .offers {
+  margin: 12px 0 0;
+}
+dialog.dialog .offers[hidden] {
+  display: none;
+}
+dialog.dialog .offers .head {
+  display: block;
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+dialog.dialog .offers ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 168px;
+  overflow-y: auto;
+}
+dialog.dialog .offers li {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+dialog.dialog .offers li:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+dialog.dialog .offers li[aria-selected="true"] {
+  color: var(--text-1);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* What else a dialog asks with a name (ui.ask's `also`), under the text box. */
+dialog.dialog .also {
+  margin: 12px 0 0;
+}
+dialog.dialog .also .list {
+  margin-top: 6px;
+  max-height: 140px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+dialog.dialog .also .list li {
+  cursor: pointer;
+  padding: 4px 10px;
+  justify-content: flex-start;
+}
+
+/* A dropdown that can be searched (ui.dropdown's `search`): a text box as its first entry. */
+.dropdown li[hidden] {
+  display: none;
+}
+.dropdown li.search,
+.dropdown li.search:hover {
+  padding: 2px 2px 6px;
+  background: none;
+  cursor: default;
+}
+.dropdown li.search input {
+  width: 100%;
+  min-width: 180px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+/* A row of tabs over what they are tabs of (.tabs): a .dropdown that lists them all, the
+   .strip of them (each a .tab: its .name, and a .close that shows when it is pointed at or
+   is the one chosen), and a button that makes another. A thin line parts it from what is
+   under it, a short one each tab from the next; the one chosen has a line of --accent under
+   it. A strip too long for the row follows the mouse (ui.glide, across). With one tab only,
+   .single, none can be closed. */
+.tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 30px;
+  border-bottom: 1px solid var(--axis);
+}
+.tabs .strip {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+.tabs .tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 5px 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.tabs .tab + .tab {
+  background: linear-gradient(var(--border), var(--border)) left center / 1px 14px no-repeat;
+}
+.tabs .tab:hover {
+  color: var(--text-2);
+}
+.tabs .tab[aria-selected="true"] {
+  color: var(--text-1);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  cursor: default;
+}
+.tabs .tab .name {
+  border-radius: 4px;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  outline: none;
+  min-width: 1ch;
+}
+.tabs .tab[aria-selected="true"] .name {
+  cursor: text;
+}
+.tabs .tab[aria-selected="true"] .name:hover {
+  background: var(--surface-2);
+}
+.tabs .tab .name[contenteditable="plaintext-only"] {
+  background: var(--page);
+  box-shadow: 0 0 0 1px var(--accent);
+  user-select: text;
+}
+.tabs .tab .close {
+  display: inline-flex;
+  padding: 1px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  visibility: hidden;
+}
+.tabs .tab:hover .close,
+.tabs .tab[aria-selected="true"] .close {
+  visibility: visible;
+}
+.tabs .tab .close:hover {
+  color: var(--critical);
+  background: var(--surface-2);
+}
+.tabs.single .tab {
+  padding-right: 12px;
+}
+.tabs.single .tab .close {
+  display: none;
+}
+.tabs > button.icon,
+.tabs > .dropdown > button {
+  align-self: center;
+  padding: 4px 6px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.tabs > .dropdown {
+  align-self: center;
+}
+.tabs > button.icon:hover,
+.tabs > .dropdown > button:hover,
+.tabs > .dropdown > button[aria-expanded="true"] {
+  color: var(--text-1);
+  background: var(--surface-2);
+}
+/* (A tab that takes what is carried over it, .taking; one that is dragged to another place,
+   .moving.) */
+.tabs .tab.taking {
+  color: var(--text-1);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.tabs .tab.moving {
+  color: var(--text-1);
+  background: var(--surface-2);
+}
+/* A panel's cards without a scrollbar (ui.arrows): a faint arrow over their top or bottom
+   edge, a .more of the panel, while there is more that way. */
+.cards.arrows {
+  scrollbar-width: none;
+}
+.cards.arrows.scrolls {
+  padding-right: 0;
+}
+.side:has(> .more) {
+  position: relative;
+}
+.side > .more {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 28px;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+  color: var(--text-2);
+  opacity: 0;
+  transition: opacity 0.15s;
+  z-index: 1;
+}
+.side > .more.on {
+  opacity: 1;
+}
+.side > .more.up {
+  align-items: start;
+  background: linear-gradient(var(--page) 25%, transparent);
+}
+.side > .more.down {
+  align-items: end;
+  background: linear-gradient(transparent, var(--page) 75%);
+}

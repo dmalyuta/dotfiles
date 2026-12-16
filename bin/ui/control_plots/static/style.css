@@ -16,284 +16,1129 @@
 }
 
 /* The logo: two curves over a grid. The tab's icon is made from it (app.js). */
-.logo .sheet { fill: var(--surface-2); stroke: var(--muted); }
-.logo .rule { stroke: var(--axis); }
-.logo .first { stroke: var(--logo-first); }
-.logo .second { stroke: var(--logo-second); }
+.logo .sheet {
+  fill: var(--surface-2);
+  stroke: var(--muted);
+}
+.logo .rule {
+  stroke: var(--axis);
+}
+.logo .first {
+  stroke: var(--logo-first);
+}
+.logo .second {
+  stroke: var(--logo-second);
+}
 
 /* The plots: each where app.js puts it (see "The plots that show" there), with a bar in each
    gap between two, which is dragged to give one of them more room. */
-.work { position: relative; display: block; }
-.work .pane { position: absolute; }
-.pane[hidden] { display: none; }
-.bar { position: absolute; z-index: 2; touch-action: none; }
-.bar.row { cursor: col-resize; }
-.bar.col { cursor: row-resize; }
-.bar::after { content: ""; position: absolute; inset: 6px; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity 0.12s; }
-.bar:hover::after, .bar.held::after, .bar.lit::after { opacity: 0.8; }
+.work {
+  position: relative;
+  display: block;
+}
+.work .pane {
+  position: absolute;
+}
+.pane[hidden] {
+  display: none;
+}
+.bar {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+.bar.row {
+  cursor: col-resize;
+}
+.bar.col {
+  cursor: row-resize;
+}
+.bar::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.bar:hover::after,
+.bar.held::after,
+.bar.lit::after {
+  opacity: 0.8;
+}
 /* (Where two of them meet: both at once.) */
 /* (Two of one line are one line, through the gap that crosses them: see showSplit.) */
-.bar.row.joins-before::after { top: -8px; border-top-left-radius: 0; border-top-right-radius: 0; }
-.bar.row.joins-after::after { bottom: -8px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.bar.col.joins-before::after { left: -8px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
-.bar.col.joins-after::after { right: -8px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.bar.row.joins-before::after {
+  top: -4px;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.bar.row.joins-after::after {
+  bottom: -4px;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.bar.col.joins-before::after {
+  left: -4px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.bar.col.joins-after::after {
+  right: -4px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
 /* (One that was held still until it came out of its line: dashed.) */
-.bar.row.alone::after { background: repeating-linear-gradient(to bottom, var(--accent) 0 7px, transparent 7px 13px); }
-.bar.col.alone::after { background: repeating-linear-gradient(to right, var(--accent) 0 7px, transparent 7px 13px); }
-.bar.both { cursor: move; z-index: 3; }
-.bar.both::after { content: none; }
+.bar.row.alone::after {
+  background: repeating-linear-gradient(to bottom, var(--accent) 0 7px, transparent 7px 13px);
+}
+.bar.col.alone::after {
+  background: repeating-linear-gradient(to right, var(--accent) 0 7px, transparent 7px 13px);
+}
+.bar.both {
+  cursor: move;
+  z-index: 3;
+}
+.bar.both::after {
+  content: none;
+}
 /* A plot's title is what it is carried by (and its button of the top line); at its right,
    the button that hides the plot (not the only one that shows). */
-.pane h2 { cursor: grab; user-select: none; }
-.pane h2 .gear { margin-left: auto; padding: 2px; border-color: transparent; background: none; color: var(--muted); }
-.pane h2 .gear:hover, .pane h2 .gear[aria-pressed="true"] { color: var(--text-1); background: var(--surface-2); }
-.pane h2 .gear + .hide { margin-left: 0; }
-.card.settings[hidden] { display: none; }
+.pane h2 {
+  cursor: grab;
+  user-select: none;
+}
+.pane h2 .gear {
+  margin-left: auto;
+  padding: 2px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.pane h2 .gear:hover,
+.pane h2 .gear[aria-pressed="true"] {
+  color: var(--text-1);
+  background: var(--surface-2);
+}
+.pane h2 .gear + .hide,
+.pane h2 .gear + .only,
+.pane h2 .only + .hide {
+  margin-left: 0;
+}
+/* (This plot alone: between the gear and the ×, as they are.) */
+.pane h2 .only {
+  margin-left: auto;
+  padding: 2px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.pane h2 .only:hover {
+  color: var(--text-1);
+  background: var(--surface-2);
+}
+.card.settings[hidden] {
+  display: none;
+}
 /* (Its ×, at the right of its title: as a plot's.) */
-.card.settings h2 { display: flex; align-items: center; gap: 8px; }
-.card.settings h2 .hide { margin: -2px -4px -2px auto; padding: 2px; border-color: transparent; background: none; color: var(--muted); }
-.card.settings h2 .hide:hover { color: var(--text-1); background: var(--surface-2); }
-.pane h2 .hide { margin-left: auto; padding: 2px; border-color: transparent; background: none; color: var(--muted); }
-.pane h2 .hide:hover { color: var(--text-1); background: var(--surface-2); }
-.work.one .pane h2 .hide { display: none; }
-body.carrying, body.carrying * { cursor: grabbing !important; user-select: none; }
+.card.settings h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card.settings h2 .hide {
+  margin: -2px -4px -2px auto;
+  padding: 2px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.card.settings h2 .hide:hover {
+  color: var(--text-1);
+  background: var(--surface-2);
+}
+.pane h2 .hide {
+  margin-left: auto;
+  padding: 2px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.pane h2 .hide:hover {
+  color: var(--text-1);
+  background: var(--surface-2);
+}
+.work.one .pane h2 .hide,
+.work.one .pane h2 .only,
+.work.one .pane h2 .max {
+  display: none;
+}
+/* (The card's buttons in a row at the right of its title: settings, fold, fill the tab,
+   this plot alone, close.) */
+.pane h2 .hid,
+.pane h2 .fold,
+.pane h2 .max {
+  padding: 2px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.pane h2 .fold:hover,
+.pane h2 .max:hover,
+.pane h2 .fold[aria-pressed="true"],
+.pane h2 .max[aria-pressed="true"] {
+  color: var(--text-1);
+  background: var(--surface-2);
+}
+.pane h2 > button.icon {
+  margin-left: 0;
+}
+.pane h2 > :not(button.icon) + button.icon,
+.pane h2 > button.hid[hidden] + button.icon {
+  margin-left: auto;
+}
+.pane h2 .hid:hover,
+.pane h2 .hid[aria-pressed="true"] {
+  color: var(--text-1);
+  background: var(--surface-2);
+}
+.pane h2 .hid[hidden] {
+  display: none;
+}
+/* A card folded to its title: fainter, its border dashed. */
+.work .pane.folded {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+  padding-bottom: 10px;
+}
+.work .pane.folded .stage,
+.work .pane.folded .stack {
+  display: none;
+}
+.work .pane.folded h2 {
+  color: var(--text-2);
+  margin: 0;
+}
+.work .pane.maxed {
+  z-index: 1;
+}
+body.carrying,
+body.carrying * {
+  cursor: grabbing !important;
+  user-select: none;
+}
 /* (Also over a plot, which is BokehJS's, in a shadow tree with a cursor of its own: something
    over all the window has the closed hand while a thing is carried.) */
-body.carrying::after { content: ""; position: fixed; inset: 0; z-index: 1000; cursor: grabbing; }
-.drop.into[hidden] { display: none; }
+body.carrying::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  cursor: grabbing;
+}
+.drop.into[hidden] {
+  display: none;
+}
 /* (What is carried, by the mouse, and the half of a plot that it would get.) */
 .carried {
-  position: fixed; z-index: 20; pointer-events: none; padding: 4px 10px; font-size: 12.5px; font-weight: 600;
-  background: var(--surface-2); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 6px 20px var(--shade);
+  position: fixed;
+  z-index: 20;
+  pointer-events: none;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--surface-2);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px var(--shade);
 }
 .drop {
-  position: absolute; z-index: 3; pointer-events: none; border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 16%, transparent); border: 1px solid var(--accent);
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid var(--accent);
 }
-.drop[hidden] { display: none; }
+.drop[hidden] {
+  display: none;
+}
 /* (A transfer function carried over a plot, as a file over where it is dropped: the plot is
    lit all around, with what letting go does in its middle, and shows the curve already, so
    the light is faint.) */
-.carried .tag { display: inline-flex; align-items: center; gap: 6px; }
-.drop.into { display: grid; place-items: center; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.carried .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.drop.into {
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
 .drop.into .say {
-  padding: 6px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text-1);
-  background: color-mix(in srgb, var(--surface-2) 92%, transparent); border: 1px solid var(--accent); box-shadow: 0 6px 20px var(--shade);
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+  border: 1px solid var(--accent);
+  box-shadow: 0 6px 20px var(--shade);
 }
 /* (A plot that cannot show it: what it says, without the light.) */
-.drop.into.cannot { border-color: var(--border); background: none; }
-.drop.into.cannot .say { border-color: var(--border); color: var(--text-2); font-weight: 400; }
+.drop.into.cannot {
+  border-color: var(--border);
+  background: none;
+}
+.drop.into.cannot .say {
+  border-color: var(--border);
+  color: var(--text-2);
+  font-weight: 400;
+}
 /* (Magnitude over phase, which share the frequency axis under the lower one.) */
-.stack { display: grid; grid-template-rows: minmax(0, 11fr) minmax(0, 10fr); gap: 2px; min-height: 0; }
-.stage.panning { cursor: grabbing; }
+.stack {
+  display: grid;
+  grid-template-rows: minmax(0, 11fr) minmax(0, 10fr);
+  gap: 2px;
+  min-height: 0;
+}
+.stage.panning {
+  cursor: grabbing;
+}
 /* (The box that is dragged to zoom in on it: a thin line around a little of the accent colour.) */
-.stage .zoombox { position: absolute; z-index: 2; pointer-events: none; box-sizing: border-box; border: 1px solid var(--accent); border-radius: 2px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.stage .zoombox {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
 /* (A plot fills its stage, with the card's colour around its axes: no ground of the stage's own,
    which would show as a line around the plot.) */
-.pane .stage { background: none; }
+.pane .stage {
+  background: none;
+}
 /* (BokehJS draws the first line of pixels at a plot's left and top a little darker: left out.) */
-.pane .stage > div:first-child { clip-path: inset(2px 0 0 1px); }
+.pane .stage > div:first-child {
+  clip-path: inset(2px 0 0 1px);
+}
 /* What the page draws over a plot: the frequency pointed at and the points there. */
-.stage .over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.over line { stroke: var(--text-2); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.7; }
-.over circle { stroke: var(--page); stroke-width: 1.5; }
+.stage .over {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.over line {
+  stroke: var(--text-2);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.7;
+}
+.over circle {
+  stroke: var(--page);
+  stroke-width: 1.5;
+}
 /* Nothing was sent yet: what to do, in a dialog of the theme over the page, which is blurred
    and not in use until something is sent. */
 dialog.empty pre {
-  margin: 14px 0 0; padding: 12px 16px; font-size: 13px;
-  color: var(--text-1); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+  margin: 14px 0 0;
+  padding: 12px 16px;
+  font-size: 13px;
+  color: var(--text-1);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 
 /* The transfer functions: a piece of its line, the name, and an eye. One that is hidden is dim. */
-#systems li:first-child { padding-top: 4px; }
-#systems li:last-child { padding-bottom: 4px; }
-#systems li { cursor: pointer; padding: 5px 4px 5px 8px; font-size: 13px; color: var(--text-1); }
-#systems li .key { flex: none; }
-#systems li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#systems li button { flex: none; display: inline-flex; padding: 3px 5px; border-color: transparent; background: none; color: var(--text-2); }
-#systems li button:hover { color: var(--text-1); }
+#systems li:first-child {
+  padding-top: 4px;
+}
+#systems li:last-child {
+  padding-bottom: 4px;
+}
+#systems li {
+  cursor: pointer;
+  padding: 5px 4px 5px 8px;
+  font-size: 13px;
+  color: var(--text-1);
+}
+#systems li .key {
+  flex: none;
+}
+#systems li .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#systems li button {
+  flex: none;
+  display: inline-flex;
+  padding: 3px 5px;
+  border-color: transparent;
+  background: none;
+  color: var(--text-2);
+}
+#systems li button:hover {
+  color: var(--text-1);
+}
 /* (The one that the root locus is of, and those that have none.) */
-#systems li button.locus { color: var(--muted); }
-#systems li button.locus:hover { color: var(--text-1); }
-#systems li button.locus[aria-pressed="true"] { color: var(--accent); }
-#systems li button.locus:disabled { opacity: 0.3; cursor: default; color: var(--muted); }
-#systems li button.time { color: var(--muted); }
-#systems li button.time:hover { color: var(--text-1); }
-#systems li button.time[aria-pressed="true"] { color: var(--accent); }
-#systems li button.time:disabled { opacity: 0.3; cursor: default; color: var(--muted); }
+#systems li button.time {
+  color: var(--muted);
+}
+#systems li button.time:hover {
+  color: var(--text-1);
+}
+#systems li button.time[aria-pressed="true"] {
+  color: var(--accent);
+}
+#systems li button.time:disabled {
+  opacity: 0.3;
+  cursor: default;
+  color: var(--muted);
+}
 /* (A time response with nothing in it says how to put something in.) */
-.stage .hint { position: absolute; inset: 0; z-index: 1; margin: 0; padding: 0 15%; display: grid; place-content: center; text-align: center; color: var(--text-2); pointer-events: none; }
-.stage .hint[hidden] { display: none; }
+.stage .hint {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0 15%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.stage .hint[hidden] {
+  display: none;
+}
 /* (Whether the closed loop is stable: a check mark or a cross.) */
 /* (Before a transfer function's name, in its colour: whether its closed loop is stable.) */
-:is(#margins, #bandwidth) .stable { flex: none; display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--c); font-weight: 700; }
-:is(#margins, #bandwidth) .stable svg { display: block; width: 14px; height: 14px; stroke-width: 2.4; }
+:is(#margins, #bandwidth) .stable {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--c);
+  font-weight: 700;
+}
+:is(#margins, #bandwidth) .stable svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.4;
+}
 /* (In the colour of what it says, where that is not that all is well: not stable red, only
    just stable yellow, not known orange. They differ in shape and in lightness too.) */
-:is(#margins, #bandwidth) .stable.no { color: var(--critical); }
-:is(#margins, #bandwidth) .stable.sign { color: var(--caution); }
-:is(#margins, #bandwidth) .stable.unknown { color: var(--warn); }
+:is(#margins, #bandwidth) .stable.no {
+  color: var(--critical);
+}
+:is(#margins, #bandwidth) .stable.sign {
+  color: var(--caution);
+}
+:is(#margins, #bandwidth) .stable.unknown {
+  color: var(--warn);
+}
 /* (The warning sign has more in it: drawn finer.) */
-:is(#margins, #bandwidth) .stable.sign svg { stroke-width: 1.9; }
+:is(#margins, #bandwidth) .stable.sign svg {
+  stroke-width: 1.9;
+}
 /* (After the sensitivity plot's title: which line is S and which T.) */
-.pane h2 .keys { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; font-size: 12.5px; font-weight: 400; color: var(--text-2); }
-.pane h2 .keys svg + svg { margin-left: 8px; }
+.pane h2 .keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 6px;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+.pane h2 .keys svg + svg {
+  margin-left: 8px;
+}
 /* (The one held in view: a faint pin after its name.) */
-#systems li .name { flex: 0 1 auto; margin-right: auto; }
-#systems li .pin { display: none; padding: 2px; border: 0; background: none; color: var(--muted); opacity: 0.8; }
-#systems li .pin:hover { opacity: 1; color: var(--text-2); }
-#systems li.focused .pin { display: inline-flex; margin-right: auto; }
-#systems li.focused .name { margin-right: 0; }
+#systems li .name {
+  flex: 0 1 auto;
+  margin-right: auto;
+}
+#systems li .pin {
+  display: none;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  opacity: 0.8;
+}
+#systems li .pin:hover {
+  opacity: 1;
+  color: var(--text-2);
+}
+#systems li.focused .pin {
+  display: inline-flex;
+  margin-right: auto;
+}
+#systems li.focused .name {
+  margin-right: 0;
+}
 /* (After the root locus's title: which transfer function it is of.) */
-.pane h2 .of { font-weight: 400; color: var(--text-2); }
-#systems li.off { color: var(--muted); }
-#systems li.off .key { opacity: 0.35; }
-#systems li.off button { color: var(--muted); }
-#systems li.none { cursor: default; font-size: 12.5px; }
+.pane h2 .of {
+  font-weight: 400;
+  color: var(--text-2);
+}
+#systems li.off {
+  color: var(--muted);
+}
+#systems li.off .key {
+  opacity: 0.35;
+}
+#systems li.off button {
+  color: var(--muted);
+}
+#systems li.none {
+  cursor: default;
+  font-size: 12.5px;
+}
 /* The margins: a transfer function to a row, its colour before its name */
-:is(#margins-card, #bandwidth-card) .scroll { margin-top: 8px; }
-:is(#margins, #bandwidth) td:first-child { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
-:is(#margins, #bandwidth) td:first-child span { display: inline-flex; align-items: center; gap: 6px; }
-:is(#margins, #bandwidth) td.bad { color: var(--critical); }
-:is(#margins, #bandwidth) tr.none td { color: var(--muted); border: 0; white-space: normal; }
-:is(#margins, #bandwidth) tr:last-child td { border-bottom: 0; }
-:is(#margins, #bandwidth) :is(th, td):last-child { padding-right: 0; }
+:is(#margins-card, #bandwidth-card) .scroll {
+  margin-top: 8px;
+}
+:is(#margins, #bandwidth) td:first-child {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(#margins, #bandwidth) td:first-child span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+:is(#margins, #bandwidth) td.bad {
+  color: var(--critical);
+}
+:is(#margins, #bandwidth) tr.none td {
+  color: var(--muted);
+  border: 0;
+  white-space: normal;
+}
+:is(#margins, #bandwidth) tr:last-child td {
+  border-bottom: 0;
+}
+:is(#margins, #bandwidth) :is(th, td):last-child {
+  padding-right: 0;
+}
 
 /* The tip of a transfer function: its description, and what it is, as Julia prints it. */
-#tip .d { color: var(--text-2); white-space: pre-line; }
+#tip .d {
+  color: var(--text-2);
+  white-space: pre-line;
+}
 /* (Typeset: as wide as it is, up to the window, then smaller.) */
-#tip.rich { max-width: min(900px, calc(100vw - 16px)); }
-#tip .math { color: var(--text-2); }
+#tip.rich {
+  max-width: min(900px, calc(100vw - 16px));
+}
+#tip .math {
+  color: var(--text-2);
+}
 /* (What it is in numbers: a name and a number, two of them to a line.) */
-#tip .facts { display: grid; grid-template-columns: repeat(2, max-content max-content); justify-content: start; gap: 2px 10px; margin-top: 8px; color: var(--text-2); }
-#tip .facts .n { margin-right: 18px; color: var(--text-1); font-variant-numeric: tabular-nums; text-align: right; }
-#tip .facts:first-child { margin-top: 0; }
-#tip .facts .all { grid-column: span 3; color: var(--text-1); font-variant-numeric: tabular-nums; }
-#tip .d + .math { margin-top: 6px; }
-#tip .math mjx-container { display: block; }
-#tip .math svg { display: block; max-width: none; }
-#tip pre { margin: 6px 0 0; font-size: 11.5px; line-height: 1.3; color: var(--muted); overflow: hidden; }
+#tip .facts {
+  display: grid;
+  grid-template-columns: repeat(2, max-content max-content);
+  justify-content: start;
+  gap: 2px 10px;
+  margin-top: 8px;
+  color: var(--text-2);
+}
+#tip .facts .n {
+  margin-right: 18px;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+#tip .facts:first-child {
+  margin-top: 0;
+}
+#tip .facts .all {
+  grid-column: span 3;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+#tip .d + .math {
+  margin-top: 6px;
+}
+#tip .math mjx-container {
+  display: block;
+}
+#tip .math svg {
+  display: block;
+  max-width: none;
+}
+#tip pre {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--muted);
+  overflow: hidden;
+}
 
 /* The dialog of a transfer function's time responses: the inputs of its closed loop on the
    left, its outputs on the right, and a link from one to the other for each response. */
-.wires-dialog { width: min(560px, calc(100vw - 40px)); }
-.wires-dialog .pairs { margin-top: 12px; }
-.wires { position: relative; display: grid; grid-template-columns: max-content 1fr max-content; gap: 0 12px; margin-top: 14px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--page); user-select: none; touch-action: none; }
-.wires .col { display: grid; gap: 10px; align-content: center; z-index: 1; }
-.wires .col.in { grid-column: 1; }
-.wires .col.out { grid-column: 3; }
-.wires .node { display: flex; align-items: center; gap: 8px; min-width: 170px; padding: 7px 10px; cursor: crosshair; }
-.wires .node.out { flex-direction: row-reverse; text-align: right; }
-.wires .node .sym { font-weight: 600; color: var(--text-1); min-width: 1.6em; }
-.wires .node .name { flex: 1; color: var(--text-2); }
-.wires .node .port { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); background: var(--surface); flex: none; }
-.wires .node.linked .port { border-color: var(--accent); background: var(--accent); }
-.wires .node.armed, .wires .node.target { border-color: var(--accent); }
-.wires .node.target .port { border-color: var(--accent); }
-.wires svg.links { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
-.wires .link { fill: none; stroke: var(--accent); stroke-width: 2.5; }
-.wires .link.draft { stroke-dasharray: 6 4; }
-.wires .link.cannot { stroke: var(--warn); stroke-dasharray: 2 4; }
-.wires .link.going { stroke: var(--critical); stroke-dasharray: 6 3; }
-.wires .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
-#tip .what { margin-left: 6px; color: var(--text-2); }
-.wires-dialog .pairs > div[hidden], .wires[hidden], .wires-dialog .buttons button[hidden] { display: none; }
+.wires-dialog {
+  width: min(560px, calc(100vw - 40px));
+}
+.wires-dialog .pairs {
+  margin-top: 12px;
+}
+.wires {
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content 1fr max-content;
+  gap: 0 12px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--page);
+  user-select: none;
+  touch-action: none;
+}
+.wires .col {
+  display: grid;
+  gap: 10px;
+  align-content: center;
+  z-index: 1;
+}
+.wires .col.in {
+  grid-column: 1;
+}
+.wires .col.out {
+  grid-column: 3;
+}
+.wires .node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 170px;
+  padding: 7px 10px;
+  cursor: crosshair;
+}
+.wires .node.out {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+.wires .node .sym {
+  font-weight: 600;
+  color: var(--text-1);
+  min-width: 1.6em;
+}
+.wires .node .name {
+  flex: 1;
+  color: var(--text-2);
+}
+.wires .node .port {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  background: var(--surface);
+  flex: none;
+}
+.wires .node.linked .port {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.wires .node.armed,
+.wires .node.target {
+  border-color: var(--accent);
+}
+.wires .node.target .port {
+  border-color: var(--accent);
+}
+.wires svg.links {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.wires .link {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.wires .link.draft {
+  stroke-dasharray: 6 4;
+}
+.wires .link.cannot {
+  stroke: var(--warn);
+  stroke-dasharray: 2 4;
+}
+.wires .link.going {
+  stroke: var(--critical);
+  stroke-dasharray: 6 3;
+}
+.wires .hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+#tip .what {
+  margin-left: 6px;
+  color: var(--text-2);
+}
+.wires-dialog .pairs > div[hidden],
+.wires[hidden],
+.wires-dialog .buttons button[hidden] {
+  display: none;
+}
 
 /* The key of an entry of the list is clicked to set its line: a pencil over it. What is set
    is in the entry's tip, under what the transfer function is. */
-#systems li .key { box-sizing: content-box; padding: 8px 4px; margin: -8px -4px; cursor: var(--cursor-pencil), pointer; }
-#tip .look { width: 300px; max-width: 100%; }
-#tip .look .swatches { margin-top: 0; align-items: center; }
-#tip .look .swatch { width: 22px; height: 22px; }
-#tip .look .pairs { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; color: var(--text-2); font-size: 13px; }
-#tip .look .seg button { padding: 5px 8px; display: inline-flex; }
-#tip .look .buttons { margin-top: 10px; }
-#tip .look .seg button[aria-pressed="true"] { background: var(--border); }
+#systems li .key {
+  box-sizing: content-box;
+  padding: 8px 4px;
+  margin: -8px -4px;
+  cursor: var(--cursor-pencil), pointer;
+}
+#tip .look {
+  width: 300px;
+  max-width: 100%;
+}
+#tip .look .swatches {
+  margin-top: 0;
+  align-items: center;
+}
+#tip .look .swatch {
+  width: 22px;
+  height: 22px;
+}
+#tip .look .pairs {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+#tip .look .seg button {
+  padding: 5px 8px;
+  display: inline-flex;
+}
+#tip .look .buttons {
+  margin-top: 10px;
+}
+#tip .look .seg button[aria-pressed="true"] {
+  background: var(--border);
+}
 
 /* A card's title is clicked to type another over it; the rest of its top line carries the plot. */
-.pane h2 .title { cursor: text; border-radius: 4px; padding: 1px 4px; margin: -1px -4px; white-space: nowrap; min-width: 1ch; outline: none; }
-.pane h2 .title:hover { background: var(--surface-2); }
-.pane h2 .title[contenteditable="plaintext-only"] { background: var(--page); box-shadow: 0 0 0 1px var(--accent); user-select: text; }
+.pane h2 .title {
+  cursor: text;
+  border-radius: 4px;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  white-space: nowrap;
+  min-width: 1ch;
+  outline: none;
+}
+.pane h2 .title:hover {
+  background: var(--surface-2);
+}
+.pane h2 .title[contenteditable="plaintext-only"] {
+  background: var(--page);
+  box-shadow: 0 0 0 1px var(--accent);
+  user-select: text;
+}
 
 /* Under the list, a line, then those that are only there for the others: by name, with
    their tips, and nothing to show them or to set their lines with. */
-#systems li.none.rule { height: 0; padding: 0; margin: 8px 0; border-top: 1px solid var(--border); }
-#systems li.other { cursor: default; color: var(--text-2); }
-/* The names of the list's parts, and the derived ones: where a transfer function is let go to make one */
-#systems li.none.head, #systems li.none.hint { color: var(--muted); }
-#systems li.none.hint { white-space: normal; line-height: 1.4; font-style: italic; }
-#systems li.other.broken { cursor: pointer; color: var(--critical); }
-#systems.deriving li.zone { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-#systems.deriving li.zone.head, #systems.deriving li.zone.hint { color: var(--accent); }
-#tip .d.made { color: var(--text-2); }
-dialog.derived-dialog { width: min(480px, calc(100vw - 40px)); }
-.derived-dialog .pairs { margin-top: 14px; }
-.derived-dialog .ask[hidden] { display: none; }
-.derived-dialog .picture { margin-top: 12px; display: grid; place-items: center; }
-.derived-dialog .picture svg { max-width: 100%; height: auto; fill: none; stroke: var(--text-2); stroke-width: 1.4; stroke-linejoin: round; }
-.derived-dialog .picture .box { stroke: var(--accent); fill: var(--surface-2); }
-.derived-dialog .picture :is(.head, .dot) { fill: var(--text-2); }
-.derived-dialog .picture text { stroke: none; fill: var(--text-2); font-size: 12px; }
-.derived-dialog .picture text.says { fill: var(--text-1); font-size: 12.5px; }
-.derived-dialog .picture text.says.empty { fill: var(--muted); font-style: italic; }
-.derived-dialog .buttons .danger { margin-right: auto; }
+#systems li.none.rule {
+  height: 0;
+  padding: 0;
+  margin: 8px 0;
+  border-top: 1px solid var(--border);
+}
+#systems li.other {
+  cursor: default;
+  color: var(--text-2);
+}
+/* The names of the list's parts, and the derived ones: where a transfer function is let go to make
+   one */
+#systems li.none.head,
+#systems li.none.hint {
+  color: var(--muted);
+}
+#systems li.none.hint {
+  white-space: normal;
+  line-height: 1.4;
+  font-style: italic;
+}
+#systems li.other.broken {
+  cursor: pointer;
+  color: var(--critical);
+}
+#systems.deriving li.zone {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+#systems.deriving li.zone.head,
+#systems.deriving li.zone.hint {
+  color: var(--accent);
+}
+#tip .d.made {
+  color: var(--text-2);
+}
+dialog.derived-dialog {
+  width: min(480px, calc(100vw - 40px));
+}
+.derived-dialog .pairs {
+  margin-top: 14px;
+}
+.derived-dialog .ask[hidden] {
+  display: none;
+}
+.derived-dialog .picture {
+  margin-top: 12px;
+  display: grid;
+  place-items: center;
+}
+.derived-dialog .picture svg {
+  max-width: 100%;
+  height: auto;
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+.derived-dialog .picture .box {
+  stroke: var(--accent);
+  fill: var(--surface-2);
+}
+.derived-dialog .picture :is(.head, .dot) {
+  fill: var(--text-2);
+}
+.derived-dialog .picture text {
+  stroke: none;
+  fill: var(--text-2);
+  font-size: 12px;
+}
+.derived-dialog .picture text.says {
+  fill: var(--text-1);
+  font-size: 12.5px;
+}
+.derived-dialog .picture text.says.empty {
+  fill: var(--muted);
+  font-style: italic;
+}
+.derived-dialog .buttons .danger {
+  margin-right: auto;
+}
 /* (The others, to write it of: a table of label and description, a few rows at a time.) */
-.derived-dialog .avail-head { margin: 4px 0 4px; font-size: 13px; color: var(--muted); }
-.derived-dialog .avail { box-sizing: border-box; width: 0; min-width: 100%; max-height: 156px; overflow: hidden; border: 1px solid var(--border); border-radius: 6px; }
-.derived-dialog .avail tr { cursor: pointer; }
-.derived-dialog .avail tr:hover { background: var(--surface-2); }
-.derived-dialog .avail td { padding: 5px 10px; }
-.derived-dialog .avail tr:last-child td { border-bottom: 0; }
-.derived-dialog .avail td.name { white-space: nowrap; font-weight: 600; }
-.derived-dialog .avail td.about { width: 100%; color: var(--text-2); white-space: normal; overflow-wrap: anywhere; }
+.derived-dialog .avail-head {
+  margin: 4px 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.derived-dialog .avail {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+  max-height: 156px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.derived-dialog .avail tr {
+  cursor: pointer;
+}
+.derived-dialog .avail tr:hover {
+  background: var(--surface-2);
+}
+.derived-dialog .avail td {
+  padding: 5px 10px;
+}
+.derived-dialog .avail tr:last-child td {
+  border-bottom: 0;
+}
+.derived-dialog .avail td.name {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.derived-dialog .avail td.about {
+  width: 100%;
+  color: var(--text-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 /* (The unit of a card's numbers, after its title.) */
-.card h2 .unit { margin-left: 8px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.card h2 .unit {
+  margin-left: 8px;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
 
-/* A plot over time whose time range goes with others: the button of its settings, and the mark by its "Time (s)" */
-.settings .buttons .sync-range > button { display: inline-flex; align-items: center; gap: 6px; }
-.settings .buttons .sync-range.on > button { color: var(--accent); border-color: var(--accent); }
-.stage .sync-mark { position: absolute; bottom: 3px; z-index: 2; padding: 2px; border-color: transparent; background: none; color: var(--accent); cursor: default; }
-.stage .sync-mark[hidden] { display: none; }
-#tip .list { margin-top: 4px; }
-#tip .list li { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 5px; cursor: pointer; }
-#tip .list li:hover { background: var(--surface-2); }
-#tip .list li svg { color: var(--accent); }
+/* A plot over time whose time range goes with others: the button of its settings, and the mark by
+   its "Time (s)" */
+.settings .buttons .sync-range > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.settings .buttons .sync-range.on > button {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.stage .sync-mark {
+  position: absolute;
+  bottom: 3px;
+  z-index: 2;
+  padding: 2px;
+  border-color: transparent;
+  background: none;
+  color: var(--accent);
+  cursor: default;
+}
+.stage .sync-mark[hidden] {
+  display: none;
+}
+#tip .list {
+  margin-top: 4px;
+}
+#tip .list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+#tip .list li:hover {
+  background: var(--surface-2);
+}
+#tip .list li svg {
+  color: var(--accent);
+}
 
-/* A plot whose transfer functions are still worked out: lit, what is in it blurred, and "Loading Data" in its middle */
-.pane.loading { border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
-.pane.loading > :is(.stage, .stack) { filter: blur(4px); opacity: 0.6; pointer-events: none; }
-.pane.loading .hint { visibility: hidden; }
-.pane > .loading-note { display: none; position: absolute; inset: 0; place-items: center; pointer-events: none; z-index: 3; }
-.pane.loading > .loading-note { display: grid; }
-.loading-note span { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--page) 80%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+/* A plot whose transfer functions are still worked out: lit, what is in it blurred, and "Loading
+   Data" in its middle */
+.pane.loading {
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+.pane.loading > :is(.stage, .stack) {
+  filter: blur(4px);
+  opacity: 0.6;
+  pointer-events: none;
+}
+.pane.loading .hint {
+  visibility: hidden;
+}
+.pane > .loading-note {
+  display: none;
+  position: absolute;
+  inset: 0;
+  place-items: center;
+  pointer-events: none;
+  z-index: 3;
+}
+.pane.loading > .loading-note {
+  display: grid;
+}
+.loading-note span {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--page) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
 
-/* A variable transfer function's entry: which of the others it is, to choose, before its icons; and the row that adds one */
-#systems li .which { flex: none; min-width: 0; max-width: 45%; }
-#systems li .which > button { max-width: 100%; padding: 2px 6px; font-size: 12.5px; border-color: var(--border); color: var(--text-1); }
-#systems li .which > button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#systems li.none.add { display: flex; align-items: center; justify-content: flex-start; gap: 8px; cursor: pointer; color: var(--muted); }
-#systems li.none.add span { flex: none; }
-#systems li.none.add:hover { color: var(--text-1); background: var(--surface-2); }
+/* A variable transfer function's entry: which of the others it is, to choose, before its icons; and
+   the row that adds one */
+#systems li .which {
+  flex: none;
+  min-width: 0;
+  max-width: 45%;
+}
+#systems li .which > button {
+  max-width: 100%;
+  padding: 2px 6px;
+  font-size: 12.5px;
+  border-color: var(--border);
+  color: var(--text-1);
+}
+#systems li .which > button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#systems li.none.add {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--muted);
+}
+#systems li.none.add span {
+  flex: none;
+}
+#systems li.none.add:hover {
+  color: var(--text-1);
+  background: var(--surface-2);
+}
 
-/* A transfer function carried over a variable's entry: the entry lit if it takes it, and the chip says what letting go does */
-#systems li.taking { background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 1px var(--accent); border-radius: 6px; }
-#systems li.refusing { box-shadow: inset 0 0 0 1px var(--border); border-radius: 6px; }
-.carried .say:empty { display: none; }
-.carried .say { margin-left: 10px; color: var(--accent); font-weight: 600; }
-.carried.cannot .say { color: var(--text-2); font-weight: 400; }
+/* A transfer function carried over a variable's entry: the entry lit if it takes it, and the chip
+   says what letting go does */
+#systems li.taking {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-radius: 6px;
+}
+#systems li.refusing {
+  box-shadow: inset 0 0 0 1px var(--border);
+  border-radius: 6px;
+}
+.carried .say:empty {
+  display: none;
+}
+.carried .say {
+  margin-left: 10px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.carried.cannot .say {
+  color: var(--text-2);
+  font-weight: 400;
+}
 
 /* A plot over time's title: after it, what goes in ("to" and a dropdown) */
-.pane h2 .to { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; color: var(--text-2); cursor: default; }
-.pane h2 .to .kind > button { padding: 2px 6px; font-size: 13px; color: var(--text-1); display: inline-flex; align-items: center; gap: 5px; }
-/* (A window that is not wide: the groups of the top line closer together, so that they do not run under the menus.) */
-@media (max-width: 1640px) { body.tool .top .controls { gap: 10px 8px; } }
+.pane h2 .to {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+  color: var(--text-2);
+  cursor: default;
+}
+.pane h2 .to .kind > button {
+  padding: 2px 6px;
+  font-size: 13px;
+  color: var(--text-1);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* (A window that is not wide: the groups of the top line closer together, so that they do not run
+   under the menus.) */
+@media (max-width: 1640px) {
+  body.tool .top .controls {
+    gap: 10px 8px;
+  }
+}
 /* (A row of the margins or the bandwidth whose numbers are on their way from the worker.) */
-:is(#margins, #bandwidth) tr.pending td { color: var(--muted); }
+:is(#margins, #bandwidth) tr.pending td {
+  color: var(--muted);
+}
 /* Back and forward among the layouts: a box as the other groups of the top line are, with
    what it is of, and the two arrows at its right, each in a circle. */
-.controls .steps { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px 0 10px; height: 31px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 7px; }
-.controls .steps .name { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; margin-right: 4px; }
-.controls .steps button.round { width: 20px; height: 20px; padding: 0; justify-content: center; border-radius: 50%; color: var(--text-2); }
-.controls .steps button.round:hover:not(:disabled) { color: var(--text-1); background: var(--surface-2); }
-.controls .steps button.round:disabled { opacity: 0.45; }
+.controls .steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px 0 10px;
+  height: 31px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.controls .steps .name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+  margin-right: 4px;
+}
+.controls .steps button.round {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--text-2);
+}
+.controls .steps button.round:hover:not(:disabled) {
+  color: var(--text-1);
+  background: var(--surface-2);
+}
+.controls .steps button.round:disabled {
+  opacity: 0.45;
+}
+
+/* The row of the tabs, over the plots (which are laid out under it), and the plots' cards:
+   little around a plot, so that it has the room */
+.work .tabs {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+}
+.work .pane {
+  padding: 10px 10px 6px 12px;
+  gap: 6px;
+}
+.work .pane h2 {
+  font-size: 14.5px;
+}
+/* The card of a plot's settings while its gear is pointed at */
+.card.settings {
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+.card.settings.lit {
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+/* In the dialog that saves a layout: all the tabs or one, and which */
+.which-tabs .pairs {
+  align-items: center;
+}
+/* A tab with no plot yet says so, in the middle of the place for them */
+.work .no-plots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13.5px;
+  border: 1px dashed var(--axis);
+  border-radius: 10px;
+}
+.work .no-plots[hidden] {
+  display: none;
+}

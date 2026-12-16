@@ -100,12 +100,28 @@ def battery():
 
 
 TIME_UNITS = {
-    "us": 1e-6, "usec": 1e-6, "ms": 1e-3, "msec": 1e-3,
-    "s": 1, "sec": 1, "second": 1, "seconds": 1,
-    "m": 60, "min": 60, "minute": 60, "minutes": 60,
-    "h": 3600, "hr": 3600, "hour": 3600, "hours": 3600,
-    "d": 86400, "day": 86400, "days": 86400,
-    "w": 604800, "week": 604800, "weeks": 604800,
+    "us": 1e-6,
+    "usec": 1e-6,
+    "ms": 1e-3,
+    "msec": 1e-3,
+    "s": 1,
+    "sec": 1,
+    "second": 1,
+    "seconds": 1,
+    "m": 60,
+    "min": 60,
+    "minute": 60,
+    "minutes": 60,
+    "h": 3600,
+    "hr": 3600,
+    "hour": 3600,
+    "hours": 3600,
+    "d": 86400,
+    "day": 86400,
+    "days": 86400,
+    "w": 604800,
+    "week": 604800,
+    "weeks": 604800,
 }
 
 
@@ -120,8 +136,11 @@ ACPI_IDS = {
 }
 SERIO = {"i8042 KBD port": "Keyboard", "i8042 AUX port": "Touchpad (PS/2)"}
 INPUT_KINDS = [  # udev's ID_INPUT_* flags, most specific first
-    ("TOUCHSCREEN", "Touchscreen"), ("TOUCHPAD", "Touchpad"), ("TABLET", "Pen tablet"),
-    ("KEYBOARD", "Keyboard"), ("MOUSE", "Mouse"),
+    ("TOUCHSCREEN", "Touchscreen"),
+    ("TOUCHPAD", "Touchpad"),
+    ("TABLET", "Pen tablet"),
+    ("KEYBOARD", "Keyboard"),
+    ("MOUSE", "Mouse"),
 ]
 
 
@@ -129,12 +148,20 @@ def input_kind(sysdir):
     """What the input devices under a sysfs device are, from udev, or None."""
     flags = set()
     # os.walk doesn't follow symlinks, which loop in sysfs (subsystem, driver, ...).
-    inputs = [os.path.join(d, n) for d, dirs, _ in os.walk(sysdir) for n in dirs
-              if re.fullmatch(r"input\d+", n)]
+    inputs = [
+        os.path.join(d, n)
+        for d, dirs, _ in os.walk(sysdir)
+        for n in dirs
+        if re.fullmatch(r"input\d+", n)
+    ]
     for inp in inputs:
         try:
-            out = subprocess.run(["udevadm", "info", "-q", "property", "-p", inp],
-                                 capture_output=True, text=True, timeout=2).stdout
+            out = subprocess.run(
+                ["udevadm", "info", "-q", "property", "-p", inp],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            ).stdout
         except (OSError, subprocess.SubprocessError):
             return None
         flags |= {k for k, _ in INPUT_KINDS if f"ID_INPUT_{k}=1" in out}
@@ -144,11 +171,13 @@ def input_kind(sysdir):
 @lru_cache(maxsize=None)
 def device_name(dev):
     """A readable name for the device after the @ in a woke entry, as this machine knows it now;
-    the raw name for a device that's gone (an unplugged dock, say); None for one not worth showing."""
+    the raw name for a device that's gone (an unplugged dock, say); None for one not worth
+    showing."""
     if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", dev):  # PCI
         try:
-            out = subprocess.run(["lspci", "-mm", "-s", dev], capture_output=True, text=True,
-                                 timeout=2).stdout
+            out = subprocess.run(
+                ["lspci", "-mm", "-s", dev], capture_output=True, text=True, timeout=2
+            ).stdout
         except (OSError, subprocess.SubprocessError):
             out = ""
         fields = re.findall(r'"([^"]*)"', out)  # class, vendor, device, ...
@@ -211,8 +240,11 @@ def hibernate_delay():
     """HibernateDelaySec as systemd-sleep sees it: sleep.conf, then the drop-ins by file name,
     one in /etc replacing one of the same name in /usr/lib, the last setting winning."""
     dropins = {}
-    for d in ("/usr/lib/systemd/sleep.conf.d", "/run/systemd/sleep.conf.d",
-              "/etc/systemd/sleep.conf.d"):
+    for d in (
+        "/usr/lib/systemd/sleep.conf.d",
+        "/run/systemd/sleep.conf.d",
+        "/etc/systemd/sleep.conf.d",
+    ):
         for path in glob.glob(os.path.join(d, "*.conf")):
             dropins[os.path.basename(path)] = path
     found = None
@@ -225,7 +257,8 @@ def hibernate_delay():
                         seconds = parse_timespan(m.group(1))
                         found = (
                             {"seconds": seconds, "value": m.group(1), "file": path}
-                            if seconds is not None else None
+                            if seconds is not None
+                            else None
                         )
         except OSError:
             pass
@@ -271,29 +304,31 @@ def load(csv_path):
     for i, r in enumerate(rows):
         k = kind(r.get("phase", ""))
         reason = exclusion(r) if k else "unknown phase"
-        out.append({
-            "id": i,
-            "kind": k,
-            "phase": r.get("phase"),
-            "operation": r.get("operation"),
-            "session": r.get("session"),
-            "start": r.get("start"),
-            "end": r.get("end"),
-            "duration_s": num(r.get("duration_s")),
-            "used_wh": num(r.get("used_wh")),
-            "avg_w": num(r.get("avg_w")),
-            "capacity_start": num(r.get("capacity_start")),
-            "capacity_end": num(r.get("capacity_end")),
-            "energy_full_wh": num(r.get("energy_full_wh")),
-            "hw_sleep_s": num(r.get("hw_sleep_s")),
-            "woke": r.get("woke") or "",
-            "woke_names": woke_names(r.get("woke") or ""),
-            "wakeup_irq": r.get("wakeup_irq") or "",
-            "status": f"{r.get('status_start')} → {r.get('status_end')}",
-            "excluded": reason,
-            "outlier": False,
-            "weight": None,
-        })
+        out.append(
+            {
+                "id": i,
+                "kind": k,
+                "phase": r.get("phase"),
+                "operation": r.get("operation"),
+                "session": r.get("session"),
+                "start": r.get("start"),
+                "end": r.get("end"),
+                "duration_s": num(r.get("duration_s")),
+                "used_wh": num(r.get("used_wh")),
+                "avg_w": num(r.get("avg_w")),
+                "capacity_start": num(r.get("capacity_start")),
+                "capacity_end": num(r.get("capacity_end")),
+                "energy_full_wh": num(r.get("energy_full_wh")),
+                "hw_sleep_s": num(r.get("hw_sleep_s")),
+                "woke": r.get("woke") or "",
+                "woke_names": woke_names(r.get("woke") or ""),
+                "wakeup_irq": r.get("wakeup_irq") or "",
+                "status": f"{r.get('status_start')} → {r.get('status_end')}",
+                "excluded": reason,
+                "outlier": False,
+                "weight": None,
+            }
+        )
     return None, out
 
 
@@ -362,11 +397,22 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     p = argparse.ArgumentParser(
         prog="gui sleep_stats",
-        description="Show the laptop's sleep and hibernation battery drain in the browser.")
-    p.add_argument("--local", action="store_true",
-                   help="serve the page from this command until Ctrl+C, not at http://sleep_stats.localhost")
-    p.add_argument("--port", type=int, default=0, help="with --local: port on 127.0.0.1 (default: any free one)")
-    p.add_argument("--csv", default="/var/log/sleep-stats.csv", help="the sleep stats log (implies --local)")
+        description="Show the laptop's sleep and hibernation battery drain in the browser.",
+    )
+    p.add_argument(
+        "--local",
+        action="store_true",
+        help="serve the page from this command until Ctrl+C, not at http://sleep_stats.localhost",
+    )
+    p.add_argument(
+        "--port",
+        type=int,
+        default=0,
+        help="with --local: port on 127.0.0.1 (default: any free one)",
+    )
+    p.add_argument(
+        "--csv", default="/var/log/sleep-stats.csv", help="the sleep stats log (implies --local)"
+    )
     p.add_argument("--no-browser", action="store_true", help="only print the address")
     p.add_argument("--dump", action="store_true", help="print the page's data as JSON and exit")
     args = p.parse_args()

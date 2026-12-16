@@ -1,136 +1,202 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>Refresh stats</title>
-<link rel="stylesheet" href="theme.css">
-<link rel="stylesheet" href="style.css">
-</head>
-<body>
-<header class="top">
-  <div>
-    <h1>Refresh stats</h1>
-    <p class="meta" id="meta">Loading…</p>
-  </div>
-  <div class="controls">
-    <label>Boot <select id="boot"></select></label>
-    <label>Show
-      <select id="range">
-        <option value="300">last 5 minutes</option>
-        <option value="1800">last 30 minutes</option>
-        <option value="3600" selected>last 60 minutes</option>
-        <option value="7200">last 2 hours</option>
-        <option value="21600">last 6 hours</option>
-        <option value="43200">last 12 hours</option>
-        <option value="86400">last day</option>
-        <option value="0">whole boot</option>
-        <option value="zoom" hidden disabled>a zoomed-in span</option>
-      </select>
-    </label>
-    <label>Update every
-      <select id="every">
-        <option value="1">second</option>
-        <option value="5">5 seconds</option>
-        <option value="10">10 seconds</option>
-        <option value="30">30 seconds</option>
-        <option value="60">minute</option>
-        <option value="300">5 minutes</option>
-        <option value="0">never</option>
-      </select>
-    </label>
-    <button type="button" class="icon-button" id="refresh" title="Load what was recorded since, now">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/>
-      </svg>
-      Refresh now
-    </button>
-    <span class="live" id="live"></span>
-  </div>
-</header>
-<p class="banner" id="error" hidden></p>
-
-<main>
-  <section class="card" id="verdict">
-    <div class="verdict-head">
-      <div class="status" id="status"></div>
-      <ul class="checks" id="checks"></ul>
-    </div>
-    <div class="tiles" id="tiles"></div>
-  </section>
-
-  <section class="card">
-    <div class="row-head">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Refresh stats</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="top">
       <div>
-        <h2>Over time</h2>
-        <p class="sub" id="span-note"></p>
-        <p class="sub" id="zoom-note">&nbsp;</p>
+        <h1>Refresh stats</h1>
+        <p class="meta" id="meta">Loading…</p>
       </div>
-      <div class="chart-tools">
-        <div class="seg" id="tool" role="group" aria-label="What dragging over the charts does">
-          <button type="button" data-tool="pan" title="Drag to move through time" data-label="Pan">Pan</button>
-          <button type="button" data-tool="select" title="Drag across a span of time to zoom in on it" data-label="Zoom to span">Zoom to span</button>
+      <div class="controls">
+        <label
+          >Boot
+          <select id="boot"></select
+        ></label>
+        <label
+          >Show
+          <select id="range">
+            <option value="300">last 5 minutes</option>
+            <option value="1800">last 30 minutes</option>
+            <option value="3600" selected>last 60 minutes</option>
+            <option value="7200">last 2 hours</option>
+            <option value="21600">last 6 hours</option>
+            <option value="43200">last 12 hours</option>
+            <option value="86400">last day</option>
+            <option value="0">whole boot</option>
+            <option value="zoom" hidden disabled>a zoomed-in span</option>
+          </select>
+        </label>
+        <label
+          >Update every
+          <select id="every">
+            <option value="1">second</option>
+            <option value="5">5 seconds</option>
+            <option value="10">10 seconds</option>
+            <option value="30">30 seconds</option>
+            <option value="60">minute</option>
+            <option value="300">5 minutes</option>
+            <option value="0">never</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          class="icon-button"
+          id="refresh"
+          title="Load what was recorded since, now"
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="14"
+            height="14"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
+            <path d="M13.5 2.5v3h-3" />
+          </svg>
+          Refresh now
+        </button>
+        <span class="live" id="live"></span>
+      </div>
+    </header>
+    <p class="banner" id="error" hidden></p>
+
+    <main>
+      <section class="card" id="verdict">
+        <div class="verdict-head">
+          <div class="status" id="status"></div>
+          <ul class="checks" id="checks"></ul>
         </div>
-        <button type="button" id="unzoom" disabled>Reset zoom</button>
-      </div>
-    </div>
-    <div class="timeline" id="timeline">
-      <canvas id="base"></canvas>
-      <canvas id="over"></canvas>
-    </div>
-    <p class="note">Scroll over the charts to zoom in and out around the pointer. Dragging pans through the boot or marks a span to zoom in on, as picked above (with Shift, the other of the two). Double-click zooms back out. Each chart's axis fits the values that nearly all of the span shown stays within, so it needn't begin at 0: a rare value far above or below them runs off the top or the bottom, with a small arrow where it does, and the tooltip gives it in full; there, the series nearest to the pointer is in bold, or the event or the mode whose lane the pointer is over. While the charts reach the latest second of the running boot, they move along with the updates and keep showing as long a span. The last 10 hours of frames recorded are kept by the second and shown so when zoomed in on up to two hours of them; the rest of a boot is by the minute, and so is all of a boot that ended over a month ago. The figures above and the histograms below follow the span shown.</p>
-  </section>
+        <div class="tiles" id="tiles"></div>
+      </section>
 
-  <section class="row three">
-    <article class="card">
-      <h2>Perceived smoothness</h2>
-      <p class="sub">How many seconds felt how smooth to somebody at the machine. A skipped refresh counts by what was to be seen then: the mouse moving, other input, a video. On a still screen, none does.</p>
-      <div class="hist"><canvas id="hist-smooth"></canvas></div>
-    </article>
-    <article class="card">
-      <h2>Time between frames</h2>
-      <p class="sub">In refresh periods. 1 is a new frame at the next refresh; more is a gap that skipped refreshes.</p>
-      <div class="hist"><canvas id="hist-gaps"></canvas></div>
-    </article>
-    <article class="card">
-      <h2>Timing error</h2>
-      <p class="sub">How far each frame's time is from the refresh grid, in ms. Frames on a steady grid pile up at 0.</p>
-      <div class="hist"><canvas id="hist-errs"></canvas></div>
-    </article>
-  </section>
+      <section class="card">
+        <div class="row-head">
+          <div>
+            <h2>Over time</h2>
+            <p class="sub" id="span-note"></p>
+            <p class="sub" id="zoom-note">&nbsp;</p>
+          </div>
+          <div class="chart-tools">
+            <div class="seg" id="tool" role="group" aria-label="What dragging over the charts does">
+              <button
+                type="button"
+                data-tool="pan"
+                title="Drag to move through time"
+                data-label="Pan"
+              >
+                Pan
+              </button>
+              <button
+                type="button"
+                data-tool="select"
+                title="Drag across a span of time to zoom in on it"
+                data-label="Zoom to span"
+              >
+                Zoom to span
+              </button>
+            </div>
+            <button type="button" id="unzoom" disabled>Reset zoom</button>
+          </div>
+        </div>
+        <div class="timeline" id="timeline">
+          <canvas id="base"></canvas>
+          <canvas id="over"></canvas>
+        </div>
+        <p class="note">
+          Scroll over the charts to zoom in and out around the pointer. Dragging pans through the
+          boot or marks a span to zoom in on, as picked above (with Shift, the other of the two).
+          Double-click zooms back out. Each chart's axis fits the values that nearly all of the span
+          shown stays within, so it needn't begin at 0: a rare value far above or below them runs
+          off the top or the bottom, with a small arrow where it does, and the tooltip gives it in
+          full; there, the series nearest to the pointer is in bold, or the event or the mode whose
+          lane the pointer is over. While the charts reach the latest second of the running boot,
+          they move along with the updates and keep showing as long a span. The last 10 hours of
+          frames recorded are kept by the second and shown so when zoomed in on up to two hours of
+          them; the rest of a boot is by the minute, and so is all of a boot that ended over a month
+          ago. The figures above and the histograms below follow the span shown.
+        </p>
+      </section>
 
-  <details class="card table" id="gaps-card">
-    <summary>Gaps that skipped refreshes</summary>
-    <p class="note" id="gaps-note"></p>
-    <div class="scroll"><table id="gaps"></table></div>
-  </details>
+      <section class="row three">
+        <article class="card">
+          <h2>Perceived smoothness</h2>
+          <p class="sub">
+            How many seconds felt how smooth to somebody at the machine. A skipped refresh counts by
+            what was to be seen then: the mouse moving, other input, a video. On a still screen,
+            none does.
+          </p>
+          <div class="hist"><canvas id="hist-smooth"></canvas></div>
+        </article>
+        <article class="card">
+          <h2>Time between frames</h2>
+          <p class="sub">
+            In refresh periods. 1 is a new frame at the next refresh; more is a gap that skipped
+            refreshes.
+          </p>
+          <div class="hist"><canvas id="hist-gaps"></canvas></div>
+        </article>
+        <article class="card">
+          <h2>Timing error</h2>
+          <p class="sub">
+            How far each frame's time is from the refresh grid, in ms. Frames on a steady grid pile
+            up at 0.
+          </p>
+          <div class="hist"><canvas id="hist-errs"></canvas></div>
+        </article>
+      </section>
 
-  <section class="card table">
-    <h2>Boots</h2>
-    <p class="sub">Each boot recorded. Click one to show it.</p>
-    <div class="scroll"><table id="boots"></table></div>
-  </section>
+      <details class="card table" id="gaps-card">
+        <summary>Gaps that skipped refreshes</summary>
+        <p class="note" id="gaps-note"></p>
+        <div class="scroll"><table id="gaps"></table></div>
+      </details>
 
-  <footer class="note" id="method">
-    Measured by an invisible one-pixel overlay window that has the compositor draw a frame at every refresh and reports when each
-    one reached the screen (refresh-monitor.service). A gap of two or more refresh periods between frames is skipped refreshes: the
-    screen showed the same picture again. Smoothness rates each second from 1 to 0 by how long a picture stays on screen at a
-    moment picked at random: the refresh period is 1, and half as long again or more is 0, as with every third frame missing or
-    one gap of some 80 ms. Up to two single skipped refreshes in a second don't count against it. That is the frame pacing. Perceived smoothness rates each
-    second by the chance that nobody at the machine noticed anything, 1 to 0. A skipped refresh shows the same picture again, which can only be seen
-    where something moves: so each gap counts by how the machine was in use then and by how long it held the picture. With the mouse moving or its wheel turning,
-    from 10 ms over its time (hardly noticed) to 100 ms (noticed for sure); with other input in the last second, from 25 ms to 150 ms; with a video playing and no input
-    (an app keeps the screen awake), from 30 ms to 150 ms; with the machine idle, not at all. Many short skips in a second count as judder, from 3 % of its refreshes
-    (hardly) to 20 % (for sure), a video's at half. Seconds recorded before this was are rated roughly (≈), from the skips while the mouse moved. Gaps of over a second are pauses, with the screen off or the machine asleep, and don't count. Nor does a gap of any length in which the screen was locked: the lock screen is shown then.
-    Drawing a frame at every refresh keeps the graphics card from idling, so the recording has modes, set by
-    <code>gui refresh_stats always</code>, <code>efficient</code> or <code>off</code> and shown in the lane over the charts: with efficient, only while the machine
-    is in use (input in the last second, or an app that keeps the screen awake), and a still screen that nobody touches isn't recorded.
-    Recordings are in ~/.cache/refresh_stats.
-  </footer>
-</main>
-<div id="tip" role="tooltip" hidden></div>
-<script src="ui.js"></script>
-<script src="app.js"></script>
-</body>
+      <section class="card table">
+        <h2>Boots</h2>
+        <p class="sub">Each boot recorded. Click one to show it.</p>
+        <div class="scroll"><table id="boots"></table></div>
+      </section>
+
+      <footer class="note" id="method">
+        Measured by an invisible one-pixel overlay window that has the compositor draw a frame at
+        every refresh and reports when each one reached the screen (refresh-monitor.service). A gap
+        of two or more refresh periods between frames is skipped refreshes: the screen showed the
+        same picture again. Smoothness rates each second from 1 to 0 by how long a picture stays on
+        screen at a moment picked at random: the refresh period is 1, and half as long again or more
+        is 0, as with every third frame missing or one gap of some 80 ms. Up to two single skipped
+        refreshes in a second don't count against it. That is the frame pacing. Perceived smoothness
+        rates each second by the chance that nobody at the machine noticed anything, 1 to 0. A
+        skipped refresh shows the same picture again, which can only be seen where something moves:
+        so each gap counts by how the machine was in use then and by how long it held the picture.
+        With the mouse moving or its wheel turning, from 10 ms over its time (hardly noticed) to 100
+        ms (noticed for sure); with other input in the last second, from 25 ms to 150 ms; with a
+        video playing and no input (an app keeps the screen awake), from 30 ms to 150 ms; with the
+        machine idle, not at all. Many short skips in a second count as judder, from 3 % of its
+        refreshes (hardly) to 20 % (for sure), a video's at half. Seconds recorded before this was
+        are rated roughly (≈), from the skips while the mouse moved. Gaps of over a second are
+        pauses, with the screen off or the machine asleep, and don't count. Nor does a gap of any
+        length in which the screen was locked: the lock screen is shown then. Drawing a frame at
+        every refresh keeps the graphics card from idling, so the recording has modes, set by
+        <code>gui refresh_stats always</code>, <code>efficient</code> or <code>off</code> and shown
+        in the lane over the charts: with efficient, only while the machine is in use (input in the
+        last second, or an app that keeps the screen awake), and a still screen that nobody touches
+        isn't recorded. Recordings are in ~/.cache/refresh_stats.
+      </footer>
+    </main>
+    <div id="tip" role="tooltip" hidden></div>
+    <script src="ui.js"></script>
+    <script src="app.js"></script>
+  </body>
 </html>

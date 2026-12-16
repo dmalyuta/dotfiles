@@ -41,11 +41,16 @@ def activated():
     """The socket that systemd started this process to serve, or None if it was not."""
     if not _handed:
         try:
-            ours = int(os.environ.get("LISTEN_PID", 0)) == os.getpid() and int(os.environ.get("LISTEN_FDS", 0)) >= 1
+            ours = (
+                int(os.environ.get("LISTEN_PID", 0)) == os.getpid()
+                and int(os.environ.get("LISTEN_FDS", 0)) >= 1
+            )
         except ValueError:
             ours = False
         if ours:
-            os.set_inheritable(3, True)  # (also for the server that takes this one's place, see scan_image)
+            os.set_inheritable(
+                3, True
+            )  # (also for the server that takes this one's place, see scan_image)
         _handed.append(socket.socket(fileno=3) if ours else None)
     return _handed[0]
 
@@ -85,11 +90,12 @@ def open_page(name, title, browser=True):
 def host_name(host):
     """The Host header's name, without the port."""
     host = host.strip().lower()
-    return host[:host.find("]") + 1] if host.startswith("[") else host.split(":")[0]
+    return host[: host.find("]") + 1] if host.startswith("[") else host.split(":")[0]
 
 
 class Guarded:
     """Before a handler's class: refuses the requests that are not the tool's own page's."""
+
     tool = None
 
     def parse_request(self):

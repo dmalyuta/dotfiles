@@ -15,6 +15,12 @@ the command is waiting for input (see `prompting`). Only then does it get the ke
 those that don't scroll do nothing, but for Ctrl+C, which always stops it. While the box is
 scrolled back it has all the keys but Ctrl+C, and q, ESC or G go back to the end.
 
+Text in the box is selected with the mouse: dragged over with the left button held, it is
+highlighted, and put on the clipboard when the button is let go, which the box's bottom right
+corner says for a moment. Dragged past the box's top or bottom, the box scrolls. A click takes the
+highlight away. (The terminal's own selection, which the mouse reports that the wheel needs keep
+from working, is still there with Shift held.)
+
 The steps come from `step [WEIGHT] "Description"` lines (see scripts/functions.sh), read in order
 from FILE and from the scripts it runs as `bash "$dotfiles"/scripts/NAME`, which are read from DIR.
 WEIGHT is the step's rough share of the time, 1 by default. At run time, `step` appends "step
@@ -29,14 +35,17 @@ Author: Danylo Malyuta, 2026.
 """
 
 import argparse
+import base64
 import collections
 import fcntl
 import os
 import pty
 import re
 import select
+import shutil
 import signal
 import struct
+import subprocess
 import sys
 import tempfile
 import termios
@@ -69,6 +78,8 @@ GREEN = "\x1b[1;92m"
 YELLOW = "\x1b[1;93m"
 BLUE = "\x1b[1;94m"
 RESET = "\x1b[0m"
+REVERSE = "\x1b[7m"  # Selected text.
+NOTE_SECONDS = 2.0  # How long the box says that the selection was copied.
 # The display is redrawn by moving the cursor up as many lines as it drew, so a line the terminal
 # wraps would shift it down a line for good, leaving its old first line behind. That happens when
 # the terminal counts a character wider than pyte did. So autowrap is off while drawing, and a line
@@ -223,6 +234,63 @@ def fit(text, columns, width):
     return "".join(out) + RESET + " " * (width - used)
 
 
+def highlight(line, start, end):
+    """The rendered `line` with its cells from `start` up to `end` in reverse video: selected."""
+    out, used, on, style = [], 0, False, RESET
+    for part in SGR.split(line):
+        if part.startswith("\x1b"):
+            style = part
+            out.append(part)
+            if on:  # Every style starts by resetting the one before.
+                out.append(REVERSE)
+            continue
+        for char in part:
+            if not on and start <= used < end:
+                out.append(REVERSE)
+                on = True
+            elif on and used >= end:
+                out.append(style)
+                on = False
+            out.append(char)
+            used += max(wcswidth(char), 0)
+    if on:
+        out.append(RESET)
+    return "".join(out)
+
+
+def cut(text, start, end):
+    """The characters of the plain `text` that are in its cells from `start` up to `end`."""
+    out, used = [], 0
+    for char in text:
+        if start <= used < end:
+            out.append(char)
+        used += max(wcswidth(char), 0)
+    return "".join(out)
+
+
+def cells(text):
+    """How many cells the plain `text` is wide."""
+    return sum(max(wcswidth(char), 0) for char in text)
+
+
+def copy(text, write):
+    """Put `text` on the clipboard: through the terminal (OSC 52), which reaches the desktop over
+    SSH too, and with the desktop's own tool where there is one, for a terminal that doesn't take
+    that."""
+    write("\x1b]52;c;" + base64.b64encode(text.encode()).decode() + "\x07")
+    if os.environ.get("SSH_CONNECTION"):
+        return
+    tools = (("WAYLAND_DISPLAY", ["wl-copy"]), ("DISPLAY", ["xclip", "-selection", "clipboard"]))
+    for display, tool in tools:
+        if os.environ.get(display) and shutil.which(tool[0]):
+            try:
+                subprocess.run(tool, input=text.encode(), timeout=2,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            return
+
+
 def bar(fraction, width):
     """A bar `width` cells wide, filled to `fraction` in eighths of a cell."""
     eighths = round(fraction * width * 8)
@@ -284,12 +352,18 @@ class Rows:
         self.cache.clear()
 
 
-def box_lines(body, layout, title):
+def box_lines(body, layout, title, note=""):
+    """The box around the lines `body`: the `title` at its top left, and a `note`, if any, at its
+    bottom right."""
     width = layout.cols - 2
     # Three dashes, so that the title starts under the step's description and the bar.
     label = f"─── {title} " if len(title) + 6 < width else ""
     top = f"{BORDER}╭{label}{'─' * (width - len(label))}╮{RESET}"
-    bottom = f"{BORDER}╰{'─' * width}╯{RESET}"
+    if note and len(note) + 6 < width:
+        dashes = "─" * (width - len(note) - 5)
+        bottom = f"{BORDER}╰{dashes}{RESET} {GREEN}{note}{RESET} {BORDER}───╯{RESET}"
+    else:
+        bottom = f"{BORDER}╰{'─' * width}╯{RESET}"
     side = f"{BORDER}│{RESET}"
     return [top, *(f"{side} {line} {side}" for line in body), bottom]
 
@@ -304,10 +378,13 @@ class Scroll:
 
     def __init__(self):
         self.history = collections.deque(maxlen=HISTORY)  # (rendered line, its width)
+        self.dropped = 0  # Lines that were kept and no longer are: the oldest, past HISTORY.
         self.target = self.shown = 0
 
     def keep(self, line, columns):
         """A line has left the box's screen. A scrolled view stays on the lines it shows."""
+        if len(self.history) == self.history.maxlen:
+            self.dropped += 1
         self.history.append((line, columns))
         if self.target:
             self.target += 1
@@ -331,16 +408,24 @@ class Scroll:
         self.shown += step if gap > 0 else -step
         return True
 
+    def first(self):
+        """The number of the box's first line, counting all the lines it ever showed from 0: a
+        line keeps its number as it moves up the box and out of it."""
+        return self.dropped + len(self.history) - self.shown
+
+    def line(self, n, rows, layout):
+        """The line of that number as it shows in the box, None if it isn't kept any more."""
+        i = n - self.dropped
+        if i < 0 or i >= len(self.history) + rows.screen.lines:
+            return None
+        if i < len(self.history):
+            return fit(*self.history[i], layout.inner_cols)
+        return rows.get(i - len(self.history))
+
     def view(self, rows, layout):
         """The lines in the box."""
-        first = len(self.history) - self.shown
-        out = []
-        for i in range(first, first + layout.inner_lines):
-            if i < len(self.history):
-                out.append(fit(*self.history[i], layout.inner_cols))
-            else:
-                out.append(rows.get(i - len(self.history)))
-        return out
+        first = self.first()
+        return [self.line(n, rows, layout) for n in range(first, first + layout.inner_lines)]
 
 
 # The keys, as the terminal sends them: one key, escape sequence or mouse report at a time.
@@ -363,8 +448,12 @@ ALWAYS = {
     b"\x1b[H": (1, "all"), b"\x1b[1~": (1, "all"), b"\x1bOH": (1, "all"),
     b"\x1b[F": (-1, "all"), b"\x1b[4~": (-1, "all"), b"\x1bOF": (-1, "all"),
 }
-MOUSE_ON = "\x1b[?1000h\x1b[?1006h"
-MOUSE_OFF = "\x1b[?1006l\x1b[?1000l"
+# Reports of the mouse's buttons and wheel, of its motion while a button is held (for selecting),
+# and those in the form that has no limit to the columns.
+MOUSE_ON = "\x1b[?1000h\x1b[?1002h\x1b[?1006h"
+MOUSE_OFF = "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
+# The terminal's answer to being asked where the cursor is: its row and column, from 1.
+CURSOR_AT = re.compile(rb"\x1b\[(\d+);(\d+)R")
 # The number of the read system call, for `prompting`.
 READ_SYSCALL = {"x86_64": "0", "aarch64": "63"}
 
@@ -565,21 +654,98 @@ def main():
     # The display is drawn in place, below the terminal's earlier output, so it moves the cursor
     # only relative to where it left it: `at` lines below the display's first.
     at = 0
+    # The mouse is reported by the terminal's rows, so for it the row of the display's first line
+    # is needed, from 1: None until the terminal has said where the cursor is, which it is asked
+    # after the first draw and after a resize (`locate`). `asked` has the `at` of each time it was
+    # asked and hasn't answered yet.
+    top_row = None
+    locate = True
+    asked = collections.deque()
+    # The text selected in the box, None without any: where the mouse was pressed (`anchor`) and
+    # where it is now (`head`), each a line's number (see Scroll.first) and a cell of it, and
+    # whether the button is still down (`held`).
+    selection = None
+    note = None  # What the box's bottom right corner says, and until when on time.monotonic().
 
     def to_top():
         return (f"\x1b[{at}A" if at else "") + "\r"
 
+    def selected(n):
+        """The cells of line number n that are selected, from one up to another: None if none."""
+        if selection is None:
+            return None
+        (first, start), (last, end) = sorted((selection["anchor"], selection["head"]))
+        if not first <= n <= last:
+            return None
+        return (start if n == first else 0, end + 1 if n == last else layout.inner_cols)
+
+    def selected_text():
+        (first, _), (last, _) = sorted((selection["anchor"], selection["head"]))
+        lines = []
+        for n in range(first, last + 1):
+            line = scroll.line(n, rows, layout)
+            if line is not None:
+                lines.append(cut(SGR.sub("", line), *selected(n)).rstrip())
+        return "\n".join(lines)
+
+    def under(x, y):
+        """What of the box is under the mouse at the terminal's column x and row y: the line's
+        number and the cell, the nearest ones if the mouse is outside the box, and whether it is
+        above the box's lines (-1), below them (1) or neither (0)."""
+        row = y - top_row - (layout.box_top + 1)
+        off = -1 if row < 0 else 1 if row >= layout.inner_lines else 0
+        row = max(0, min(row, layout.inner_lines - 1))
+        return (scroll.first() + row, max(0, min(x - 3, layout.inner_cols - 1))), off
+
+    def mouse(button, x, y, down):
+        """A report of the mouse: the wheel scrolls, the left button selects."""
+        nonlocal selection, note, box_changed
+        wheel = max(1, min(3, layout.inner_lines))
+        button &= ~28  # Whichever of Shift, Alt and Ctrl is held.
+        if button in (64, 65):
+            if down:
+                scroll.move(wheel if button == 64 else -wheel)
+            return
+        if top_row is None or button not in (0, 32):
+            return
+        where, off = under(x, y)
+        box_changed = True
+        if not down:  # Let go: what is selected goes to the clipboard. A click selects nothing.
+            if selection is not None and selection["held"]:
+                selection["held"] = False
+                text = selected_text() if selection["anchor"] != selection["head"] else ""
+                if text.strip():
+                    copy(text, write)
+                    count = f"{len(text)} character{'' if len(text) == 1 else 's'}"
+                    note = (f"Copied {count} to the clipboard", time.monotonic() + NOTE_SECONDS)
+                else:
+                    selection = None
+        elif button == 0:  # Pressed: in the box, a selection starts there.
+            inside = not off and 1 <= x <= layout.cols
+            selection = {"anchor": where, "head": where, "held": True} if inside else None
+        elif selection is not None and selection["held"]:  # Dragged.
+            selection["head"] = where
+            scroll.move(-off)
+
     def draw(frame, state, with_box):
         """The header, and the box too if `with_box`, as the box only changes with output. The
         first draw has the box, and makes room for it by scrolling the terminal as needed."""
-        nonlocal at
+        nonlocal at, locate
         line1, line2 = header(progress, layout, frame, state)
         lines = [line1, line2]
         if with_box:
             title = args.title
             if scroll.shown:
                 title += f" ─── ↑ {scroll.shown} lines, q: back to the end"
-            lines += box_lines(scroll.view(rows, layout), layout, title)
+            body, first = scroll.view(rows, layout), scroll.first()
+            for i, line in enumerate(body):
+                if part := selected(first + i):
+                    # Up to the end of what the line says, but for the selection's last line.
+                    start, end = part
+                    if first + i != max(selection["anchor"], selection["head"])[0]:
+                        end = max(min(end, cells(SGR.sub("", line).rstrip())), start + 1)
+                    body[i] = highlight(line, start, end)
+            lines += box_lines(body, layout, title, note[0] if note else "")
         text = "\x1b[?2026h\x1b[?25l" + NOWRAP + to_top()
         # Each line cleared before it is drawn: after, with autowrap off, it would clear the last
         # column, the box's right border.
@@ -594,22 +760,33 @@ def main():
                 text += f"\x1b[{abs(y - at)}{'B' if y > at else 'A'}"
             text += f"\x1b[{x}G\x1b[?25h"
             at = y
+        if locate and with_box:
+            # Where the cursor is now tells where the display is: the terminal may have scrolled
+            # to make room for it.
+            locate = False
+            asked.append(at)
+            text += "\x1b[6n"
         write(text + WRAP + "\x1b[?2026l")
 
     pending_g = False
 
     def keys(data):
         """Scroll by the keys that are for scrolling, and return the rest, for the command."""
-        nonlocal pending_g
-        sizes = {"line": 1, "wheel": 3, "half": max(1, layout.inner_lines // 2),
+        nonlocal pending_g, top_row
+        sizes = {"line": 1, "half": max(1, layout.inner_lines // 2),
                  "page": max(1, layout.inner_lines - 1), "all": HISTORY}
         rest = []
-        asked = None  # Whether the command waits for input: looked up once, when a key needs it.
+        waits = None  # Whether the command waits for input: looked up once, when a key needs it.
         for key in KEY.findall(data):
-            if key.startswith(b"\x1b[<"):  # The mouse: only its wheel does something.
-                button = key[3:].split(b";")[0]
-                if key.endswith(b"M") and button in (b"64", b"65"):
-                    scroll.move(sizes["wheel"] if button == b"64" else -sizes["wheel"])
+            if key.startswith(b"\x1b[<"):  # The mouse.
+                try:
+                    button, x, y = (int(n) for n in key[3:-1].split(b";"))
+                except ValueError:
+                    continue
+                mouse(button, x, y, key.endswith(b"M"))
+                continue
+            if asked and (m := CURSOR_AT.fullmatch(key)):  # Where the cursor is, as asked.
+                top_row = int(m[1]) - asked.popleft()
                 continue
             if key in ALWAYS:
                 way, size = ALWAYS[key]
@@ -633,9 +810,9 @@ def main():
                 continue
             # At the end, the command gets the keys only while it is asking for input. Otherwise
             # they scroll, or do nothing, rather than show up in its output.
-            if asked is None:
-                asked = prompting(master, pid)
-            if asked:
+            if waits is None:
+                waits = prompting(master, pid)
+            if waits:
                 pending_g = False
                 rest.append(key)
             elif key == b"g":
@@ -667,6 +844,8 @@ def main():
                 write(to_top() + "\x1b[J")
                 at = 0
                 box_changed = True
+                # The display is elsewhere now, and the lines are of another width.
+                top_row, locate, selection = None, True, None
             try:
                 ready, _, _ = select.select(
                     inputs, [], [], 1 / (SCROLL_FPS if scroll.target != scroll.shown else FPS))
@@ -703,6 +882,9 @@ def main():
                 wait_status = done_status
             read_status()
             now = time.monotonic()
+            if note and now >= note[1]:
+                note = None
+                box_changed = True
             progress.animate(now - last_tick)
             last_tick = now
             moving = scroll.target != scroll.shown

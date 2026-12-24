@@ -14,6 +14,8 @@ keeps, for the running boot, in ~/.cache/refresh_stats/boots/BOOT_ID:
   events.csv    sleeps, hibernations, and stretches with the screen off, the session locked
                 (with the screen on, or off) or nobody logged in
   modes.csv     the mode this recorded in, see below: a row at each change, with its time
+  slow.jsonl    what the machine was doing while refreshes were skipped for seconds on end, see
+                snapshot: a JSON object a line
   meta.json     the machine, kernel and graphics driver of the boot
   summary.json  totals over the boot, for the list of boots
 
@@ -79,10 +81,12 @@ import json
 import os
 import re
 import select
+import shutil
 import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 from collections import deque
 
@@ -102,6 +106,30 @@ HOLD_SECONDS = 2.0  # Nor is what came this long before the recording was stoppe
 KEEP_SECONDS = 36000  # sec.csv keeps this many rows: 10 hours of seconds with frames.
 KEEP_BOOT_DAYS = 30  # An earlier boot keeps its sec.csv for this long after its last recording.
 GAPS_PER_MINUTE = 60  # More gaps than this in a minute are counted, not listed.
+# A slow stretch: this share of the last second's refreshes skipped, of at least SLOW_REFRESHES
+# (so not a hitch or two, which the gaps list). While one lasts, what the machine is doing is
+# noted every SLOW_EVERY seconds, SLOW_MOST times at most, and once more SLOW_EVERY after it ended,
+# to compare with.
+SLOW_SHARE = 0.3
+SLOW_REFRESHES = 20
+SLOW_EVERY = 2.0
+SLOW_MOST = 15
+SLOW_BUSY = 6  # The processes listed in a note: those that used the most processor time.
+# What a note says of an NVIDIA GPU, as nvidia-smi names it: its performance state and clocks,
+# which it lowers when idle and is slow to raise.
+GPU_FIELDS = (
+    "pstate",
+    "clocks.mem",
+    "clocks.gr",
+    "utilization.gpu",
+    "utilization.memory",
+    "power.draw",
+    "temperature.gpu",
+    "memory.used",
+)
+# User units whose state a note has: the one that keeps the GPU's memory clock up while an app
+# that needs it has the focus (config/systemd-user), so it also says whether one has.
+SLOW_UNITS = ("nvidia-memory-awake.service",)
 ERR_BINS = 22  # Timing error histogram: under -1 ms, 20 bins of 0.1 ms, 1 ms and over.
 GAP_BINS = 5  # Gap length histogram: 1, 2, 3, 4, and 5 or more refresh periods.
 SMOOTH_BINS = 10  # Smoothness histogram: seconds by their smoothness, in tenths.
@@ -411,6 +439,73 @@ def sleeps_since(since):
             events.append((start, t, kind))
             start = None
     return events
+
+
+def cpu_times():
+    """The processor time that each process has used so far, in clock ticks, by (pid, name)."""
+    times = {}
+    for path in glob.glob("/proc/[0-9]*/stat"):
+        try:
+            with open(path) as f:
+                stat = f.read()
+        except OSError:
+            continue  # It ended meanwhile.
+        # The name is in parentheses and can have spaces and parentheses in it.
+        name = stat[stat.index("(") + 1 : stat.rindex(")")]
+        fields = stat[stat.rindex(")") + 2 :].split()
+        times[(int(path.split("/")[2]), name)] = int(fields[11]) + int(fields[12])
+    return times
+
+
+def snapshot(path, t, kind, skipped, refreshes):
+    """Add to the file `path` a line that says what the machine is doing now, at Unix time t: a
+    slow stretch's cause is gone by the time somebody looks. `kind` is "slow" (`skipped` of the
+    last second's `refreshes` were) or "after" (one just ended). With it: the GPU's state (`gpu`,
+    GPU_FIELDS of nvidia-smi, where there is one), the units of SLOW_UNITS (`units`), the load
+    (`load`) and the processes that use the most of a processor, in percent of one (`busy`).
+    Takes a third of a second, so it is run in a thread of its own."""
+    row = {"t": round(t, 3), "kind": kind, "skipped": skipped, "refreshes": refreshes}
+    before, since = cpu_times(), time.monotonic()
+    if shutil.which("nvidia-smi"):
+        try:
+            out = subprocess.run(
+                ["nvidia-smi", "--query-gpu=" + ",".join(GPU_FIELDS)]
+                + ["--format=csv,noheader,nounits"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            ).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        # A line for each GPU.
+        gpus = [dict(zip(GPU_FIELDS, line.split(", "))) for line in out.splitlines()]
+        if gpus:
+            row["gpu"] = gpus[0] if len(gpus) == 1 else gpus
+    units = {}
+    for unit in SLOW_UNITS:
+        try:
+            units[unit] = subprocess.run(
+                ["systemctl", "--user", "is-active", unit],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            ).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    row["units"] = units
+    row["load"] = read("/proc/loadavg").split()[:3]
+    time.sleep(max(0, 0.3 - (time.monotonic() - since)))
+    after, took = cpu_times(), time.monotonic() - since
+    ticks = os.sysconf("SC_CLK_TCK")
+    used = sorted(((n - before.get(key, n), key) for key, n in after.items()), reverse=True)
+    row["busy"] = [
+        [name, pid, round(100 * n / ticks / took)] for n, (pid, name) in used[:SLOW_BUSY] if n
+    ]
+    try:
+        with open(path, "a") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError:
+        pass
 
 
 def session_started():
@@ -816,6 +911,42 @@ def main():
     period = 0.0
     recent = deque(maxlen=200)  # The latest gaps, for the refresh period where none is stated.
     warm_up = [WARM_UP_FRAMES]
+    # For a slow stretch, see SLOW_SHARE: the gaps of the last second, each as when it ended on
+    # CLOCK_MONOTONIC and the refreshes in it; when the last one was seen to be slow, None
+    # outside of a stretch; the notes of this stretch, how many and when the last was; and the
+    # thread that takes one.
+    lately = deque()
+    slow = {"seen": None, "notes": 0, "noted": 0.0, "thread": None}
+
+    def note(kind, skipped=0, refreshes=0):
+        """Note what the machine is doing, see snapshot: not while the note before is taken."""
+        if slow["thread"] is not None and slow["thread"].is_alive():
+            return
+        slow["noted"] = time.monotonic()
+        slow["thread"] = threading.Thread(
+            target=snapshot,
+            args=(os.path.join(rec.folder, "slow.jsonl"), time.time(), kind, skipped, refreshes),
+            daemon=True,
+        )
+        slow["thread"].start()
+
+    def watch_slow(n):
+        """Take in a gap of n refreshes that ended now, and note a slow stretch as it happens:
+        the gaps are counted HOLD_SECONDS later, when what caused one may be over."""
+        now = time.monotonic()
+        lately.append((now, n))
+        while lately[0][0] < now - 1:
+            lately.popleft()
+        refreshes = sum(n for _, n in lately)
+        skipped = refreshes - len(lately)
+        if refreshes < SLOW_REFRESHES or skipped < SLOW_SHARE * refreshes or any(away):
+            return
+        if slow["seen"] is None:
+            slow["notes"] = 0
+        slow["seen"] = now
+        if slow["notes"] < SLOW_MOST and (not slow["notes"] or now - slow["noted"] >= SLOW_EVERY):
+            slow["notes"] += 1
+            note("slow", skipped, refreshes)
 
     def close_bucket():
         nonlocal bucket, bucket_second
@@ -936,6 +1067,8 @@ def main():
             # A sleep between the two frames, whatever is left of it on the frames' clock.
             slept = offset - last[2] > 2
             pause = slept or gap > PAUSE_SECONDS
+            if not pause and period and gap > 0:
+                watch_slow(round(gap / period))
             pending.append(
                 {
                     "start": last[1],
@@ -1086,6 +1219,9 @@ def main():
             settle(pending.popleft())
         if bucket_second is not None and now > bucket_second + 1.5 + HOLD_SECONDS:
             close_bucket()
+        if slow["seen"] is not None and now - slow["seen"] >= SLOW_EVERY:
+            slow["seen"] = None
+            note("after")
         if now - last_summary > 60:
             last_summary = now
             rec.summary()

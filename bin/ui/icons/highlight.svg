@@ -1,0 +1,18 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 20 20"
+  width="20"
+  height="20"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.6"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <g id="i">
+    <path d="M2 16c3 0 4-7 7-7s3.500 5 6 5 2.500-2 3-3" />
+    <path d="M9 5.500V2.500" />
+    <path d="M5.500 6.500 4 4.500" />
+    <path d="M12.500 6.500 14 4.500" />
+  </g>
+</svg>

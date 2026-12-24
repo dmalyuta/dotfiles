@@ -171,6 +171,34 @@
         </span>
         <span
           class="seg"
+          id="highlight"
+          role="group"
+          aria-label="Whether the transfer function under the mouse stands out"
+        >
+          <button
+            type="button"
+            data-highlight="true"
+            aria-pressed="true"
+            data-tip="(L) Make the transfer function under the mouse stand out, the others dim"
+            data-label="Highlight"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <use href="icons/highlight.svg#i" /></svg
+            >Highlight
+          </button>
+        </span>
+        <span
+          class="seg"
           id="sync"
           role="group"
           aria-label="Whether what is pointed at in one plot shows in the others"
@@ -284,6 +312,27 @@
               <button type="button" id="show-all" data-tip="(A) Show all">Show All</button>
               <button type="button" id="hide-all" data-tip="(H) Hide all">Hide All</button>
             </div>
+          </section>
+          <section class="card" id="params-card" hidden>
+            <h2>
+              <span class="lbl"
+                >Parameters<button
+                  type="button"
+                  class="info"
+                  aria-label="Help"
+                  data-tip="Declared in Julia with control_plots_param(name, value; min, max).&#10;Move a slider or type a value: every transfer function written with the parameter follows.&#10;Double-click a name to set it back to the value Julia sent."
+                ></button
+                ><button
+                  type="button"
+                  class="icon back"
+                  id="params-sent"
+                  aria-label="Set every parameter back to the value Julia sent"
+                  data-tip="Set every parameter back to the value Julia sent"
+                  hidden
+                ></button
+              ></span>
+            </h2>
+            <div id="params"></div>
           </section>
           <section class="card" id="margins-card">
             <h2>

@@ -41,11 +41,39 @@ And `layout` (`name`, and an `id` that is another with each call), the layout sa
 that [`control_plots_layout`](@ref) asks for, which the page loads once for each `id`. The
 saved layouts are the page's file, `layouts.json` in the same directory (each a `name`, a
 `split` or `tabs` of them, and `titles`, the title of each of its plots by the plot's name).
+
+A transfer function can be written as a formula too, with parameters that the page has
+sliders for ([`control_plots_param`](@ref), [`control_plots_s`](@ref),
+[`control_plots_delay`](@ref), [`control_plots_tf`](@ref); [`nominal`](@ref) for
+what one is at the defaults):
+
+    s = control_plots_s()
+    ζ = control_plots_param("ζ", 0.7; min = 0.1, max = 1.5)
+    ω = control_plots_param("ω", 20; scale = :log)
+    G = ω^2 / (s^2 + 2ζ * ω * s + ω^2)
+    control_plots_add(G)
+    control_plots_derive("L", C * G)                      # C of ControlSystems.jl, or as G
+
+The file then has `params` (each a `name`, its `value`, which is the default, `min`, `max`,
+`scale` "linear" or "log", and a `description`), and such a system, with its numbers as they
+are at the defaults (`kind` "zpk", or "samples"), has `parametric`: its `tree`, the `params`
+that the tree names and the `refs`, the labels of the others that it names. A number of a
+tree is a number, `{"p": name}` or `{"op": ..., "args": [...]}` ("add", "sub", "mul", "div",
+"pow" of two; "neg", "sqrt", "exp", "log", "sin", "cos", "tan", "abs" of one). A tree is
+`{"t": "poly", "num", "den"}` (the coefficients from the lowest power of s), `{"t": "delay",
+"tau"}`, `{"t": "ref", "label"}`, `{"t": "zpk", "zeros", "poles", "gain", "delay"}` (a system
+with no label), `{"t": "mul" | "div" | "add" | "sub", "args"}` of two, `{"t": "neg", "arg"}`,
+`{"t": "pow", "arg", "n"}` or `{"t": "minreal", "arg"}` (its poles and zeros that are one
+cancelled). Its factors are as they were written: nothing is multiplied out.
 """
 module ControlPlots
 
+import LinearAlgebra
+
 export control_plots, control_plots_derived, control_plots_var, control_plots_clear
 export control_plots_add, control_plots_derive, control_plots_show
+export control_plots_param, control_plots_s, control_plots_delay, control_plots_tf,
+       control_plots_value, nominal
 export control_plots_tab, control_plots_declare_bode, control_plots_declare_sensitivity, control_plots_declare_nyquist,
        control_plots_declare_nichols, control_plots_declare_root_locus, control_plots_declare_timeseries,
        control_plots_timeseries_sync, control_plots_layout,
@@ -165,6 +193,7 @@ end
 
 # The file as a whole, in the place of the one before (never half of one).
 function write_state()
+    settle_derived()
     dir = state_dir()
     mkpath(dir)
     doc = Dict{String,Any}(
@@ -178,6 +207,9 @@ function write_state()
         "plots_declared" => DECLARED,
         "layout" => LAYOUT[],
     )
+    # (The parameters, where some are declared: `control_plots_param`.)
+    params = params_said()
+    isempty(params) || (doc["params"] = params)
     tmp = joinpath(dir, "plots.json.$(getpid()).tmp")
     open(io -> json(io, doc), tmp, "w")
     mv(tmp, joinpath(dir, "plots.json"); force = true)
@@ -209,9 +241,84 @@ function script_of()
         (isempty(file) || startswith(file, own) || !isabspath(file) || !isfile(file)) && continue
         endswith(file, ".jl") || continue
         occursin(joinpath("share", "julia"), file) && continue
+        note_call(file, f.line)
         return file
     end
     ""
+end
+
+# ---- Whether a script was run as a whole ----
+# What a script sent before and no longer sends (a line commented out) goes away when it is
+# run again: but only when all of it is, not when some of its lines are evaluated by
+# themselves in an editor, which must leave the rest as it is. A label that is sent again
+# does not tell the two apart. The file does: its top-level statements that call this
+# package (`statements`), each of which a run of the whole file comes by, in their order.
+# `RUNS`, by the script: `at` the statement that called last, `hit` those that have since a
+# call came from one before the last (lines evaluated again, or the file from its start),
+# `seen` the labels sent since then. Once all are hit, what the script has in the list and
+# did not send in this run is of before (`sweep`). A statement that calls only where a
+# condition holds, and does not, leaves the run not whole: nothing goes away then
+# (`control_plots_clear()` takes everything off).
+const CALLS = Regex(
+    raw"\bcontrol_plots(_add|_show|_param|_derive|_derived|_var|_tab|_declare_\w+|" *
+    raw"_timeseries_sync|_layout|_clear|_vsplit|_hsplit|_endsplit)?\s*\(|" *
+    raw"@control_plots_[vh]split\b")
+const STATEMENTS = Dict{String,Any}()  # by the file: when it was written, starts, calling
+const RUNS = Dict{String,Any}()
+# (The script that called last.)
+const CALLER = Ref("")
+
+# The lines that the top-level statements of a script start at, and which of them (their
+# numbers) call this package. Read again when the file is another.
+function statements(file)
+    written = mtime(file)
+    had = get(STATEMENTS, file, nothing)
+    had !== nothing && had[1] == written && return had[2], had[3]
+    starts, calling = Int[], Int[]
+    try
+        text = read(file, String)
+        for a in Meta.parseall(text; filename = file).args
+            a isa LineNumberNode && push!(starts, a.line)
+        end
+        lines = split(text, '\n')
+        for (k, a) in enumerate(starts)
+            b = min(k < length(starts) ? starts[k + 1] - 1 : length(lines), length(lines))
+            # (Not what a comment says.)
+            any(i -> occursin(CALLS, replace(lines[i], r"#.*" => "")), a:b) && push!(calling, k)
+        end
+    catch
+        empty!(starts); empty!(calling)
+    end
+    STATEMENTS[file] = (written, starts, calling)
+    starts, calling
+end
+
+function note_call(file, line)
+    CALLER[] = file
+    starts, calling = statements(file)
+    k = searchsortedlast(starts, line)
+    fresh() = Dict{String,Any}("at" => 0, "hit" => Set{Int}(), "seen" => Set{String}())
+    r = get!(fresh, RUNS, file)
+    if k < r["at"]
+        empty!(r["hit"])
+        empty!(r["seen"])
+        delete!(r, "last")
+    end
+    r["at"] = k
+    push!(r["hit"], k)
+    !isempty(calling) && all(in(r["hit"]), calling) && sweep(file, r["seen"])
+    nothing
+end
+
+# A script has been run as a whole: of what it has in the list, only what it sent in this
+# run stays, and of its parameters those that it declared again.
+function sweep(script, seen)
+    n = length(SYSTEMS)
+    filter!(s -> get(s, "script", "") != script || s["label"] in seen, SYSTEMS)
+    haskey(SENT, script) && intersect!(SENT[script], seen)
+    params_of_before(script)
+    n == length(SYSTEMS) || isempty(RUN[]) || write_state()
+    nothing
 end
 
 # The name of the variable of the script (a global of Main) that is `G` itself, if there is
@@ -239,10 +346,13 @@ process and of any before it). A script run again starts over by itself (see `co
 this is for the rest.
 """
 function control_plots_clear()
+    script_of()
     isempty(RUN[]) && (RUN[] = string(getpid(), "-", time_ns()))
     empty!(SYSTEMS)
     empty!(SENT)
     empty!(ADDED)
+    empty!(PARAMS); empty!(PARAM_SENT); empty!(PARAM_SCRIPT); empty!(STALE); empty!(GONE)
+    empty!(PARAM_LAST); empty!(DERIVED)
     empty!(TIME_PLOTS)
     empty!(TIME_SENT)
     empty!(TABS)
@@ -409,6 +519,8 @@ function start_run()
     isempty(RUN[]) || return
     RUN[] = string(getpid(), "-", time_ns())
     empty!(SYSTEMS); empty!(TIME_PLOTS); empty!(TIME_SENT); empty!(TABS); empty!(DECLARED)
+    empty!(PARAMS); empty!(PARAM_SENT); empty!(PARAM_SCRIPT); empty!(STALE); empty!(GONE)
+    empty!(PARAM_LAST); empty!(DERIVED)
     LAYOUT[] = nothing; LAYOUT_PLOTS[] = nothing
     TAB[] = nothing
     empty!(SPLITS)
@@ -468,6 +580,7 @@ function control_plots_tab(name)
 end
 
 function open_split(dir, what)
+    script_of()
     start_run()
     length(SPLITS) >= SPLITS_MOST && throw(ArgumentError("$what: $SPLITS_MOST splits are open already, one in the other"))
     push!(SPLITS, Dict{String,Any}("id" => string(ORDER[] += 1), "dir" => dir, "used" => false))
@@ -499,6 +612,7 @@ when they are said otherwise; between that, the layout is the page's to change.
 control_plots_vsplit() = open_split("row", "control_plots_vsplit")
 @doc (@doc control_plots_vsplit) control_plots_hsplit() = open_split("col", "control_plots_hsplit")
 @doc (@doc control_plots_vsplit) function control_plots_endsplit()
+    script_of()
     isempty(SPLITS) && throw(ArgumentError("control_plots_endsplit: no split is open"))
     pop!(SPLITS)
     nothing
@@ -654,6 +768,7 @@ one is panned or zoomed. `plots`: what [`control_plots_declare_timeseries`](@ref
     control_plots_timeseries_sync(plot_output, plot_input; duration = 20)
 """
 function control_plots_timeseries_sync(plots...; duration = nothing)
+    script_of()
     duration === nothing || (duration isa Real && isfinite(duration) && duration > 0) || throw(ArgumentError(
         "control_plots_timeseries_sync: duration is a time in seconds, more than 0, not $(repr(duration))"))
     those = length(plots) == 1 && plots[1] isa Union{AbstractVector,Tuple} ? plots[1] : plots
@@ -700,16 +815,17 @@ function response_key(r)
 end
 
 """
-    control_plots(G; label, description, color, linestyle, linewidth, hidden, visible, plots, margins, root_locus, time_response, responses, controller, sensitivity)
+    control_plots(G; label, description, color, linestyle, linewidth, show, visible, plots, margins, root_locus, time_response, responses, controller, sensitivity)
 
 Show the continuous-time SISO transfer function `G` (of ControlSystems.jl: `tf`, `zpk`, `ss`,
 also with delays) on the page http://control_plots.localhost: in its list, and in the plots
 that `plots` and the other arguments say (in none without them: in the page, it is dragged
 from the list onto a plot). Call it again to add another one. The first call of a Julia process takes
 the place of what was shown before; a later call with a `label` that is already shown takes
-the place of that one. A script run again in the same session (`include`, or VS Code's "Run
-file") starts over when it sends a label it sent already: what it sent before and no longer
-sends goes away.
+the place of that one. A script run again in the same session as a whole (`include`, or VS
+Code's "Run file") starts over: what it sent before and no longer sends goes away, once all
+its statements that call this package have been evaluated. Some of its lines evaluated by
+themselves, in an editor, leave the rest as it is.
 
 - `label`: a short name, for the page's list. Default: the name of the script's variable that
   holds `G` (`control_plots(P)` shows "P"); G1, G2, ... for one that is in no variable of
@@ -719,8 +835,9 @@ sends goes away.
   from 1 for one of the page's own colours (default: the next of those).
 - `linestyle`: `:solid` (default), `:dash`, `:dot` or `:dashdot` (or `"-"`, `"--"`, `":"`, `"-."`).
 - `linewidth`: in pixels (default: the page's).
-- `hidden`: `true` to have it in its plots but hidden for now, in all of them: its eye in
-  the page's list is dashed, and a click on that shows it. Default: `false`.
+- `show`: `false` to have it in its plots but hidden for now, in all of them: its eye in
+  the page's list is dashed, and a click on that shows it. Default: `true`. (`hidden =
+  true`, as it was said before, is `show = false`.)
 - `visible`: `false` for one that is only there for the others, as the `controller` of a
   loop: it shows in no plot, and the page's list has it under the others, by name only,
   with nothing to show it. Default: `true`.
@@ -747,8 +864,8 @@ sends goes away.
   One or a list: `responses = [:open, :reference => :output]`. Default: the open loop's.
   One can say which plot over time it is in, by what [`control_plots_declare_timeseries`](@ref)
   gave back, or by its name: `responses = [plot_output => (:reference => :output)]`.
-- `controller`: the label of another one that is the controller K in that loop (default:
-  none, K = 1).
+- `controller`: the label of another one that is the controller K in that loop, or that
+  transfer function itself, once it was added (default: none, K = 1).
 - `sensitivity`: `true` to draw the sensitivity S = 1/(1 + G) and the complementary
   sensitivity T = G/(1 + G) of it, as the loop gain of a unity negative feedback loop, in
   the page's sensitivity plot, which shows the ones that say so (a declared one: by `plots`).
@@ -757,11 +874,14 @@ sends goes away.
 The page need not be open: it shows what was sent when it is next looked at.
 """
 function control_plots(G; label = nothing, description = "", color = nothing,
-                       linestyle = :solid, linewidth = nothing, hidden::Bool = false,
+                       linestyle = :solid, linewidth = nothing, show::Bool = true,
+                       hidden::Union{Bool,Nothing} = nothing,
                        visible::Bool = true, plots = nothing, margins::Bool = false, root_locus::Bool = false,
                        time_response::Union{Bool,Nothing} = nothing, responses = nothing,
                        controller = nothing, sensitivity::Bool = false)
-    send(describe(G)::Dict{String,Any}, label === nothing ? variable_name(G) : label;
+    label === nothing && (label = variable_name(G))
+    hidden = hidden === nothing ? !show : hidden  # (as it was said before `show`)
+    send(describe_as(G), label;
          description, color, linestyle, linewidth, hidden, visible, plots, margins, root_locus,
          time_response, responses, controller, sensitivity, of = G)
 end
@@ -775,10 +895,16 @@ dragged onto one in the page). The arguments are those of [`control_plots`](@ref
 
     control_plots_add(G; color = "#3fae8c")
     control_plots_add(C; linestyle = :dash, visible = false)
+
+`G` can be one that is written with [`control_plots_s`](@ref) and parameters
+([`control_plots_param`](@ref)) too: the page then works it out again whenever a parameter's
+slider is moved (and an older page shows it as it is at the defaults). A part of it that was
+added before it, under a label of its own, is named by that label in it, and follows that one.
 """
 function control_plots_add(G; label = nothing, description = "", color = nothing, linestyle = :solid,
                            linewidth = nothing, visible::Bool = true, margins::Bool = false)
-    send(describe(G)::Dict{String,Any}, label === nothing ? variable_name(G) : label;
+    label === nothing && (label = variable_name(G))
+    send(describe_as(G), label;
          description, color, linestyle, linewidth, hidden = false, visible, plots = nothing, margins,
          root_locus = false, time_response = nothing, responses = nothing, controller = nothing,
          sensitivity = false, of = G, what = "control_plots_add")
@@ -795,6 +921,17 @@ Add a transfer function that is made of the others to the page's list, as
 G are there; of a closed loop, `direct` and `loop` (see [`control_plots_derived`](@ref)).
 With a transfer function in the place of the expression (`control_plots_derive("L", C * G)`,
 C and G variables of Julia), it is that one, worked out by Julia, under the label.
+
+Not so where C or G is written with [`control_plots_s`](@ref) (with or without parameters):
+`C * G` is then an expression of Julia's, whose parts that were added
+([`control_plots_add`](@ref)) are named by their labels. One that is made of such parts
+alone, with `+`, `-`, `*` and `/`, is sent as the quoted form is (`"C * G"`), and the page
+keeps it up with them. With a part that has no label (a system of ControlSystems.jl that was
+not added, a formula in the expression itself: `C * G / (s + 1)`), it is sent as the formula
+that it is, the others named in it, and the page works it out with every move of a
+parameter's slider. So it is too where the page would read the text otherwise than it is
+meant (with a transfer function labelled "2", or "C * G"), and a part is not named where its
+label leads back to the one that is derived: it is then in the formula as it is.
 """
 function control_plots_derive(label::Union{AbstractString,Symbol}, expression::Union{AbstractString,Nothing} = nothing;
                               direct::Union{AbstractString,Nothing} = nothing, loop::Union{AbstractString,Nothing} = nothing,
@@ -807,6 +944,10 @@ function control_plots_derive(label::Union{AbstractString,Symbol}, G; descriptio
     isempty(strip(string(label))) && throw(ArgumentError("control_plots_derive: the label is empty"))
     control_plots_add(G; label, description, color, linestyle, linewidth, visible, margins)
 end
+
+# The label that is said: as a text, or by a transfer function that was added.
+label_said(x, what) = x isa Union{AbstractString,Symbol,Real} ? String(strip(string(x))) :
+                      added(x, what)["label"]
 
 # The entry of the list that `G` says: a label, or a transfer function that was added (the
 # object itself, or the script's variable of its label).
@@ -821,11 +962,12 @@ function added(G, what)
 end
 
 """
-    control_plots_show(G, plot; io, controller, hidden)
+    control_plots_show(G, plot; io, controller, show)
 
 Show the transfer function `G` in a plot of the page. `G`: one that was added
-([`control_plots_add`](@ref): the transfer function itself, or its label; a derived one or a
-variable by its label). `plot`: a plot that was declared ([`control_plots_declare_bode`](@ref)
+([`control_plots_add`](@ref): the transfer function itself, also one written with
+[`control_plots_s`](@ref), or its label; a derived one or a variable by its
+label). `plot`: a plot that was declared ([`control_plots_declare_bode`](@ref)
 and the others), a plot by its title, one of the page's own `:bode`, `:nyquist` and
 `:nichols`, or a list of such. Call it once for each plot that it is in.
 
@@ -838,16 +980,20 @@ and the others), a plot by its title, one of the page's own `:bode`, `:nyquist` 
   Default: `:reference => :output` with a controller, else `:open`.
 - `controller`: the label of the one that is the controller K of that loop. A transfer
   function has one controller in the page: the same in all its calls.
-- `hidden`: `true` to have it in the plot but hidden for now, in that plot alone (the
+- `show`: `false` to have it in the plot but hidden for now, in that plot alone (the
   dashed eye of the plot's card shows it again there, the one of the list in all its
-  plots). Default: `false`.
+  plots). Default: `true`. (`hidden = true`, as it was said before, is `show = false`.)
 """
-function control_plots_show(G, plot; io = nothing, controller = nothing, hidden::Bool = false)
+function control_plots_show(G, plot; io = nothing, controller = nothing, show::Bool = true,
+                            hidden::Union{Bool,Nothing} = nothing)
+    # (`hidden`, as it was said before `show`: the other way around.)
+    hidden = hidden === nothing ? !show : hidden
+    script_of()
     what = "control_plots_show"
     entry = added(G, what)
     label = entry["label"]
     get(entry, "visible", true) || throw(ArgumentError("$what: $(repr(label)) was added with `visible = false`: it shows in no plot"))
-    K = controller === nothing ? nothing : String(strip(string(controller)))
+    K = controller === nothing ? nothing : label_said(controller, what)
     if K !== nothing
         had = get(entry, "controller", nothing)
         had === nothing || had == K || throw(ArgumentError(
@@ -921,7 +1067,8 @@ it can be changed. The other arguments are those of [`control_plots`](@ref), but
 function control_plots_derived(label::Union{AbstractString,Symbol}, expression::Union{AbstractString,Nothing} = nothing;
                                direct::Union{AbstractString,Nothing} = nothing,
                                loop::Union{AbstractString,Nothing} = nothing, description = "", color = nothing,
-                               linestyle = :solid, linewidth = nothing, hidden::Bool = false,
+                               linestyle = :solid, linewidth = nothing, show::Bool = true,
+                       hidden::Union{Bool,Nothing} = nothing,
                                visible::Bool = true, plots = nothing, margins::Bool = false, root_locus::Bool = false,
                                time_response::Union{Bool,Nothing} = nothing, responses = nothing,
                                controller = nothing, sensitivity::Bool = false)
@@ -939,6 +1086,7 @@ function control_plots_derived(label::Union{AbstractString,Symbol}, expression::
         entry["direct"] = String(strip(direct))
         entry["loop"] = String(strip(loop))
     end
+    hidden = hidden === nothing ? !show : hidden  # (as it was said before `show`)
     send(entry, label; description, color, linestyle, linewidth, hidden, visible, plots, margins,
          root_locus, time_response, responses, controller, sensitivity)
 end
@@ -955,19 +1103,24 @@ it as its controller) follows.
     control_plots_var("C", ["C_lead", "C_pid"]; choice = "C_pid")
     control_plots_derived("L", "C * G")
 
+(An option, and the choice, can be the transfer function itself too, once it was added.)
+
 The other arguments are those of [`control_plots`](@ref), but for `label`.
 """
 function control_plots_var(label::Union{AbstractString,Symbol}, options; choice = nothing, description = "",
-                           color = nothing, linestyle = :solid, linewidth = nothing, hidden::Bool = false,
+                           color = nothing, linestyle = :solid, linewidth = nothing, show::Bool = true,
+                       hidden::Union{Bool,Nothing} = nothing,
                            visible::Bool = true, plots = nothing, margins::Bool = false, root_locus::Bool = false,
                            time_response::Union{Bool,Nothing} = nothing, responses = nothing,
                            controller = nothing, sensitivity::Bool = false)
     isempty(strip(string(label))) && throw(ArgumentError("control_plots_var: the label is empty"))
-    names = String[String(strip(string(o))) for o in (options isa Union{AbstractString,Symbol} ? (options,) : options)]
+    those = options isa Union{AbstractString,Symbol,Sym} ? (options,) : options
+    names = String[label_said(o, "control_plots_var") for o in those]
     isempty(names) && throw(ArgumentError("control_plots_var: no transfer functions to choose from"))
-    chosen = choice === nothing ? first(names) : String(strip(string(choice)))
+    chosen = choice === nothing ? first(names) : label_said(choice, "control_plots_var")
     chosen in names || throw(ArgumentError("control_plots_var: choice must be one of $(repr(names)), not $(repr(choice))"))
     entry = Dict{String,Any}("kind" => "var", "options" => names, "choice" => chosen)
+    hidden = hidden === nothing ? !show : hidden  # (as it was said before `show`)
     send(entry, label; description, color, linestyle, linewidth, hidden, visible, plots, margins,
          root_locus, time_response, responses, controller, sensitivity)
 end
@@ -1008,9 +1161,9 @@ end
 end
 
 # What both do with an entry of the file: say the rest of it, and write the file.
-function send(entry::Dict{String,Any}, label; description, color, linestyle, linewidth, hidden, visible,
-              plots, margins, root_locus, time_response, responses, controller, sensitivity,
-              of = nothing, what = "control_plots")
+function send(entry::Union{Dict{String,Any},Function}, label; description, color, linestyle,
+              linewidth, hidden, visible, plots, margins, root_locus, time_response, responses,
+              controller, sensitivity, of = nothing, what = "control_plots")
     style = get(STYLES, lowercase(string(linestyle)), nothing)
     style === nothing && throw(ArgumentError(
         "control_plots: linestyle must be :solid, :dash, :dot or :dashdot, not $(repr(linestyle))"))
@@ -1051,9 +1204,12 @@ function send(entry::Dict{String,Any}, label; description, color, linestyle, lin
         places = get!(Vector{String}, wire_plots, key)
         plot in places || push!(places, plot)
     end
+    K = controller === nothing ? nothing : label_said(controller, what)
     start_run()
     script = script_of()
     name = label === nothing ? "" : String(strip(string(label)))
+    # (As they are, for an entry that cannot be made: the call then changes nothing.)
+    before = entry isa Function ? (copy(SYSTEMS), deepcopy(SENT), LAST_SCRIPT[]) : nothing
     if isempty(name)
         n = length(SYSTEMS) + 1
         while any(s -> s["label"] == "G$n", SYSTEMS)
@@ -1061,21 +1217,30 @@ function send(entry::Dict{String,Any}, label; description, color, linestyle, lin
         end
         name = "G$n"
     end
-    # A script run again in the same session: one that sends a label it has sent already starts
-    # from the beginning, so what it no longer sends (a line commented out) goes away. (What
-    # other scripts or the REPL sent stays.)
+    # A script run again in the same session, as a whole: what it no longer sends (a line
+    # commented out) goes away, `sweep`. Lines of it evaluated by themselves leave the rest.
+    # (What other scripts or the REPL sent stays.)
     if !isempty(script)
-        sent = get!(Set{String}, SENT, script)
-        if name in sent
-            empty!(sent)
-            filter!(s -> get(s, "script", "") != script, SYSTEMS)
-        end
-        push!(sent, name)
+        push!(get!(Set{String}, SENT, script), name)
+        haskey(RUNS, script) && push!(RUNS[script]["seen"], name)
         LAST_SCRIPT[] = script
+    end
+    # (An entry that names others of the list by their labels is made now, of the list as
+    # it is without what a script that is run again had in it.)
+    if entry isa Function
+        entry = try
+            entry(name)::Dict{String,Any}
+        catch
+            copy!(SYSTEMS, before[1])
+            empty!(SENT)
+            merge!(SENT, before[2])
+            LAST_SCRIPT[] = before[3]
+            rethrow()
+        end
     end
     entry["script"] = script
     entry["label"] = name
-    entry["description"] = String(strip(string(description)))
+    entry["description"] = description === nothing ? "" : String(strip(string(description)))
     entry["color"] = color_string(color)
     entry["style"] = style
     entry["width"] = linewidth
@@ -1087,20 +1252,35 @@ function send(entry::Dict{String,Any}, label; description, color, linestyle, lin
     entry["time_response"] = something(time_response, !isempty(wires))
     isempty(wires) || (entry["responses"] = wires)
     isempty(wire_plots) || (entry["response_plots"] = wire_plots)
-    controller === nothing || (entry["controller"] = String(strip(string(controller))))
+    K === nothing || (entry["controller"] = K)
     entry["sensitivity"] = sensitivity
     entry["root_locus"] = root_locus
     # (The root locus is of one: the one asked for last.)
     root_locus && foreach(s -> s["root_locus"] = false, SYSTEMS)
-    # (One that is shown already goes to the end with the others of this run of the script: the
-    # page lists them in the order of the calls, also of a script that is run again.)
+    # (After the one that this run of the script sent before it, so the page lists them in the
+    # order of the calls, also of a script that is run again; the first of a run, or a line
+    # evaluated by itself, where it was.)
+    run = isempty(script) ? nothing : get(RUNS, script, nothing)
+    before = run === nothing ? nothing : get(run, "last", nothing)
     at = findfirst(s -> s["label"] == name, SYSTEMS)
     at === nothing || deleteat!(SYSTEMS, at)
-    push!(SYSTEMS, entry)
+    after = before === nothing || before == name ? nothing :
+            findfirst(s -> s["label"] == before, SYSTEMS)
+    if after !== nothing
+        insert!(SYSTEMS, after + 1, entry)
+    elseif at !== nothing
+        insert!(SYSTEMS, at, entry)
+    else
+        push!(SYSTEMS, entry)
+    end
+    run === nothing || (run["last"] = name)
     # (The object that it is: `control_plots_show(G, ...)` finds it by that.)
     filter!(o -> o.second != name, ADDED)
     of === nothing || (ADDED[of] = name)
     write_state()
 end
+
+include("symbolic.jl")
+include("pretty.jl")
 
 end

@@ -39,6 +39,11 @@
 .work .pane {
   position: absolute;
 }
+/* (While the panel's bar is dragged the plots keep their size, `splitNow` in app.js: cut off
+   where the work area ends.) */
+body.side-held .work {
+  overflow: clip;
+}
 .pane[hidden] {
   display: none;
 }
@@ -525,6 +530,9 @@ dialog.empty pre {
 /* The margins: a transfer function to a row, its colour before its name */
 :is(#margins-card, #bandwidth-card) .scroll {
   margin-top: 8px;
+  /* (What changes in a table, as it does while a slider is moved, is laid out and painted
+     again within it alone.) */
+  contain: content;
 }
 :is(#margins, #bandwidth) td:first-child {
   max-width: 150px;
@@ -589,12 +597,24 @@ dialog.empty pre {
 #tip .d + .math {
   margin-top: 6px;
 }
-#tip .math mjx-container {
-  display: block;
+/* (Typeset by KaTeX: a formula as large as the text around it; one of its own line, $$…$$,
+   with a little room.) */
+.tex .katex,
+#tip .math .katex {
+  font-size: 1.05em;
 }
-#tip .math svg {
+#tip .math .katex-display,
+.tex.display .katex-display {
+  margin: 0;
+  text-align: left;
+}
+#tip .math .katex-display > .katex,
+.tex.display .katex-display > .katex {
+  text-align: left;
+}
+.tex.display {
   display: block;
-  max-width: none;
+  margin: 4px 0;
 }
 #tip pre {
   margin: 6px 0 0;
@@ -1152,5 +1172,84 @@ dialog.derived-dialog {
   border-radius: 10px;
 }
 .work .no-plots[hidden] {
+  display: none;
+}
+
+/* The parameters' card: a row for each, as the numbers of the other cards are. After the name of
+   one that is not as it was sent, an arrow that puts it back. */
+#params .field:first-child {
+  margin-top: 4px;
+}
+#params .lbl {
+  min-width: 0;
+}
+#params .lbl label {
+  user-select: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+:is(#params, #params-card h2) .back {
+  flex: none;
+  padding: 0 3px;
+  margin-left: 4px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+:is(#params, #params-card h2) .back:hover {
+  color: var(--text-1);
+}
+:is(#params, #params-card h2) .back[hidden] {
+  display: none;
+}
+#params .eye {
+  flex: none;
+  padding: 0 3px;
+  margin-left: 2px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+#params .eye[hidden] {
+  display: none;
+}
+#params .eye:hover,
+#params .eye[aria-pressed="true"] {
+  color: var(--text-1);
+}
+/* (Where a parameter's line in a Bode plot is taken by the mouse, and dragged: over it, as
+   wide as PARAM_GRAB. BokehJS's plot has a mouse's shape of its own, under this.) */
+.stage .param-strip {
+  position: absolute;
+  z-index: 2;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.stage .param-strip[hidden] {
+  display: none;
+}
+body.dragging-param,
+body.dragging-param * {
+  cursor: ew-resize !important;
+}
+/* (What a plot over time says of a response that the numbers do not reach all of.) */
+.stage .why {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  z-index: 2;
+  max-width: 70%;
+  margin: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: pre-line;
+  text-align: right;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--page) 80%, transparent);
+  pointer-events: none;
+}
+.stage .why[hidden] {
   display: none;
 }

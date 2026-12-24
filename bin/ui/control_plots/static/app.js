@@ -130,6 +130,10 @@ const prefs = {
   circle: true,
   grid: true,
   sync: true,
+  // (The parameters that show as a line in the Bode and sensitivity plots, by name.)
+  paramLines: [],
+  // (Whether the transfer function under the mouse stands out, the others dim.)
+  highlight: true,
   split: null,
   tool: "pan",
   kind: "step",
@@ -193,8 +197,10 @@ const TABS_MOST = 40,
   TAB_NAME_MOST = 40;
 (function loadPrefs() {
   const saved = remembered.read();
-  for (const k of ["hz", "mirror", "circle", "grid", "sync"])
+  for (const k of ["hz", "mirror", "circle", "grid", "sync", "highlight"])
     if (typeof saved[k] === "boolean") prefs[k] = saved[k];
+  if (Array.isArray(saved.paramLines))
+    prefs.paramLines = saved.paramLines.filter((n) => typeof n === "string").slice(0, 64);
   // (A cookie of before the plots could be split has the one plot that showed, as `layout`.)
   prefs.split =
     readSplit(saved.split) ||
@@ -461,6 +467,7 @@ try {
 if (!session.looks || typeof session.looks !== "object") session.looks = {};
 if (!session.derived || typeof session.derived !== "object") session.derived = {};
 if (!session.vars || typeof session.vars !== "object") session.vars = {};
+if (!session.params || typeof session.params !== "object") session.params = {};
 let sessionTimer = 0;
 function saveSession() {
   noted();
@@ -617,9 +624,12 @@ function juliaCode() {
     const args = name === sys.label ? [] : [`label = ${text(sys.label)}`];
     if (sys.description) args.push(`description = ${text(sys.description)}`);
     // (A derived one is said by what it is made of, not from a variable.)
+    // (One written with parameters cannot be said from its numbers: it is taken to be in a
+    // variable, as one that was added is; one that names others is derived from that.)
     const d = sys.derived,
       v = sys.variable,
-      what = d ? "control_plots_derive" : v ? "control_plots_var" : "control_plots_add";
+      made = !!sys.parametric && sys.parametric.refs.length > 0,
+      what = d || made ? "control_plots_derive" : v ? "control_plots_var" : "control_plots_add";
     if (v) {
       names.delete(name);
       name = `${text(sys.label)}, [${v.offered.map(text).join(", ")}]`;
@@ -633,6 +643,11 @@ function juliaCode() {
       args.length = 0;
       if (d.closed) args.push(`direct = ${text(d.direct.trim())}`, `loop = ${text(d.loop.trim())}`);
       if (d.description) args.push(`description = ${text(d.description)}`);
+    }
+    if (made) {
+      // (Its label is said first, not as `label`.)
+      if (name !== sys.label) args.shift();
+      name = `${text(sys.label)}, ${name}`;
     }
     const say = () => {
       const call = `${what}(${name}${args.length ? "; " + args.join(", ") : ""})`;
@@ -657,9 +672,9 @@ function juliaCode() {
     // Then the plots that it is in, a call for each: of those that a tab has; a root locus
     // that is of it too. One that is added from a variable is said by that, the others by
     // their labels. (Hidden for now: said in each, and only of one that is in a plot.)
-    const ref = d || v ? text(sys.label) : name;
+    const ref = d || v || made ? text(sys.label) : name;
     const show = (plot, more) => {
-      const all = [...more, ...(!isShown(sys) || hidAt(sys, plot) ? ["hidden = true"] : [])];
+      const all = [...more, ...(!isShown(sys) || hidAt(sys, plot) ? ["show = false"] : [])];
       shows.push(
         `control_plots_show(${ref}, ${plotVars.get(plot)}${all.length ? "; " + all.join(", ") : ""})`,
       );
@@ -688,6 +703,21 @@ function juliaCode() {
   // (Those that could not be made are said too: what is wrong with one may be a label that
   // is not sent yet.)
   for (const { spec: d } of systems.broken) {
+    // (One written with parameters, which these values do not allow: from its variable.)
+    if (d.parametric) {
+      let name = d.label.replace(/[^A-Za-z0-9_]/g, "_");
+      if (!/^[A-Za-z_]/.test(name)) name = "G_" + name;
+      const label = name === d.label ? [] : [`label = ${text(d.label)}`],
+        more = d.description ? [`description = ${text(d.description)}`] : [],
+        all = d.refs.length ? more : label.concat(more),
+        args = all.length ? "; " + all.join(", ") : "";
+      lines.push(
+        d.refs.length
+          ? `control_plots_derive(${text(d.label)}, ${name}${args})`
+          : `control_plots_add(${name}${args})`,
+      );
+      continue;
+    }
     if (d.var) {
       lines.push(
         `control_plots_var(${text(d.label)}, [${(d.offered || []).map(text).join(", ")}])`,
@@ -702,10 +732,38 @@ function juliaCode() {
       `control_plots_derive(${text(d.label)}${d.closed ? "" : ", " + text(d.expr.trim())}${args.length ? "; " + args.join(", ") : ""})`,
     );
   }
+  // The parameters, before the transfer functions that are written with them: each with
+  // the value that it has now as the one it starts with, in a variable of its name where
+  // that can be the name of one.
+  const params = PARAMS.list.map((p) => {
+    const args = [
+      `min = ${p.min}`,
+      `max = ${p.max}`,
+      ...(p.log ? ["scale = :log"] : []),
+      ...(p.description ? [`description = ${text(p.description)}`] : []),
+      // (TeX as it is written: a raw string, where it can be one.)
+      ...(p.tex ? [`tex = ${/"|\\$/.test(p.tex) ? text(p.tex) : `raw"${p.tex}"`}`] : []),
+      // (Its eye, and whether its line shows now.)
+      ...(p.visible ? ["visible = true"] : []),
+      ...(paramLineOn(p.name) ? ["show = true"] : []),
+    ];
+    const named = /^[\p{L}_][\p{L}\p{N}_]*$/u.test(p.name) && !JULIA_WORDS.has(p.name),
+      call = `${named ? p.name + " = " : ""}control_plots_param(${text(p.name)}, ${paramNow(p)}`,
+      line = `${call}; ${args.join(", ")})`;
+    return line.length <= 92 ? line : `${call};\n    ${args.join(",\n    ")})`;
+  });
   return (
-    ["# Layout", ...layout, "", "# Transfer functions", ...lines, "", "# Plots", ...shows].join(
-      "\n",
-    ) + "\n"
+    [
+      "# Layout",
+      ...layout,
+      "",
+      ...(params.length ? ["# Parameters", ...params, ""] : []),
+      "# Transfer functions",
+      ...lines,
+      "",
+      "# Plots",
+      ...shows,
+    ].join("\n") + "\n"
   );
 }
 // (To the clipboard; the button says for a moment how that went.)
@@ -781,6 +839,233 @@ function whenAsked(o, key, make) {
     },
   });
 }
+// ---- Parameters ---------------------------------------------------------------------------
+// The parameters that Julia declared (`params` of the file: `control_plots_param`), each
+// with its value as sent, its range and whether its slider is logarithmic. The value that
+// one has now is the page's where it has set another (`session.params` by name: { value,
+// sent }, only of those that are not as sent, and only while Julia sends the value that it
+// was set over), in its range.
+// A transfer function that is written with them (`parametric` of its entry: a tree,
+// `parametricSystem` of numerics.js) is made of their values, and made again when one of
+// those is another, as all that is made of it: the same object with other numbers
+// (`renew`), so its lines, its entry in the list and all that is set of it stay as they
+// are. `rev` of a transfer function counts on each time.
+const PARAMS = {
+  list: [],
+  by: new Map(),
+  // (While a slider is moved: what is there but does not show is not made again until it
+  // rests, `idle`; what the tables say waits too, `unsaid`.)
+  moving: false,
+  idle: null,
+  unsaid: new Set(),
+  staleSens: new Set(),
+  sensSpent: 0,
+  settle: new Set(),
+  settleNow: false,
+  // (Whether the mouse holds a slider of the card, or a line in a plot.)
+  held: false,
+  frame: 0,
+  timer: 0,
+  relist: false,
+  said: "",
+  shown: "",
+  rows: new Map(),
+};
+let REV = 0;
+function readParams(doc) {
+  const list = [],
+    by = new Map();
+  for (const p of doc && Array.isArray(doc.params) ? doc.params : []) {
+    if (!p || typeof p !== "object" || typeof p.name !== "string" || !p.name.trim()) continue;
+    const name = p.name.trim(),
+      v = p.value;
+    if (by.has(name) || !Number.isFinite(v)) continue;
+    let log = p.scale === "log",
+      lo = Number.isFinite(p.min) ? p.min : NaN,
+      hi = Number.isFinite(p.max) ? p.max : NaN;
+    // (A range that is not said, or is none: about the value.)
+    if (!(lo < hi)) {
+      lo = v > 0 ? v / 10 : v - (Math.abs(v) || 1);
+      hi = v > 0 ? v * 10 : v + (Math.abs(v) || 1);
+    }
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+    if (!(lo > 0)) log = false;
+    const o = {
+      name,
+      sent: v,
+      min: lo,
+      max: hi,
+      log,
+      description: typeof p.description === "string" ? p.description.trim() : "",
+      // (How it is written, in TeX: on its slider and in the tips. Else its name.)
+      tex: typeof p.tex === "string" ? p.tex.trim() : "",
+      // (Whether it has an eye, to show it as a line in the Bode plots; and whether Julia
+      // says that the line shows.)
+      visible: p.visible === true || p.show === true,
+      show: p.show === true,
+    };
+    list.push(o);
+    by.set(name, o);
+  }
+  PARAMS.list = list;
+  PARAMS.by = by;
+}
+// The lines of the parameters that Julia says show: once for what it says (after another run
+// has started its session), the eye the user's after that. One without an eye has no line.
+function paramLinesSaid() {
+  const by = PARAMS.by,
+    said = PARAMS.list.filter((p) => p.show).map((p) => p.name),
+    seen = JSON.stringify(said);
+  let lines = prefs.paramLines.filter((n) => !by.has(n) || by.get(n).visible);
+  if (session.paramLinesSeen !== seen) {
+    session.paramLinesSeen = seen;
+    lines = [...new Set([...lines, ...said])];
+    saveSession();
+  }
+  if (lines.length !== prefs.paramLines.length || lines.some((n, i) => n !== prefs.paramLines[i])) {
+    prefs.paramLines = lines;
+    savePrefs();
+  }
+}
+const paramNow = (p) => {
+  const own = session.params[p.name];
+  return own && typeof own === "object" && own.sent === p.sent && Number.isFinite(own.value)
+    ? clamp(own.value, p.min, p.max)
+    : p.sent;
+};
+// Whether an entry of the file is written with parameters, and can be made of them: { why,
+// params, refs }, `why` empty if so; nothing of one that is not written with any. (One that
+// is written in a way that this page does not know, or with a parameter that is not
+// declared, is as it was sent: its zeros, poles and gain at the values that Julia had.)
+const FOLLOWED = new WeakMap();
+function followed(s) {
+  if (!s.parametric || typeof s.parametric !== "object") return null;
+  let f = FOLLOWED.get(s);
+  if (f) return f;
+  f = { why: "", params: [], refs: [] };
+  try {
+    compileParametric(s.parametric.tree);
+    Object.assign(f, namesIn(s.parametric.tree));
+    const lost = f.params.find((name) => !PARAMS.by.has(name));
+    if (lost !== undefined) f.why = `The parameter ${lost} is not declared`;
+    else if (typeof s.label !== "string" || !s.label.trim()) f.why = "It has no label";
+  } catch (e) {
+    f.why = String(e.message || e);
+  }
+  FOLLOWED.set(s, f);
+  return f;
+}
+// What a transfer function has of numbers, and what was worked out of those and kept with
+// it: all of it goes when it is made again.
+const NUMBERS = [
+  "at",
+  "own",
+  "crit",
+  "unbounded",
+  "locus",
+  "time",
+  "rational",
+  "reach",
+  "sampled",
+  "lag",
+  "raw",
+  "span",
+  "loops",
+  "responsesBy",
+  "responses",
+  "delayed",
+  "sens",
+  "peaks",
+  "band",
+  "winding",
+];
+// The transfer function `sys` with the numbers of `fresh` (one just made, of other values of
+// the parameters): the same object, so all that is of it stays.
+function renew(sys, fresh) {
+  const sampled = !!sys.sampled,
+    sens = sys.sens;
+  for (const key of NUMBERS) delete sys[key];
+  delete sys.unfollowed;
+  Object.assign(sys, fresh);
+  finish(sys);
+  // (Its sensitivities, of a loop with a delay, are samples that take tens of milliseconds:
+  // while a slider moves, those of the numbers before stay, until it rests, `staleSens`.)
+  if (PARAMS.moving && sens && (sys.sampled || (sys.rational && sys.rational.tau))) {
+    sys.sens = sens;
+    PARAMS.staleSens.add(sys);
+  } else PARAMS.staleSens.delete(sys);
+  asked(sys);
+  sys.rev = ++REV;
+  // (Its responses through time are others: those that it has are told so, `curvesOf`.)
+  if (sys.curves) sys.curves.old = true;
+  // (And what the others have kept of their loops with it as the controller.)
+  for (const o of systems) {
+    if (o.loops) o.loops.delete(sys);
+    if (o.responsesBy) o.responsesBy.delete(sys);
+    if (o.delayed) o.delayed.delete(sys);
+    if (o.curves && o.curves.K === sys) o.curves.old = true;
+  }
+  // (What the worker was asked of it is of the numbers before: asked again, `askWorker`.)
+  // (A question of it that is on its way stays: what it brings is said until the next.)
+  WORKER.asked.delete(sys);
+  PARAMS.unsaid.add(sys);
+  // (Kept as samples now, or no longer: its entry in the list says so.)
+  if (sampled !== !!sys.sampled) PARAMS.relist = true;
+}
+// What is said of a transfer function in numbers, each worked out when it is first asked
+// for, and kept. (Said again of one whose numbers are others: nothing is kept then.)
+function asked(sys) {
+  // What the table of the margins and the tips say of it is worked out when it is first
+  // asked for, not for every transfer function as it is read: that was half of what the
+  // page itself took to show them (`whenAsked`).
+  whenAsked(sys, "margins", () => margins(sys));
+  whenAsked(sys, "bandwidth", () => bandwidthOf(sys));
+  // (Or it is told, by the worker that worked it out: `summed`.)
+  sys.told = false;
+  sys.take = (r) => {
+    sys.told = true;
+    if (!loop.done) {
+      loop.done = true;
+      loop.stable = r.stable;
+      loop.around = r.around;
+      loop.least = r.least;
+    }
+    sys.margins = r.margins;
+    sys.peak = r.peak;
+    sys.marginal = r.marginal;
+    sys.bandwidth = r.bandwidth;
+  };
+  // (`closedLoopStable` notes `around` and `least` too.)
+  const loop = { done: false };
+  const stable = () => {
+    if (!loop.done) {
+      loop.done = true;
+      loop.stable = closedLoopStable(sys);
+    }
+    return loop.stable;
+  };
+  Object.defineProperty(sys, "stable", { configurable: true, enumerable: true, get: stable });
+  for (const key of ["around", "least"])
+    Object.defineProperty(sys, key, {
+      configurable: true,
+      enumerable: true,
+      get: () => (stable(), loop[key]),
+      set: (v) => {
+        loop[key] = v;
+      },
+    });
+  whenAsked(sys, "peak", () => loopPeaks(sys));
+  // (Stable, but only just: a pole of the closed loop with next to no damping, or the
+  // curve next to −1. The table says so.)
+  whenAsked(
+    sys,
+    "marginal",
+    () =>
+      sys.stable === true &&
+      ((sys.least && sys.least.damping < 1e-3) || (sys.peak && sys.peak.s.value > 50)),
+  );
+}
 function readSystems(doc) {
   const out = [],
     names = new Set(),
@@ -792,7 +1077,9 @@ function readSystems(doc) {
       lost++;
       return;
     }
-    if (s.kind === "derived" || s.kind === "var") {
+    // (One written with parameters is made after those it names, as the derived ones are.)
+    const follows = followed(s);
+    if (s.kind === "derived" || s.kind === "var" || (follows && !follows.why)) {
       later.push(s);
       return;
     }
@@ -809,6 +1096,8 @@ function readSystems(doc) {
     }
     sys.raw = s;
     add(s, sys, i);
+    // (Written with parameters, in a way that this page cannot follow: its tip says so.)
+    if (follows) sys.unfollowed = follows.why;
     READ.sent.set(s, sys);
   });
   function add(s, sys, i) {
@@ -848,53 +1137,9 @@ function readSystems(doc) {
       ? s.hidden_in.filter((name) => typeof name === "string")
       : [];
     finish(sys);
-    // What the table of the margins and the tips say of it is worked out when it is first
-    // asked for, not for every transfer function as it is read: that was half of what the
-    // page itself took to show them (`whenAsked`).
-    whenAsked(sys, "margins", () => margins(sys));
-    whenAsked(sys, "bandwidth", () => bandwidthOf(sys));
-    // (Or it is told, by the worker that worked it out: `summed`.)
-    sys.take = (r) => {
-      if (!loop.done) {
-        loop.done = true;
-        loop.stable = r.stable;
-        loop.around = r.around;
-        loop.least = r.least;
-      }
-      sys.margins = r.margins;
-      sys.peak = r.peak;
-      sys.marginal = r.marginal;
-      sys.bandwidth = r.bandwidth;
-    };
-    // (`closedLoopStable` notes `around` and `least` too.)
-    const loop = { done: false };
-    const stable = () => {
-      if (!loop.done) {
-        loop.done = true;
-        loop.stable = closedLoopStable(sys);
-      }
-      return loop.stable;
-    };
-    Object.defineProperty(sys, "stable", { configurable: true, enumerable: true, get: stable });
-    for (const key of ["around", "least"])
-      Object.defineProperty(sys, key, {
-        configurable: true,
-        enumerable: true,
-        get: () => (stable(), loop[key]),
-        set: (v) => {
-          loop[key] = v;
-        },
-      });
-    whenAsked(sys, "peak", () => loopPeaks(sys));
-    // (Stable, but only just: a pole of the closed loop with next to no damping, or the
-    // curve next to −1. The table says so.)
-    whenAsked(
-      sys,
-      "marginal",
-      () =>
-        sys.stable === true &&
-        ((sys.least && sys.least.damping < 1e-3) || (sys.peak && sys.peak.s.value > 50)),
-    );
+    // (One that is read again as it was has what was worked out of it: `renew` says when
+    // its numbers are others.)
+    if (!sys.take) asked(sys);
     sys.wantsLocus = s.root_locus === true;
     // (Which responses: the open loop's, or of the closed loop from an input to an output,
     // with another of them as the controller K.)
@@ -931,6 +1176,23 @@ function readSystems(doc) {
   for (const s of later) {
     const label = typeof s.label === "string" ? s.label.trim() : "";
     if (!label || specs.has(label)) continue;
+    // (One written with parameters: its tree, the parameters that it names, and the labels
+    // of the others that it is made of, `refs`.)
+    if (s.kind !== "derived" && s.kind !== "var") {
+      const f = followed(s);
+      specs.set(label, {
+        entry: s,
+        spec: {
+          label,
+          description: typeof s.description === "string" ? s.description.trim() : "",
+          parametric: true,
+          tree: s.parametric.tree,
+          params: f.params,
+          refs: f.refs,
+        },
+      });
+      continue;
+    }
     // (A variable: one of several of the others, `options`, the one that `choice` says.)
     if (s.kind === "var")
       specs.set(label, {
@@ -947,7 +1209,9 @@ function readSystems(doc) {
     else specs.set(label, { entry: s, spec: derivedSpec(s, label) });
   }
   fileDerived = new Map(
-    [...specs].filter(([, x]) => !x.spec.var).map(([label, x]) => [label, x.spec]),
+    [...specs]
+      .filter(([, x]) => !x.spec.var && !x.spec.parametric)
+      .map(([label, x]) => [label, x.spec]),
   );
   fileVars = new Map([...specs].filter(([, x]) => x.spec.var).map(([label, x]) => [label, x.spec]));
   for (const [label, d] of Object.entries(session.derived || {})) {
@@ -993,19 +1257,21 @@ function readSystems(doc) {
     doing = new Set();
   // (Whether `from` is made of `target`, by way of the others too: such a one is not for a
   // variable to be.)
+  const madeOf = (d) =>
+    d.var
+      ? [d.expr || d.choice]
+      : d.parametric
+        ? d.refs
+        : [
+            ...namedIn(d.closed ? d.direct : d.expr, labels),
+            ...(d.closed ? namedIn(d.loop, labels) : []),
+          ];
   const reaches = (from, target, seen = new Set()) => {
     if (from === target) return true;
     const x = specs.get(from);
     if (!x || seen.has(from)) return false;
     seen.add(from);
-    const d = x.spec,
-      of = d.var
-        ? [d.expr || d.choice]
-        : [
-            ...namedIn(d.closed ? d.direct : d.expr, labels),
-            ...(d.closed ? namedIn(d.loop, labels) : []),
-          ];
-    return of.some((l) => l && reaches(l, target, seen));
+    return madeOf(x.spec).some((l) => l && reaches(l, target, seen));
   };
   // A variable is the one it is said to be, if that is one it can be; else the first that is.
   const settle = (d) => {
@@ -1019,6 +1285,53 @@ function readSystems(doc) {
     d.expr = d.offered.includes(d.choice) ? d.choice : d.offered[0] || "";
   };
   for (const { spec } of specs.values()) if (spec.var) settle(spec);
+  // The values of the parameters now, and one of the later ones made: of the tree, or as
+  // `derive` has it; `deps` gets those that it is made of.
+  const values = Object.fromEntries(PARAMS.list.map((p) => [p.name, paramNow(p)]));
+  const build = (spec, deps) => {
+    const from = (l) => {
+      const o = get(l);
+      deps.set(l, o);
+      return o;
+    };
+    if (spec.parametric) return parametricSystem(spec.tree, values, from);
+    if (spec.var && !spec.expr) throw new Error("None of its transfer functions is there");
+    return derive(spec, from, labels);
+  };
+  // (Whether the parameters that one depends on, through the others too, are all as Julia
+  // sent them: then one that the page cannot make is as Julia made it, `asSent`.)
+  const sentFor = (label, seen = new Set()) => {
+    const x = specs.get(label);
+    if (!x || seen.has(label)) return true;
+    seen.add(label);
+    const d = x.spec;
+    if (d.parametric && d.params.some((name) => values[name] !== PARAMS.by.get(name).sent))
+      return false;
+    return madeOf(d).every((l) => !l || sentFor(l, seen));
+  };
+  // (One written with parameters that the page cannot make at the values that Julia sent:
+  // its zeros, poles and gain as sent, and its tip says why it does not follow them. At other
+  // values it is one that cannot be made, as a derived one, and so is one made of itself.)
+  const asSent = (label, spec, entry, deps) => {
+    try {
+      return build(spec, deps);
+    } catch (e) {
+      const why = String(e.message || e),
+        sys =
+          spec.parametric && sentFor(label) && !madeOf(spec).some((l) => reaches(l, label))
+            ? entry.kind === "samples"
+              ? sampledSystem(entry)
+              : entry.kind === "zpk"
+                ? zpkSystem(entry)
+                : null
+            : null;
+      if (!sys) throw e;
+      sys.raw = entry;
+      sys.unfollowed = why;
+      return sys;
+    }
+  };
+  const revsOf = (deps) => new Map([...deps].map(([l, o]) => [l, o.rev || 0]));
   const make = (label) => {
     if (done.has(label)) return done.get(label);
     let made;
@@ -1026,39 +1339,65 @@ function readSystems(doc) {
     else if (doing.has(label)) made = { problem: "It is made of itself" };
     else {
       doing.add(label);
-      const spec = specs.get(label).spec,
-        key = spec.var ? JSON.stringify(["var", label, spec.expr]) : JSON.stringify(spec),
+      const { spec, entry } = specs.get(label),
+        key = spec.parametric
+          ? "parametric"
+          : spec.var
+            ? JSON.stringify(["var", label, spec.expr])
+            : JSON.stringify(spec),
+        tree = spec.tree || null,
+        at = spec.parametric ? spec.params.map((name) => values[name]).join() : "",
         had = READ.derived.get(label);
       // (As it was, of the same ones: it is that one.)
-      if (had && had.key === key) {
-        const now = [
-          ...namedIn(spec.closed ? spec.direct : spec.expr, labels),
-          ...(spec.closed ? namedIn(spec.loop, labels) : []),
-        ];
+      if (had && had.key === key && had.tree === tree) {
+        const now = spec.parametric
+          ? spec.refs
+          : [
+              ...namedIn(spec.closed ? spec.direct : spec.expr, labels),
+              ...(spec.closed ? namedIn(spec.loop, labels) : []),
+            ];
         let same = now.every((l) => had.deps.has(l)) && now.length >= new Set(had.deps.keys()).size;
         try {
           for (const [l, o] of had.deps) if (get(l) !== o) same = false;
         } catch (e) {
           same = false;
         }
-        if (same) made = { sys: had.sys, had };
+        if (same) {
+          // (With other numbers, if the parameters' values are others, or one of those it is
+          // made of has other numbers: the same object, made again. Not while a slider is
+          // moved, of one that shows nowhere: that waits until it rests.)
+          let fresh = had.at === at;
+          for (const [l, o] of had.deps) if ((o.rev || 0) !== had.revs.get(l)) fresh = false;
+          if (fresh) made = { sys: had.sys, had };
+          else if (PARAMS.moving && PARAMS.idle && PARAMS.idle.has(had.sys)) {
+            // (What the tables say of it is of the numbers before: they say that they wait.)
+            PARAMS.unsaid.add(had.sys);
+            made = { sys: had.sys, had };
+          } else
+            try {
+              renew(had.sys, asSent(label, spec, entry, new Map()));
+              had.at = at;
+              had.revs = revsOf(had.deps);
+              made = { sys: had.sys, had };
+            } catch (e) {
+              made = { problem: String(e.message || e) };
+            }
+        }
       }
       if (!made) {
         const deps = new Map();
         try {
-          if (spec.var && !spec.expr) throw new Error("None of its transfer functions is there");
-          made = {
-            sys: derive(
-              spec,
-              (l) => {
-                const o = get(l);
-                deps.set(l, o);
-                return o;
-              },
-              labels,
-            ),
-          };
-          READ.derived.set(label, { key, deps, sys: made.sys, cat: -1, entry: null });
+          made = { sys: asSent(label, spec, entry, deps) };
+          READ.derived.set(label, {
+            key,
+            deps,
+            sys: made.sys,
+            cat: -1,
+            entry: null,
+            tree,
+            at,
+            revs: revsOf(deps),
+          });
         } catch (e) {
           made = { problem: String(e.message || e) };
         }
@@ -1070,6 +1409,7 @@ function readSystems(doc) {
   };
   const get = (label) => {
     if (sent.has(label)) return sent.get(label);
+    if (!specs.has(label)) throw new Error(`${label} is not there`);
     const made = make(label);
     if (!made.sys) throw new Error(`${label} could not be made`);
     return made.sys;
@@ -1078,28 +1418,34 @@ function readSystems(doc) {
   for (const [label, { entry, spec }] of specs) {
     const made = make(label);
     if (!made.sys) {
-      out.broken.push({ spec, problem: made.problem });
+      out.broken.push({ spec, problem: made.problem, listed: entry.visible !== false });
       continue;
     }
-    made.sys.derived = spec.var ? undefined : spec;
+    made.sys.derived = spec.var || spec.parametric ? undefined : spec;
     made.sys.variable = spec.var ? spec : undefined;
-    made.sys.made = spec.var ? spec.expr : derivedText(spec);
+    made.sys.parametric = spec.parametric ? spec : undefined;
+    made.sys.made = spec.parametric ? "" : spec.var ? spec.expr : derivedText(spec);
+    // (Which of the page's colours: by its place among those that are listed. Where there
+    // are parameters, those that cannot be made now are counted too, so that the colours of
+    // those after them stay while a slider takes one away and brings it back.)
     const kept = READ.derived.get(label),
-      cat = out.filter((o) => o.listed).length;
+      cat =
+        out.filter((o) => o.listed).length +
+        (PARAMS.list.length ? out.broken.filter((b) => b.listed).length : 0);
     if (kept && kept.sys === made.sys && kept.cat === cat && kept.entry === entry) {
       names.add(label);
       out.push(made.sys);
       continue;
     }
     // (Not in any plot until it is shown, unless the file says so.)
+    // (One written with parameters is said as Julia wrote it: its `tex`.)
     add(
-      Object.assign({}, entry, {
-        label,
-        description: spec.description,
-        text: "",
-        tex: "",
-        hidden: entry.hidden === true,
-      }),
+      Object.assign(
+        {},
+        entry,
+        { label, description: spec.description, hidden: entry.hidden === true },
+        spec.parametric ? {} : { text: "", tex: "" },
+      ),
       made.sys,
       out.length,
     );
@@ -1109,6 +1455,21 @@ function readSystems(doc) {
       kept.entry = entry;
     }
   }
+  // The parameters that each depends on, `depends`: those that it names, and those of all
+  // that it is made of.
+  const uses = new Map();
+  const usesOf = (sys) => {
+    if (uses.has(sys)) return uses.get(sys);
+    const set = new Set(sys.parametric ? sys.parametric.params : []);
+    uses.set(sys, set);
+    const kept = READ.derived.get(sys.label);
+    if (kept && kept.sys === sys)
+      for (const o of kept.deps.values()) for (const name of usesOf(o)) set.add(name);
+    return set;
+  };
+  // (In the order that they were declared in.)
+  const order = new Map(PARAMS.list.map((p, i) => [p.name, i]));
+  for (const sys of out) sys.depends = [...usesOf(sys)].sort((a, b) => order.get(a) - order.get(b));
   out.lost = lost;
   return out;
 }
@@ -1876,13 +2237,38 @@ function curvesOf(sys) {
   const w = wiresOf(sys),
     K = controllerOf(sys, w.k),
     of = `${K ? K.label : ""}|${w.pairs.join()}`;
-  if (sys.curves && sys.curves.of === of && sys.curves.K === K) return sys.curves.list;
+  const had = sys.curves && sys.curves.of === of && sys.curves.K === K ? sys.curves : null;
+  if (had && !had.old) return had.list;
+  // (`old`: it or its controller has other numbers, `renew`. While a slider is moved, a
+  // closed loop with a delay is followed through time in a worker, `askSim`; without one,
+  // not again with every frame, which can take many of them, but as often as `due` says:
+  // meanwhile they stay as they were.)
+  const R = sys.rational,
+    C = K ? K.rational : null,
+    slow =
+      PARAMS.moving &&
+      (SIMS.failed || typeof Worker !== "function") &&
+      !!R &&
+      (!K || !!C) &&
+      R.tau + (C ? C.tau : 0) > 0 &&
+      !!had &&
+      !due(sys);
   const list = [];
+  let waits = false;
   for (const key of w.pairs) {
+    if (slow && key !== "open") {
+      const was = had && had.list.find((c) => c.key === key);
+      if (was) {
+        was.stale = true;
+        list.push(was);
+      }
+      waits = true;
+      continue;
+    }
     const T = responseOf(sys, K, key);
     if (T) list.push({ key, T, name: responseName(key) });
   }
-  sys.curves = { of, K, list };
+  sys.curves = { of, K, list, old: waits };
   return list;
 }
 // Whether it can have any.
@@ -1905,6 +2291,73 @@ const hasLoop = (sys, K) => !!loopOf(sys, K) || !!delayedLoop(sys, K);
 // plot: the Bode plot has two (gain and phase, over the same frequencies), the others one.
 
 const FONT = getComputedStyle(document.documentElement).fontFamily;
+// BokehJS asks the CSS of a plot's every part for a variable of its own (`--bk-text-color`
+// and the like) with each thing that it paints: thousands of `getComputedStyle` a frame,
+// each a few microseconds, a style worked out again where the page changed since, 3 to 4 ms
+// a frame while a slider moved. The page sets none of them, and its theme does not change:
+// each is asked once of each part (`CSS_SAID`).
+const CSS_SAID = new WeakMap();
+try {
+  const visual = Bokeh.require("core/visuals/visual");
+  for (const kind of [visual.VisualProperties, visual.VisualUniforms]) {
+    const proto = kind && kind.prototype;
+    if (!proto || !Object.hasOwn(proto, "_get_css_value")) continue;
+    const asked = proto._get_css_value;
+    proto._get_css_value = function (name) {
+      const el = this.obj && this.obj.el;
+      if (!el) return asked.call(this, name);
+      let said = CSS_SAID.get(el);
+      if (!said) CSS_SAID.set(el, (said = new Map()));
+      const key = `${this.css_prefix}${name}`;
+      if (!said.has(key)) said.set(key, asked.call(this, name));
+      return said.get(key);
+    };
+  }
+} catch (e) {
+  // (Another BokehJS: as it is.)
+}
+// BokehJS writes the CSS of each part of a plot (its place and size, in a <style> of its
+// own, in a shadow root of its own) again each time it lays the plot out, the same as before
+// or not: the style of that part was then worked out again from all its sheets, and the
+// first text that a plot paints after it (the font of a canvas needs the style) waited for
+// all of them, with every frame while a plot was given another size (a gap dragged): half
+// of the frame. A CSS that is as it was is not written again; and a line, whose element
+// shows nothing (BokehJS draws it on the plot's canvas), is not placed at all, but left as
+// BokehJS has an element that it does not place: `display: none`.
+try {
+  const sheet = Bokeh.require("core/dom").InlineStyleSheet,
+    proto = sheet && sheet.prototype;
+  if (proto && Object.hasOwn(proto, "_update")) {
+    const write = proto._update;
+    proto._update = function (css) {
+      if (this.el && this.el.textContent === css) return;
+      write.call(this, css);
+    };
+  }
+  // (And the size of a figure's font, which BokehJS reads with getComputedStyle for each
+  // axis each time it lays it out: read once, as the theme does not change it.)
+  const plot = Bokeh.require("models/plots/plot").PlotView.prototype,
+    size = Object.getOwnPropertyDescriptor(plot, "base_font_size"),
+    sizes = new WeakMap();
+  if (size && size.get)
+    Object.defineProperty(plot, "base_font_size", {
+      configurable: true,
+      // (Not of a figure out of the document, which has no style yet: asked again then.)
+      get() {
+        if (sizes.has(this)) return sizes.get(this);
+        const it = size.get.call(this);
+        if (it != null && this.el && this.el.isConnected) sizes.set(this, it);
+        return it;
+      },
+    });
+  const glyph = Bokeh.require("models/renderers/glyph_renderer").GlyphRendererView;
+  if (glyph && glyph.prototype.update_position)
+    glyph.prototype.update_position = function () {
+      this.position.replace(":host { display: none; }");
+    };
+} catch (e) {
+  // (Another BokehJS: as it is.)
+}
 const groups = [];
 let drawPending = false;
 // Draw again soon: before the browser paints, so a view that changes shows its curves at once.
@@ -2018,8 +2471,33 @@ function makePane(stage, group, o) {
     },
     follow() {
       if (!o.follow || !option("autoY", group.name) || this.following || this.ownY()) return;
-      const to = o.follow(this);
+      let to = o.follow(this);
       if (!to || !(to[0] < to[1])) return;
+      // (While a slider moves, the range glides to what a fit has it, with each frame: fast
+      // where a curve needs more room, so that it is not cut off, slower where it needs less,
+      // so that nothing jumps. It is as a fit has it when it comes there, so the fit when
+      // the slider rests leaves it as it is.)
+      if (PARAMS.moving || this.gliding) {
+        // (One step a frame, however often the plots are drawn in it: `glided`, the time of
+        // the frame; and one frame asked for, `GLIDE.frame`.)
+        const frame = document.timeline.currentTime;
+        if (this.glided === frame) return;
+        this.glided = frame;
+        const span = yr.end - yr.start,
+          close = 2e-3 * span,
+          toward = (now, aim, grows) => {
+            const next = now + (aim - now) * (grows ? GLIDE.grow : GLIDE.shrink);
+            return Math.abs(aim - next) < close ? aim : next;
+          };
+        const aim = to;
+        to = [toward(yr.start, aim[0], aim[0] < yr.start), toward(yr.end, aim[1], aim[1] > yr.end)];
+        this.gliding = to[0] !== aim[0] || to[1] !== aim[1];
+        if (this.gliding && !GLIDE.frame)
+          GLIDE.frame = requestAnimationFrame(() => {
+            GLIDE.frame = 0;
+            invalidate();
+          });
+      }
       const tiny = 1e-9 * (yr.end - yr.start);
       if (Math.abs(to[0] - yr.start) <= tiny && Math.abs(to[1] - yr.end) <= tiny) return;
       const was = this.setting;
@@ -2613,6 +3091,57 @@ function contourIn(out, v, a00, a10, a01, a11, X, Y, h, exact) {
 // (those of a level whose lines are RAIL_GAP apart), an N contour beside every M rail: so
 // the names of a kind stand in a row along a contour of the other, and they move with the
 // chart. A name is on its contour, which is not drawn behind it.
+// The grid as it was painted, where nothing that it is of is another (the view, the plot's
+// size, the contour pointed at): while a slider moves, the curves change with every frame and
+// the chart is painted again, its grid as it was. Kept, as a picture of all the canvas, once
+// the same grid has been asked for twice in a row (not while the view is panned, then).
+function gridKept(ctx, pane, box) {
+  const t = ctx.getTransform(),
+    canvas = ctx.canvas,
+    hot = GRID.hotPane === pane && GRID.hot ? `${GRID.hot.kind}:${GRID.hot.value}` : "";
+  const key = [
+    pane.xr.start,
+    pane.xr.end,
+    pane.yr.start,
+    pane.yr.end,
+    box.left,
+    box.top,
+    box.width,
+    box.height,
+    t.a,
+    t.d,
+    t.e,
+    t.f,
+    canvas && canvas.width,
+    canvas && canvas.height,
+    hot,
+  ].join("|");
+  const kept = pane.gridKept || (pane.gridKept = { key: "", again: false, pic: null });
+  const same = kept.key === key && kept.colors === pane.group.colors;
+  if (same && kept.pic) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(kept.pic, 0, 0);
+    ctx.restore();
+    return;
+  }
+  kept.key = key;
+  kept.colors = pane.group.colors;
+  kept.pic = null;
+  if (!same || typeof OffscreenCanvas !== "function" || !canvas) {
+    paintGrid(ctx, pane, box);
+    return;
+  }
+  const pic = new OffscreenCanvas(canvas.width, canvas.height),
+    pc = pic.getContext("2d");
+  pc.setTransform(t);
+  paintGrid(pc, pane, box);
+  kept.pic = pic;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(pic, 0, 0);
+  ctx.restore();
+}
 function paintGrid(ctx, pane, box) {
   const x0 = pane.xr.start,
     y1 = pane.yr.end,
@@ -3040,7 +3569,7 @@ function plotGroup(name, el) {
       const other = g.panes[pane === g.panes[0] ? 1 : 0];
       other.set(pane.xr.start, pane.xr.end);
     };
-    const follow = type === "bode" ? followBode : undefined;
+    const follow = followBode;
     g.panes.push(
       makePane(stages[0], g, {
         logx: true,
@@ -3194,7 +3723,7 @@ async function showPanes(g) {
       const empty = pane.view._paint_empty.bind(pane.view);
       pane.view._paint_empty = (ctx, box) => {
         empty(ctx, box);
-        if (option("grid", g.name)) paintGrid(ctx, pane, box);
+        if (option("grid", g.name)) gridKept(ctx, pane, box);
       };
     }
     pane.stage.appendChild(pane.over);
@@ -3466,22 +3995,12 @@ function makeLocusLines() {
     for (const g of ofType("rl")) makeLocusLinesOf(g);
   });
 }
-function makeLocusLinesOf(rl) {
-  const pane = rl.panes[0],
-    sys = locusOf(rl.name);
-  const old = new Set((rl.branches || []).map((l) => l.line).concat(rl.marks || []));
-  if (old.size) pane.fig.renderers = pane.fig.renderers.filter((r) => !old.has(r));
-  // (Its points are to be worked out again: `drawn` is of the lines that were.)
-  rl.sys = sys;
-  rl.branches = [];
-  rl.marks = [];
-  rl.sets = null;
-  rl.drawn = null;
-  rl.el.querySelector(".of").textContent = sys ? sys.label : "";
-  rl.el.querySelector(".hint").hidden = !!sys;
-  if (!sys) return;
-  const L = sys.locus,
-    cat = (i) => cssColor(themeColor(`--cat-${(i % CATS) + 1}`));
+// (How the branches of a root locus look: the colour of each, and whether it is in dots.
+// `before`: the poles and colours that it had, before a parameter's value was another: a
+// pole, or a pair of them, keeps the colour of the nearest one there was, so that the colours
+// stay where the poles were found in another order.)
+function locusLooks(L, before) {
+  const cat = (i) => cssColor(themeColor(`--cat-${(i % CATS) + 1}`));
   // (A branch starts at the pole of its number, if there are as many poles as branches.)
   const colors = new Array(L.n).fill(null),
     dotted = new Array(L.n).fill(false);
@@ -3504,6 +4023,109 @@ function makeLocusLinesOf(rl) {
     colors[pair] = colors[i];
     dotted[p[1] > 0 ? pair : i] = true;
   }
+  if (before && L.start && before.poles.length === L.n) keptColors(colors, L.poles, before, cat);
+  return { colors, dotted };
+}
+// The colours of the poles' branches, each group of one colour (a pole, a pair) the colour of
+// the nearest group of the same size that there was, nearest first; those left the colours
+// that no other has, in order.
+function keptColors(colors, poles, before, cat) {
+  const groups = (cols, roots) => {
+    const by = new Map();
+    cols.forEach((c, i) => by.set(c, [...(by.get(c) || []), i]));
+    return [...by.values()].map((ix) => {
+      const r = roots[ix.find((i) => roots[i][1] >= 0) ?? ix[0]];
+      return { ix, at: [r[0], Math.abs(r[1])] };
+    });
+  };
+  const now = groups(colors, poles),
+    was = groups(before.colors, before.poles),
+    pairs = [];
+  now.forEach((a, i) =>
+    was.forEach((b, j) => {
+      if (a.ix.length === b.ix.length)
+        pairs.push([Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]), i, j]);
+    }),
+  );
+  pairs.sort((a, b) => a[0] - b[0]);
+  const given = new Array(now.length).fill(null),
+    taken = new Set(),
+    used = new Set();
+  for (const [, i, j] of pairs) {
+    const c = before.colors[was[j].ix[0]];
+    if (given[i] !== null || taken.has(j) || used.has(c)) continue;
+    given[i] = c;
+    taken.add(j);
+    used.add(c);
+  }
+  let k = 0;
+  now.forEach((g, i) => {
+    if (given[i] === null) {
+      while (used.has(cat(k)) && k < 64) k++;
+      given[i] = cat(k);
+      used.add(given[i]);
+    }
+    for (const ix of g.ix) colors[ix] = given[i];
+  });
+}
+// A root locus that took long to follow, as one with a breakaway point can (and one of that
+// many points takes long to draw as well), is not followed again with every frame while a
+// slider is moved, but as often as `due` says: meanwhile it stays as it was. `took`: how long
+// the last one did, in ms.
+const LOCUS_SLOW = 8;
+const locusWaits = (rl) =>
+  PARAMS.moving &&
+  !!rl.sys &&
+  !!rl.sets &&
+  rl.took > LOCUS_SLOW &&
+  rl.followed !== rl.sys.rev &&
+  !due(rl);
+// The root locus of one that has other numbers now (a parameter's value is another): its
+// lines stay, where it has as many branches as before, each as it was; only where its poles
+// and zeros are is told. Else they are made again.
+function relocus(rl) {
+  const sys = rl.sys,
+    L = sys.locus,
+    looks = L ? locusLooks(L, rl.had) : null;
+  if (
+    !L ||
+    !rl.poles ||
+    JSON.stringify(looks) !== rl.looks ||
+    L.poles.length !== rl.poles.data.x.length ||
+    L.zeros.length !== rl.zeros.data.x.length
+  ) {
+    makeLocusLinesOf(rl);
+    return;
+  }
+  rl.rev = sys.rev;
+  rl.had = { sys, poles: L.poles, colors: looks.colors };
+  const xy = (roots) => ({ x: roots.map((r) => r[0]), y: roots.map((r) => r[1]) });
+  rl.poles.data = { ...xy(L.poles), color: rl.poles.data.color };
+  rl.zeros.data = { ...xy(L.zeros), color: rl.zeros.data.color };
+}
+function makeLocusLinesOf(rl) {
+  const pane = rl.panes[0],
+    sys = locusOf(rl.name);
+  const old = new Set((rl.branches || []).map((l) => l.line).concat(rl.marks || []));
+  if (old.size) pane.fig.renderers = pane.fig.renderers.filter((r) => !old.has(r));
+  // (Its points are to be worked out again: `drawn` is of the lines that were.)
+  rl.sys = sys;
+  rl.rev = sys ? sys.rev : undefined;
+  rl.poles = null;
+  rl.branches = [];
+  rl.marks = [];
+  rl.sets = null;
+  rl.drawn = null;
+  rl.el.querySelector(".of").textContent = sys ? sys.label : "";
+  const hint = rl.el.querySelector(".hint");
+  if (hint.hidden !== !!sys) hint.hidden = !!sys;
+  if (!sys) return;
+  // (Of the same transfer function as before, with other numbers: the colours that it had.)
+  const L = sys.locus,
+    looks = locusLooks(L, rl.had && rl.had.sys === sys ? rl.had : null),
+    { colors, dotted } = looks;
+  rl.looks = JSON.stringify(looks);
+  rl.had = { sys, poles: L.poles, colors };
   rl.colors = colors;
   rl.branches = colors.map((color, i) =>
     addLine(
@@ -3525,7 +4147,7 @@ function makeLocusLinesOf(rl) {
     );
     return source;
   };
-  marks(
+  rl.poles = marks(
     L.poles,
     L.poles.map((_, i) => (L.start ? colors[i] : sys.color)),
     { marker: "x", size: 10 },
@@ -3984,17 +4606,27 @@ function followBode(pane) {
   const only =
     aimed(bode.name) ||
     (focused && option("focusY") && inPlot(focused, bode.name) ? focused : null);
+  // (The sensitivity plot: S and T of each, two lines; its magnitude as its fit has it, down
+  // to −80 dB, and −20 to 6 dB in it at least, `fitFrequency`.)
+  const sens = bode.type === "sens",
+    each = sens ? 2 : 1;
   systems.forEach((sys, i) => {
-    if (!inPlot(sys, bode.name) || !pane.lines[i] || (only && sys !== only)) return;
-    const { x, y } = pane.lines[i].source.data;
-    for (let j = 0; j < x.length; j++) {
-      const v = y[j];
-      if (x[j] < x0 || x[j] > x1 || !Number.isFinite(v)) continue;
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
+    if (!inPlot(sys, bode.name) || (only && sys !== only)) return;
+    for (let k = 0; k < each; k++) {
+      const line = pane.lines[each * i + k];
+      if (!line || (sens && !line.line.visible)) continue;
+      const { x, y } = line.source.data;
+      for (let j = 0; j < x.length; j++) {
+        const v = y[j];
+        if (x[j] < x0 || x[j] > x1 || !Number.isFinite(v)) continue;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
     }
   });
   if (!(lo <= hi)) return null;
+  if (!phase && sens)
+    return padded(Math.min(Math.max(lo, -80), -20), Math.max(Math.min(hi, 400), 6), 20);
   if (!phase)
     return padded(Math.max(Math.min(lo, 400), -400), Math.min(Math.max(hi, -400), 400), 20);
   lo = Math.max(lo, hi - TURNS * 360);
@@ -4088,6 +4720,35 @@ function squared(pane, x0, x1, y0, y1) {
     h = (sy * fr.width) / 2;
   return [m - h, m + h, y0, y1];
 }
+// The box of a transfer function's Nyquist curve, of 2000 points: kept by the transfer
+// function, for its numbers (`rev`), as a plot that is fitted is fitted again with every
+// frame while it is given another size (`resized`).
+const NYQUIST_BOX = new WeakMap();
+function nyquistBox(sys, mirror) {
+  const key = `${sys.rev}|${mirror}`,
+    kept = NYQUIST_BOX.get(sys);
+  if (kept && kept.key === key) return kept.box;
+  let x0 = Infinity,
+    x1 = -Infinity,
+    y0 = Infinity,
+    y1 = -Infinity;
+  const us = grid(sys.span[0] / 1e3, sys.span[1] * 1e3, 2000, sys.crit),
+    most = sys.unbounded ? Math.log(3) : 600;
+  for (let i = 0; i < us.length; i++) {
+    sys.at(Math.exp(us[i]));
+    if (!(LM <= most) || !Number.isFinite(PH)) continue;
+    const r = Math.exp(LM),
+      x = r * Math.cos(PH),
+      y = r * Math.sin(PH);
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y, mirror ? -y : y);
+    y1 = Math.max(y1, y, mirror ? -y : y);
+  }
+  const box = [x0, x1, y0, y1];
+  NYQUIST_BOX.set(sys, { key, box });
+  return box;
+}
 function fitNyquist(nyq) {
   const mirror = option("mirror", nyq.name);
   // The point -1 and the origin always show. A curve that goes off without end (a pole on
@@ -4097,19 +4758,11 @@ function fitNyquist(nyq) {
     y0 = 0,
     y1 = 0;
   for (const sys of fittedIn(nyq.name)) {
-    const us = grid(sys.span[0] / 1e3, sys.span[1] * 1e3, 2000, sys.crit),
-      most = sys.unbounded ? Math.log(3) : 600;
-    for (let i = 0; i < us.length; i++) {
-      sys.at(Math.exp(us[i]));
-      if (!(LM <= most) || !Number.isFinite(PH)) continue;
-      const r = Math.exp(LM),
-        x = r * Math.cos(PH),
-        y = r * Math.sin(PH);
-      x0 = Math.min(x0, x);
-      x1 = Math.max(x1, x);
-      y0 = Math.min(y0, y, mirror ? -y : y);
-      y1 = Math.max(y1, y, mirror ? -y : y);
-    }
+    const [a0, a1, b0, b1] = nyquistBox(sys, mirror);
+    x0 = Math.min(x0, a0);
+    x1 = Math.max(x1, a1);
+    y0 = Math.min(y0, b0);
+    y1 = Math.max(y1, b1);
   }
   // (With nothing in it: all of the unit circle, about the origin.)
   if (!fittedIn(nyq.name).length) {
@@ -4192,15 +4845,25 @@ function fitNichols(nic) {
 // A time response: from the start to where the slowest of them has done what it does.
 function fitTime(g) {
   const those = tracesIn(g);
-  let end = 0,
-    y0 = 0,
+  let y0 = 0,
     y1 = 0;
   const curves = those.map((r) => r.c);
-  for (const c of curves) end = Math.max(end, horizonOf(c.T, g.time));
-  if (!(end > 0)) end = 10;
-  // (Or as long as its settings say.)
-  g.found = end;
-  if (session.span[g.name] > 0) end = session.span[g.name];
+  // (How long a time the responses take, `g.found`: worked out when it is first asked for,
+  // as its settings say how long a time it is of where they say so. That can be a run
+  // through time of tens of milliseconds.)
+  const found = () => {
+    let most = 0;
+    for (const c of curves) most = Math.max(most, horizonOf(c.T, g.time));
+    return most > 0 ? most : 10;
+  };
+  const kept = (v) =>
+    Object.defineProperty(g, "found", { value: v, writable: true, configurable: true });
+  Object.defineProperty(g, "found", {
+    configurable: true,
+    get: () => (kept(found()), g.found),
+    set: kept,
+  });
+  const end = session.span[g.name] > 0 ? session.span[g.name] : g.found;
   showSettings(g);
   for (const c of curves) {
     const pts = timePoints(c.T, g.time, 0, end, 500);
@@ -4483,7 +5146,9 @@ const shownNext = () =>
     setTimeout(go, 120);
   });
 function draw() {
-  return together(drawNow);
+  const out = together(drawNow);
+  slowDone();
+  return out;
 }
 function drawNow() {
   // (Plots that wait for what is worked out of new transfer functions, `LOADING`: one of
@@ -4505,13 +5170,35 @@ function drawNow() {
     }
   }
   // (The root locus is of another now, as when its plot comes into the layout or goes.)
+  for (const g of [...ofType("bode"), ...ofType("sens")]) if (laidOut(g)) placeParamLines(g);
   for (const rl of ofType("rl"))
     if (locusOf(rl.name) !== rl.sys) {
       makeLocusLinesOf(rl);
       if (rl.auto && laidOut(rl)) rl.fit();
-    }
+    } else if (rl.sys && rl.rev !== rl.sys.rev && laidOut(rl) && !locusWaits(rl)) relocus(rl);
+  // (Not one that does not show: BokehJS lays a figure out again for its data, shown or not.
+  // It is told when it shows.)
   const loading = [...LOADING.wait][0] || null;
-  const ready = (g) => laidOut(g) && (!LOADING.wait.has(g) || g === loading);
+  // (And plots over time once a slider rests, `PARAMS.settle`: one with each frame, as a
+  // run through time of a loop with a delay can take tens of milliseconds. The others keep
+  // their curves until then.)
+  let resting = (PARAMS.settleNow && [...PARAMS.settle].find(laidOut)) || null;
+  for (const g of PARAMS.settle) if (!laidOut(g)) PARAMS.settle.delete(g);
+  // (Its runs through time followed as far as its view first, `WARM` ms with each frame: a
+  // worker followed them while the slider moved, and the page's own are where they were.)
+  if (resting && !warmed(resting)) {
+    resting = null;
+    PARAMS.settleNow = false;
+    shownNext().then(() => {
+      PARAMS.settleNow = true;
+      invalidate();
+    });
+  }
+  // (Not fitted again: the time that shows stays, and its y range follows the curves.)
+  const ready = (g) =>
+    laidOut(g) &&
+    (!LOADING.wait.has(g) || g === loading) &&
+    (!PARAMS.settle.has(g) || g === resting);
   // (A plot that was not there when a line was given another look: told now.)
   for (const g of groups)
     if (g.relook && ready(g)) {
@@ -4519,14 +5206,28 @@ function drawNow() {
       g.relook = null;
     }
   const f = prefs.hz ? TAU : 1;
-  const alpha = (sys) => !!lit && lit !== sys; // (whether it is dim: another one stands out)
+  // (Whether it is dim: another one stands out. Of one under the mouse, only with Highlight
+  // on, `prefs.highlight`: else the tips are still of it, and nothing dims.)
+  const dims = !!lit && (prefs.highlight || (litBy !== "plot" && litBy !== "list"));
+  const alpha = (sys) => dims && lit !== sys;
   // (What a plot shows, as text: its points are for that, until it is another.)
   const showsIn = (g) =>
     `${version}|${prefs.hz}|${option("mirror", g.name)}|${systems.map((sys) => `${+inPlot(sys, g.name)}${+inMargins(sys)}`).join("|")}`;
-  // (Nothing in it yet: it says so.)
+  // (Nothing in it yet: it says so. Or, where what is in it cannot be made at the values
+  // that the parameters have now, that: the last one made of each is kept, `READ.derived`.)
+  const broken = (systems.broken || [])
+    .map((b) => READ.derived.get(b.spec.label))
+    .filter((k) => k && k.sys);
   const hinted = (g, some) => {
     const hint = g.el.querySelector(".hint");
-    if (hint && hint.hidden !== some) hint.hidden = some;
+    if (!hint) return;
+    if (hint.hidden !== some) hint.hidden = some;
+    if (some) return;
+    if (hint.dataset.empty === undefined) hint.dataset.empty = hint.textContent.trim();
+    const text = broken.some((k) => partsOf(k.sys).includes(g.name))
+      ? "What is in this plot cannot be made at these values of the parameters."
+      : hint.dataset.empty;
+    if (hint.textContent !== text) hint.textContent = text;
   };
   for (const bode of ofType("bode")) {
     hinted(
@@ -4542,13 +5243,15 @@ function drawNow() {
       for (const pane of bode.panes) {
         look(pane.lines[i], on, alpha(sys));
       }
-      if (!on || same) return;
+      // (Or of one that has other numbers now, `rev`: its curves alone are worked out again.)
+      if (!on || (same && mag.lines[i].rev === sys.rev)) return;
+      mag.lines[i].rev = sys.rev;
       const pts = bodePoints(sys, mag.xr.start, mag.xr.end, width, f);
       mag.lines[i].source.data = { x: pts.x, y: near(mag, pts.m) };
       phase.lines[i].source.data = { x: pts.x, y: near(phase, pts.p) };
     });
     // (The margins are where they are whatever the view: told again only for other ones.)
-    const marked = `${version}|${prefs.hz}|${WORKER.told}`,
+    const marked = `${version}|${prefs.hz}|${WORKER.told}|${REV}`,
       again = bode.marked !== marked;
     bode.marked = marked;
     systems.forEach((sys, i) => {
@@ -4566,7 +5269,8 @@ function drawNow() {
         look(m.all, on, alpha(sys));
         look(m.main, on, alpha(sys));
         look(m.caps, on, alpha(sys));
-        if (!again || !sys.margins) return;
+        // (Not of one that the worker has yet to say: that would work it out here.)
+        if (!again || !known(sys) || !sys.margins) return;
         const data = (every) => {
           const list = every.filter((c) => c.w > 0 && Number.isFinite(c.w));
           return {
@@ -4603,11 +5307,31 @@ function drawNow() {
       false,
     );
     systems.forEach((sys, i) => {
-      const on = inPlot(sys, sens.name),
-        pair = on ? sensOf(sys) : null;
+      const on = inPlot(sys, sens.name);
+      // (Those of the numbers before, while a slider moves, are made again as long as that
+      // takes no more than `SENS_BUDGET` ms a frame in all: the others wait for the next.)
+      // (What one took the last time says whether it fits; one never made is tried once.)
+      // (One that takes more than all of it by itself is made as often as `due` says, the
+      // first of a frame.)
+      if (
+        on &&
+        PARAMS.staleSens.has(sys) &&
+        (PARAMS.sensSpent + (sys.sensTook || 0) <= SENS_BUDGET ||
+          (PARAMS.sensSpent === 0 && due(sys)))
+      ) {
+        const began = performance.now();
+        PARAMS.staleSens.delete(sys);
+        delete sys.sens;
+        sensOf(sys);
+        sys.sensTook = performance.now() - began;
+        PARAMS.sensSpent += sys.sensTook;
+      }
+      const pair = on ? sensOf(sys) : null;
       for (const pane of sens.panes)
         for (const k of [0, 1]) look(pane.lines[2 * i + k], !!pair, alpha(sys));
-      if (!pair || same) return;
+      // (Made again where they are others: kept while a slider moves, `staleSens`.)
+      if (!pair || (same && mag.lines[2 * i].pair === pair)) return;
+      mag.lines[2 * i].pair = pair;
       [pair.s, pair.t].forEach((x, k) => {
         const pts = bodePoints(x, mag.xr.start, mag.xr.end, width, f);
         mag.lines[2 * i + k].source.data = { x: pts.x, y: near(mag, pts.m) };
@@ -4617,6 +5341,14 @@ function drawNow() {
     // (The marks of the loop's poles and zeros in the right half plane, on the line of 0 dB.)
     for (const pane of sens.panes)
       systems.forEach((sys, i) => {
+        // (Of one that has other numbers now: its poles and zeros there are others.)
+        const roots = pane.roots[i];
+        if (roots.rev !== sys.rev) {
+          const rh = rightHalf(sys);
+          roots.rev = sys.rev;
+          Object.assign(roots.unstable, { list: rh.poles, of: "" });
+          Object.assign(roots.nonminimum, { list: rh.zeros, of: "" });
+        }
         for (const kind of ["unstable", "nonminimum"]) {
           const r = pane.roots[i][kind],
             on =
@@ -4634,6 +5366,8 @@ function drawNow() {
           r.source.data = { x: r.list.map((q) => q.w / f), y: r.list.map(() => r.y) };
         }
       });
+    // (Its y range follows the curves, as the Bode plot's does: also when they change.)
+    for (const pane of sens.panes) pane.follow();
     degreeTicks(phase, phase.yaxis, phase.ygrid, phase.yr.start, phase.yr.end, "y");
   }
   for (const g of [...ofType("nyq"), ...ofType("nic")]) {
@@ -4655,7 +5389,8 @@ function drawNow() {
         l.points = null;
         return;
       }
-      if (same) return;
+      if (same && l.rev === sys.rev) return;
+      l.rev = sys.rev;
       const pts = (l.points = curvePoints(sys, nyquist, pane, mirror));
       l.source.data = { x: pts.x, y: pts.y };
       if (l.mirror && mirror) l.mirror.source.data = { x: pts.x, y: pts.y.map((v) => -v) };
@@ -4666,9 +5401,14 @@ function drawNow() {
   for (const rl of ofType("rl")) {
     if (!ready(rl)) continue;
     const pane = rl.panes[0];
-    if (rl.sys && !kept(rl, `${version}|${rl.sys.label}`, true)) {
+    const waits = locusWaits(rl);
+    for (const l of rl.branches) look(l, true, false);
+    if (rl.sys && !waits && !kept(rl, `${version}|${rl.sys.label}|${rl.sys.rev || 0}`, true)) {
+      const began = performance.now();
       const L = rl.sys.locus,
         s = (rl.sets = locusPoints(L, pane));
+      rl.took = performance.now() - began;
+      rl.followed = rl.sys.rev;
       // (With a delay there are more branches than poles: those that the delay adds, of
       // which the view says how many show. Each a line in the transfer function's colour,
       // one of the lower half plane in dots, as the lower of a pair is.)
@@ -4713,7 +5453,8 @@ function drawNow() {
   for (const g of groups) {
     if (!g.time) continue;
     const traces = tracesIn(g);
-    g.el.querySelector(".hint").hidden = traces.length > 0;
+    const hint = g.el.querySelector(".hint");
+    if (hint.hidden !== traces.length > 0) hint.hidden = traces.length > 0;
     if (!ready(g)) continue;
     syncMark(g, g.panes[0]);
     const pane = g.panes[0],
@@ -4736,7 +5477,8 @@ function drawNow() {
       // (With one held in view, a plot that has none of its responses is left as it is too:
       // there is nothing in it to stand out. And what the mouse does in another plot over
       // time changes nothing here, whether it is near a curve there or not.)
-      const here = litTrace && litTrace.plot === g.name;
+      const here = prefs.highlight && litTrace && litTrace.plot === g.name;
+      // (And one that waits to be worked out again, while a slider is moved: `curvesOf`.)
       look(
         l,
         true,
@@ -4748,16 +5490,30 @@ function drawNow() {
               ? false
               : alpha(sys),
       );
-      if (same && l.points) continue;
+      // (`ptsT`: what the points that show are of, which a worker may be working out.)
+      // (`rough`: they are a worker's, of a run in fewer steps, `SIM_ROUGH`: good while a
+      // slider moves, and the page's own, exact, take their place when it rests.)
+      if (same && l.points && l.T === c.T && l.ptsT === c.T && (PARAMS.moving || !l.rough))
+        continue;
+      l.T = c.T;
       // (Two to a pixel, and half a view more at each side, for a pan.)
       const span = pane.xr.end - pane.xr.start,
-        pts = (l.points = timePoints(
-          c.T,
-          g.time,
-          pane.xr.start - span / 2,
-          pane.xr.end + span / 2,
-          4 * Math.ceil(width),
-        ));
+        t0 = pane.xr.start - span / 2,
+        t1 = pane.xr.end + span / 2,
+        many = 4 * Math.ceil(width);
+      // (A run through time that is not as far yet, while a slider moves: in a worker,
+      // `askSim`, and what shows stays until it is back.)
+      if (
+        PARAMS.moving &&
+        c.T.sim &&
+        !c.T.sim.reaches(t1 - c.T.tau) &&
+        askSim(l, g.time, t0, t1, many)
+      )
+        continue;
+      const pts = (l.points = timePoints(c.T, g.time, t0, t1, many));
+      l.ptsT = c.T;
+      l.rough = false;
+      l.simShown = SIMS.next;
       l.source.data = { x: pts.t, y: pts.y };
     }
     for (const l of pane.curves.values())
@@ -4765,7 +5521,14 @@ function drawNow() {
         look(l, false, false);
         l.points = null;
         l.sys = null;
+        l.T = null;
       }
+    // (A response that the numbers do not reach all of: it shows as far as it is sure, and
+    // the plot says so, with why.)
+    const whys = [...used]
+      .filter((l) => l.points && l.points.why)
+      .map((l) => `${l.sys.label}, ${l.curve.name}: ${l.points.why}`);
+    saysWhy(g, [...new Set(whys)].join("\n"));
     pane.follow();
     const input = g.input,
       on = option("inputs", g.name) && traces.length > 0;
@@ -4819,6 +5582,15 @@ function drawNow() {
     if (g.panes[1].xaxis.axis_label !== hz) g.panes[1].xaxis.axis_label = hz;
   pointed();
   if (loading) loaded(loading);
+  if (resting) {
+    PARAMS.settle.delete(resting);
+    PARAMS.settleNow = false;
+    if (PARAMS.settle.size)
+      shownNext().then(() => {
+        PARAMS.settleNow = true;
+        invalidate();
+      });
+  }
 }
 
 // ---- What is pointed at ---------------------------------------------------------------
@@ -5763,21 +6535,62 @@ function pointedLocus(at) {
   ]);
 }
 
-// What a transfer function is, for people: typeset, from the TeX that Julia sent, once the
-// MathJax that comes with BokehJS is there (it is loaded when the page is up, as nothing
-// needs it before); else, or of one without TeX, as Julia prints it, without the lines
-// that say what kind of thing it is.
-let mathjax = null;
-function loadMathjax() {
+// What a transfer function is, for people: typeset, from the TeX that Julia sent, once
+// KaTeX is there (static/vendor/katex-*: it is loaded when the page is up, as nothing needs
+// it before); else, or of one without TeX, as Julia prints it, without the lines that say
+// what kind of thing it is.
+const KATEX = "vendor/katex-0.16.47/";
+function loadMath() {
+  const css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = KATEX + "katex.min.css";
   const script = document.createElement("script");
-  script.src = "vendor/bokeh-mathjax-3.9.1.min.js";
-  script.onload = () => {
-    try {
-      mathjax = Bokeh.require("models/text/mathjax");
-    } catch (e) {}
-  };
-  document.head.append(script);
+  script.src = KATEX + "katex.min.js";
+  // (The parameters' names that are written in TeX: typeset now.)
+  script.onload = () => showParams();
+  document.head.append(css, script);
 }
+const typesetting = () => typeof katex !== "undefined";
+// TeX as HTML, or null where it cannot be typeset (nor before KaTeX is there).
+function typeset(tex, display) {
+  if (!typesetting()) return null;
+  try {
+    return katex.renderToString(tex, { displayMode: !!display, throwOnError: true });
+  } catch (e) {
+    return null;
+  }
+}
+// Text with maths in it, as elements: $…$ within a line, $$…$$ a line of its own (\$ is a
+// dollar sign). What cannot be typeset stays as it was written.
+function withMath(text) {
+  const out = [];
+  let plain = "";
+  const re = /\\\$|\$\$([^$]+?)\$\$|\$([^$\n]+?)\$/g;
+  let at = 0,
+    m;
+  while ((m = re.exec(text))) {
+    plain += text.slice(at, m.index);
+    at = re.lastIndex;
+    if (m[0] === "\\$") {
+      plain += "$";
+      continue;
+    }
+    const html = typeset(m[1] || m[2], !!m[1]);
+    if (html === null) {
+      plain += m[0];
+      continue;
+    }
+    if (plain) out.push(document.createTextNode(plain));
+    plain = "";
+    const span = el("span", m[1] ? "tex display" : "tex");
+    span.innerHTML = html;
+    out.push(span);
+  }
+  plain += text.slice(at);
+  if (plain) out.push(document.createTextNode(plain));
+  return out;
+}
+tip.text = (text) => withMath(text);
 // A rational transfer function as its factors, in TeX: the gain, then over each other a
 // factor for each zero and each pole, (s + a) for a real one, s for one at 0 and a quadratic
 // for a pair of complex ones, those that are alike as one with a power; then its delay.
@@ -5829,16 +6642,16 @@ function factored(sys) {
 }
 function written(sys) {
   // (As its factors, unless the View menu says as Julia wrote it.)
-  const tex = (prefs.factored !== false && factored(sys)) || sys.tex;
-  if (tex && mathjax) {
-    try {
+  // (One written with parameters: as Julia wrote it, with their names.)
+  const tex = (sys.parametric && sys.tex) || (prefs.factored !== false && factored(sys)) || sys.tex;
+  if (tex && typesetting()) {
+    // (Typeset once: the same HTML each time the tip shows.)
+    if (!sys.typeset || sys.typeset.tex !== tex) sys.typeset = { tex, html: typeset(tex, true) };
+    if (sys.typeset.html !== null) {
       const math = el("div", "math wide");
-      // (Typeset once: a copy of that each time the tip shows.)
-      if (!sys.typeset || sys.typeset.tex !== tex)
-        sys.typeset = { tex, node: mathjax.tex2svg(tex) };
-      math.append(sys.typeset.node.cloneNode(true));
+      math.innerHTML = sys.typeset.html;
       return [math];
-    } catch (e) {}
+    }
   }
   const lines = sys.text.split("\n");
   if (/^[\w.]+\{/.test(lines[0])) lines.shift();
@@ -5852,6 +6665,31 @@ function written(sys) {
   return lines.length ? [el("pre", "", lines.join("\n"))] : [];
 }
 
+// A parameter's name as the page writes it: its TeX typeset, where it has one, else its name.
+function paramName(p, tag = "span") {
+  const name = el(tag, "", p ? p.name : "");
+  const html = p && p.tex ? typeset(p.tex) : null;
+  if (html !== null) {
+    name.classList.add("tex");
+    name.innerHTML = html;
+  }
+  return name;
+}
+// (The first line of a tip: the parameters that a transfer function depends on.)
+function paramsSaid(names) {
+  const d = el("div", "d params", "Parameters: ");
+  names.forEach((n, i) => {
+    if (i) d.append(", ");
+    d.append(paramName(PARAMS.by.get(n) || { name: n }));
+  });
+  return d;
+}
+// A description, with its maths typeset.
+function described(text, cls = "d", tag = "div") {
+  const d = el(tag, cls);
+  d.append(...withMath(text));
+  return d;
+}
 // A transfer function of the list has a tip too: its description, and what it is, as Julia
 // prints it.
 tip.also = "#systems li:not(.none), .derived-dialog .avail tbody tr, .sync-mark";
@@ -5860,8 +6698,14 @@ tip.content = (target) => {
   const sys = target.system;
   if (!sys) return null;
   // (Not its name again: the entry it is beside has that.)
+  // (First, the parameters that it depends on: those that it is written with, and those of
+  // what it is made of. Or why it does not follow them.)
   const nodes = [
-    ...(sys.description ? [el("div", "d", sys.description)] : []),
+    ...(sys.depends && sys.depends.length ? [paramsSaid(sys.depends)] : []),
+    ...(sys.unfollowed
+      ? [el("div", "d unfollowed", `Does not follow the parameters: ${sys.unfollowed}`)]
+      : []),
+    ...(sys.description ? [described(sys.description)] : []),
     ...(sys.made ? [el("div", "d made", `${sys.label} = ${sys.made}`)] : []),
     ...written(sys),
   ];
@@ -6081,7 +6925,7 @@ function lookEditor(sys, li) {
     label = el("label", "", "Width"),
     number = el("input"),
     slider = el("input");
-  number.type = "number";
+  ui.number(number);
   number.min = 0.5;
   number.max = 12;
   number.step = 0.5;
@@ -6132,7 +6976,8 @@ function light(sys, by) {
   if (lit === sys && litBy === (sys ? by : null)) return;
   lit = sys;
   litBy = sys ? by : null;
-  for (const li of $("systems").children) li.classList.toggle("hover", !!sys && li.system === sys);
+  const shows = !!sys && (prefs.highlight || (by !== "plot" && by !== "list"));
+  for (const li of $("systems").children) li.classList.toggle("hover", shows && li.system === sys);
   invalidate();
 }
 // Hold one in view (a middle click on its curve): it stands out, and the plots' tips are of
@@ -6195,7 +7040,7 @@ function removeEverywhere(sys) {
 
 // ---- Variable transfer functions -----------------------------------------------------------
 // One that is one of several of the others, chosen in the list: `control_plots_var` in
-// Julia, or the list's "Add New Variable". What the page says of them is `session.vars` by
+// Julia, or the list's "Add New". What the page says of them is `session.vars` by
 // label: of its own, { choice, removed } (it can be any of the others but those taken out
 // of its list); of one of the file's, { choice }; null takes one of the file's away. It is
 // made as a derived one is, of the one it is (`sys.variable`: `expr` the one it is,
@@ -6588,7 +7433,7 @@ function derivedDialog(was, seed) {
     tr.system = sys;
     tr.append(
       el("td", "name", sys.label),
-      el("td", "about", sys.derived ? sys.description || sys.made : sys.description),
+      described(sys.derived ? sys.description || sys.made : sys.description, "about", "td"),
     );
     tr.onclick = () => {
       const input =
@@ -6666,6 +7511,7 @@ function derivedDialog(was, seed) {
   first.select();
 }
 function showList() {
+  PARAMS.said = brokenSays(systems);
   for (const g of groups) if (g.showHidden) g.showHidden();
   const list = $("systems");
   list.textContent = "";
@@ -6847,26 +7693,40 @@ function showList() {
     };
     return li;
   };
-  for (const sys of listed) if (!sys.derived && !sys.variable) list.append(entry(sys));
+  // (One that is written with parameters is with the variables; one that is made of others
+  // too, with the derived ones.)
+  const made = (sys) => !!sys.derived || (!!sys.parametric && sys.parametric.refs.length > 0),
+    varies = (sys) => !!sys.variable || (!!sys.parametric && !made(sys));
+  const brokenTip = (b) =>
+    `Could not be made: ${b.problem}` +
+    (b.spec.params.length ? `\nParameters: ${b.spec.params.join(", ")}` : "");
+  for (const sys of listed) if (!made(sys) && !varies(sys)) list.append(entry(sys));
   if (!systems.length && !systems.broken.length) list.append(el("li", "none", "None yet."));
   // The derived ones, under a line: where a transfer function is dragged to make one (the
   // `zone`). One that could not be made is there by name, and says why.
   // The variables, under a line: each with which of the others it is, to choose; and a row
   // that adds one.
   if (systems.length || systems.broken.length) {
-    list.append(el("li", "none rule"), el("li", "none head", "Variable transfer functions"));
-    for (const sys of listed) if (sys.variable) list.append(entry(sys));
+    // (The line parts them from those above: none without those.)
+    if (list.children.length) list.append(el("li", "none rule"));
+    list.append(el("li", "none head", "Variable transfer functions"));
+    for (const sys of listed) if (varies(sys)) list.append(entry(sys));
     for (const b of systems.broken) {
-      if (!b.spec.var) continue;
+      if (!b.spec.var && !(b.spec.parametric && !b.spec.refs.length)) continue;
       const li = el("li", "other broken");
       li.append(el("span", "name", b.spec.label));
-      li.dataset.tip = `Could not be made: ${b.problem}\nClick to delete it`;
-      li.onclick = () => removeVar(b.spec.label);
+      // (One written with parameters, which their values do not allow: there again once
+      // they do.)
+      if (b.spec.parametric) li.dataset.tip = brokenTip(b);
+      else {
+        li.dataset.tip = `Could not be made: ${b.problem}\nClick to delete it`;
+        li.onclick = () => removeVar(b.spec.label);
+      }
       list.append(li);
     }
     const add = el("li", "none add");
     add.innerHTML = lineIcon(PLUS_ICON);
-    add.append(el("span", "", "Add New Variable"));
+    add.append(el("span", "", "Add New"));
     add.dataset.tip = "A transfer function that is one of the others, chosen here";
     add.onclick = addVar;
     list.append(add);
@@ -6876,13 +7736,18 @@ function showList() {
       li.classList.add("zone");
       return li;
     };
-    const derived = listed.filter((sys) => sys.derived);
+    const derived = listed.filter(made);
     list.append(el("li", "none rule"), zone(el("li", "none head", "Derived transfer functions")));
     for (const sys of derived) list.append(zone(entry(sys)));
     for (const b of systems.broken) {
-      if (b.spec.var) continue;
+      if (b.spec.var || (b.spec.parametric && !b.spec.refs.length)) continue;
       const li = zone(el("li", "other broken"));
       li.append(el("span", "name", b.spec.label));
+      if (b.spec.parametric) {
+        li.dataset.tip = brokenTip(b);
+        list.append(li);
+        continue;
+      }
       li.dataset.tip = `Could not be made: ${b.problem}\nClick to change it`;
       li.onclick = () => derivedDialog(b.spec);
       li.oncontextmenu = (e) => {
@@ -6903,7 +7768,10 @@ function showList() {
       };
       list.append(li);
     }
-    if (!derived.length && !systems.broken.some((b) => !b.spec.var))
+    if (
+      !derived.length &&
+      !systems.broken.some((b) => !b.spec.var && !(b.spec.parametric && !b.spec.refs.length))
+    )
       list.append(
         zone(el("li", "none hint", "Drag transfer functions into this area to create new ones")),
       );
@@ -6944,7 +7812,13 @@ const WORKER = {
   waiting: new Map(),
   asked: new WeakSet(),
 };
+// (While a slider is moved, the numbers of one are others with every frame: it is asked
+// again as soon as the last answer is back, and what comes back is said at once, `told`,
+// though it may be of the numbers a frame or two before. At rest the last answer is of the
+// numbers as they are.)
 const known = (sys) => {
+  if (sys.told) return true;
+  if (PARAMS.unsaid.has(sys)) return false;
   for (const o of WORKER.waiting.values()) if (o === sys) return false;
   return true;
 };
@@ -6959,6 +7833,8 @@ function askWorker() {
         WORKER.waiting.delete(id);
         if (!sys) return;
         if (out) sys.take(out);
+        // (Its numbers are others since it was asked: asked again.)
+        if (!WORKER.asked.has(sys)) askWorker();
         workerSaid();
       };
       WORKER.it.onerror = (e) => {
@@ -6972,8 +7848,27 @@ function askWorker() {
       return;
     }
   }
+  // (While a slider is moved, only of those in the tables: the others when it rests.)
+  const tables = PARAMS.moving ? new Set(shownSystems().filter(inMargins)) : null;
   for (const sys of systems) {
     if (WORKER.asked.has(sys) || !sys.raw || !sys.take) continue;
+    if (tables && !tables.has(sys)) continue;
+    // (One question of each at a time: the next when the answer is back.)
+    if ([...WORKER.waiting.values()].includes(sys)) continue;
+    // (And while a slider is moved no more often than the tables say it, `WORKER_EVERY`:
+    // asked again as soon as each answer is back, the worker was at work all the time.)
+    if (tables) {
+      const wait = (sys.askedAt || 0) + WORKER_EVERY - performance.now();
+      if (wait > 0) {
+        if (!WORKER.timer)
+          WORKER.timer = setTimeout(() => {
+            WORKER.timer = 0;
+            askWorker();
+          }, wait + 1);
+        continue;
+      }
+      sys.askedAt = performance.now();
+    }
     WORKER.asked.add(sys);
     const id = WORKER.next++;
     WORKER.waiting.set(id, sys);
@@ -6986,23 +7881,160 @@ function askWorker() {
   // (Those of transfer functions that are gone: nobody waits for them.)
   for (const [id, sys] of WORKER.waiting) if (!systems.includes(sys)) WORKER.waiting.delete(id);
 }
+// The points of a time response of a closed loop with a delay, while a slider is moved: the
+// run through time for the new numbers takes tens of milliseconds, which another thread
+// spends (worker.js, one for each of `SIMS.most` runs that are asked of at once). The line
+// `l` shows what it showed until the points are back, and then those, though another value
+// may have come meanwhile: it is asked again then (`ptsT` is not its `T`). One question of a
+// line at a time. Whether it was asked (else the page works it out itself).
+const SIMS = {
+  them: [],
+  failed: false,
+  next: 1,
+  runs: new WeakMap(),
+  runId: 1,
+  most: 2,
+  frame: 0,
+  timer: 0,
+};
+// (A line is asked of at most every `SIM_EVERY` ms: its worker is not kept at work all the
+// time that a slider moves, which is what heats a processor. As often as a screen of 30 Hz
+// would show it.)
+const SIM_EVERY = 33;
+function askSim(l, kind, t0, t1, n) {
+  if (SIMS.failed || typeof Worker !== "function") return false;
+  if (l.simAsked) return true;
+  const wait = (l.simAt || 0) + SIM_EVERY - performance.now();
+  if (wait > 0) {
+    if (!SIMS.timer)
+      SIMS.timer = setTimeout(() => {
+        SIMS.timer = 0;
+        invalidate();
+      }, wait + 1);
+    return true;
+  }
+  l.simAt = performance.now();
+  const T = l.T,
+    sim = T.sim;
+  if (!SIMS.runs.has(sim)) SIMS.runs.set(sim, SIMS.runId++);
+  const run = SIMS.runs.get(sim),
+    w = run % SIMS.most;
+  if (!SIMS.them[w]) {
+    try {
+      const it = new Worker("worker.js");
+      it.onmessage = (e) => {
+        const { t, y, why, id, failed } = e.data || {},
+          line = it.waiting.get(id);
+        it.waiting.delete(id);
+        // (One that the worker could not work out: the page does, from then on, else it
+        // would be asked again with every frame.)
+        if (failed) SIMS.failed = true;
+        if (!line) return;
+        line.simAsked = null;
+        // (Of the transfer function that the line is still of, and newer than what shows.)
+        if (t && line.sys === line.simOf.sys && line.ptsT !== line.T && id > (line.simShown || 0)) {
+          line.simShown = id;
+          line.points = { t, y, why };
+          line.ptsT = line.simOf.T;
+          line.rough = true;
+          line.source.data = { x: t, y };
+        }
+        // (Drawn with the next frame, once for all that come before it.)
+        if (!SIMS.frame)
+          SIMS.frame = requestAnimationFrame(() => {
+            SIMS.frame = 0;
+            invalidate();
+          });
+      };
+      it.onerror = (e) => {
+        e.preventDefault();
+        SIMS.failed = true;
+        for (const line of it.waiting.values()) line.simAsked = null;
+        invalidate();
+      };
+      it.waiting = new Map();
+      SIMS.them[w] = it;
+    } catch (e) {
+      SIMS.failed = true;
+      return false;
+    }
+  }
+  const it = SIMS.them[w],
+    id = SIMS.next++;
+  it.waiting.set(id, l);
+  l.simAsked = id;
+  l.simOf = { T, sys: l.sys };
+  const { made } = sim;
+  it.postMessage({ id, sim: run, made, pick: T.pick, tau: T.tau, kind, t0, t1, n });
+  return true;
+}
 // (Something came back: the tables and the marks say it, once for all that come together.)
 let workerTold = 0;
+let workerShown = 0;
+const WORKER_EVERY = 100; // (ms between two of them while a slider is moved)
 function workerSaid() {
   cancelAnimationFrame(workerTold);
-  workerTold = requestAnimationFrame(() => {
+  workerTold = requestAnimationFrame((now) => {
+    if (PARAMS.moving && now - workerShown < WORKER_EVERY) {
+      workerSaid();
+      return;
+    }
+    workerShown = now;
     WORKER.told++;
     showMargins();
     invalidate();
   });
 }
+// (The last row of each in the two tables, shown again while new numbers are on their way.)
+const MARGIN_ROWS = new WeakMap(),
+  BAND_ROWS = new WeakMap();
+// The rows that a table is to have, put into it: where it has as many, of the same cells,
+// only what is another in them is changed (as with every answer while a slider is moved:
+// a table made again is laid out and painted again, which cost frames).
+const rowsFor = () => ({
+  rows: [],
+  append(...trs) {
+    this.rows.push(...trs);
+  },
+});
+function patchRows(body, rows) {
+  const now = [...body.rows];
+  const alike = (a, b) => a.cells.length === b.cells.length;
+  if (now.length !== rows.length || !rows.every((tr, i) => alike(tr, now[i]))) {
+    body.replaceChildren(...rows);
+    return;
+  }
+  const copy = (to, from) => {
+    for (const { name, value } of from.attributes)
+      if (to.getAttribute(name) !== value) to.setAttribute(name, value);
+    for (const { name } of [...to.attributes])
+      if (!from.hasAttribute(name)) to.removeAttribute(name);
+  };
+  rows.forEach((tr, i) => {
+    const old = now[i];
+    if (tr === old) return;
+    copy(old, tr);
+    for (let j = 0; j < tr.cells.length; j++) {
+      const a = old.cells[j],
+        b = tr.cells[j];
+      copy(a, b);
+      if (a.innerHTML !== b.innerHTML) a.innerHTML = b.innerHTML;
+    }
+  });
+}
 function showMargins() {
-  const body = $("margins").tBodies[0],
+  const into = $("margins").tBodies[0],
+    body = rowsFor(),
     shown = shownSystems().filter(inMargins);
-  body.textContent = "";
   for (const sys of shown) {
     if (!known(sys)) {
-      // (On its way from the worker.)
+      // (On its way from the worker: the row as it was until then, so that nothing moves,
+      // else that it is.)
+      const was = MARGIN_ROWS.get(sys);
+      if (was) {
+        body.append(was);
+        continue;
+      }
       const tr = el("tr", "pending"),
         name = el("td"),
         wait = el("td", "num", "…");
@@ -7092,6 +8124,7 @@ function showMargins() {
             (which === "s" ? `\nNyquist curve within ${num(1 / p.value, 3)} of −1` : "");
       tr.append(td);
     }
+    MARGIN_ROWS.set(sys, tr);
     body.append(tr);
   }
   if (!shown.length) {
@@ -7101,12 +8134,34 @@ function showMargins() {
     tr.append(td);
     body.append(tr);
   }
+  patchRows(into, body.rows);
   showBandwidth(shown);
+  // (While a slider is moved nothing is measured here, which would have the browser lay
+  // the page out at once: the panel's width is fitted when it rests, `tallest` its cards.)
+  if (PARAMS.moving) return;
+  for (const card of tallest.cards) card.style.minHeight = "";
   fitSide();
 }
+// While a slider is moved, the two cards of the tables are as tall as they have been since
+// it started, so that what is under them does not move as a loop has one margin more or
+// less: told by a ResizeObserver, after the browser has laid the page out itself.
+const tallest = { cards: [], seen: null };
+function watchTallest() {
+  tallest.cards = [$("margins").closest(".card"), $("bandwidth").closest(".card")];
+  if (typeof ResizeObserver !== "function") return;
+  tallest.seen = new ResizeObserver((entries) => {
+    if (!PARAMS.moving) return;
+    for (const e of entries) {
+      const card = e.target,
+        h = e.borderBoxSize && e.borderBoxSize[0] ? e.borderBoxSize[0].blockSize : 0;
+      if (h > (parseFloat(card.style.minHeight) || 0)) card.style.minHeight = h + "px";
+    }
+  });
+  for (const card of tallest.cards) if (card) tallest.seen.observe(card);
+}
 function showBandwidth(shown) {
-  const body = $("bandwidth").tBodies[0];
-  body.textContent = "";
+  const into = $("bandwidth").tBodies[0],
+    body = rowsFor();
   const says = {
     wb: (w) =>
       `|S| = −3 dB at ${frequency(w)}: the closed loop follows and rejects well below it\nTime constant about ${num(1 / w, 3)} s`,
@@ -7120,6 +8175,11 @@ function showBandwidth(shown) {
   };
   for (const sys of shown) {
     if (!known(sys)) {
+      const was = BAND_ROWS.get(sys);
+      if (was) {
+        body.append(was);
+        continue;
+      }
       const tr = el("tr", "pending"),
         name = el("td"),
         wait = el("td", "num", "…");
@@ -7144,6 +8204,7 @@ function showBandwidth(shown) {
         (sys.stable === false ? "\nThe closed loop is unstable: it says little" : "");
       tr.append(td);
     }
+    BAND_ROWS.set(sys, tr);
     body.append(tr);
   }
   if (!shown.length) {
@@ -7153,6 +8214,7 @@ function showBandwidth(shown) {
     tr.append(td);
     body.append(tr);
   }
+  patchRows(into, body.rows);
 }
 // The panel is as wide as the table of the margins needs, to show without scrolling
 // sideways, until it is dragged to another width (ui.sideWidth).
@@ -7166,6 +8228,485 @@ function fitSide() {
   const need = table.getBoundingClientRect().width;
   table.style.width = "";
   sidePanel.fit(Math.ceil(need + side.offsetWidth - box.clientWidth));
+}
+
+// ---- A parameter as a line in the Bode plots -------------------------------------------------
+// A parameter can show as a line across the Bode and sensitivity plots, at its value as a
+// frequency (in rad/s, or in Hz as the axis is): its eye in the Parameters card, off at
+// first (`prefs.paramLines`). Grey and dashed, under the curves; solid while it, or its row
+// in the card, is pointed at (`PARAMS.hotLine`), when the tip says which it is and its
+// value. It is dragged along the axis to set the value, within min..max, as its slider
+// does. (The line is a BokehJS Span; what is pointed at and dragged is a thin strip of the
+// page's over it, `.param-strip`, which has the mouse's shape that says so: BokehJS gives
+// its own plot another.)
+const paramLineOn = (name) => prefs.paramLines.includes(name);
+function setParamLine(name, on) {
+  const now = prefs.paramLines.filter((n) => n !== name);
+  if (on) now.push(name);
+  prefs.paramLines = now;
+  savePrefs();
+  showParamEyes();
+  invalidate();
+}
+function showParamEyes() {
+  if (!PARAMS.rows) return;
+  for (const [name, row] of PARAMS.rows) {
+    const on = paramLineOn(name);
+    if (row.eye.dataset.on === String(on)) continue;
+    row.eye.dataset.on = String(on);
+    row.eye.innerHTML = lineIcon(on ? EYE_ICON : EYE_OFF_ICON, 14);
+    row.eye.setAttribute("aria-pressed", String(on));
+    row.eye.dataset.tip = on
+      ? "Hide its line in the Bode plots"
+      : "Show it as a line in the Bode plots, to drag";
+  }
+}
+// (The line that stands out, and by what: "plot", its strip; "row", its row in the card;
+// "drag", while it is dragged, which nothing else takes from it.)
+function lightParamLine(name, by) {
+  if (PARAMS.hotBy === "drag" && by !== "drag") return;
+  if (!name && by !== PARAMS.hotBy && PARAMS.hotBy) return;
+  if (PARAMS.hotLine === name) return;
+  PARAMS.hotLine = name;
+  PARAMS.hotBy = name ? by : null;
+  invalidate();
+}
+const PARAM_DASH = [5, 4];
+// (How wide the strip is that the mouse takes the line by: pixels.)
+const PARAM_GRAB = 11;
+function placeParamLines(g) {
+  const on = prefs.paramLines.filter((n) => PARAMS.by && PARAMS.by.has(n)),
+    f = prefs.hz ? TAU : 1;
+  for (const pane of g.panes) {
+    const lines = pane.paramLines || (pane.paramLines = new Map());
+    for (const [name, o] of lines)
+      if (!on.includes(name)) {
+        if (o.span.visible) o.span.visible = false;
+        o.strip.hidden = true;
+      }
+    const fr = pane.frame();
+    for (const name of on) {
+      let o = lines.get(name);
+      if (!o) {
+        o = paramLine(g, pane, name);
+        lines.set(name, o);
+      }
+      const p = PARAMS.by.get(name),
+        x = paramNow(p) / f,
+        hot = PARAMS.hotLine === name;
+      if (!o.span.visible) o.span.visible = true;
+      if (o.x !== x) o.span.location = o.x = x;
+      if (o.hot !== hot) {
+        o.hot = hot;
+        o.span.line_dash = hot ? [] : PARAM_DASH;
+        o.span.line_color = themeColor(hot ? "--text-2" : "--muted");
+        o.span.line_alpha = hot ? 1 : 0.7;
+      }
+      const px = fr ? pane.sx(x) : NaN,
+        inside = px >= fr.left - 1 && px <= fr.left + fr.width + 1;
+      o.strip.hidden = !inside;
+      if (!inside) continue;
+      const place = `${px - PARAM_GRAB / 2}|${fr.top}|${fr.height}`;
+      if (o.place === place) continue;
+      o.place = place;
+      o.strip.style.left = px - PARAM_GRAB / 2 + "px";
+      o.strip.style.top = fr.top + "px";
+      o.strip.style.height = fr.height + "px";
+    }
+  }
+}
+// The line of a parameter in a part of a plot, and its strip.
+function paramLine(g, pane, name) {
+  const span = new Bokeh.Span({
+    location: 1,
+    dimension: "height",
+    line_color: themeColor("--muted"),
+    line_alpha: 0.7,
+    line_width: 1.5,
+    line_dash: PARAM_DASH,
+    level: "underlay",
+  });
+  pane.fig.add_layout(span);
+  const strip = el("div", "param-strip");
+  strip.style.width = PARAM_GRAB + "px";
+  pane.stage.append(strip);
+  const said = (e) => {
+    const p = PARAMS.by.get(name);
+    if (!p) return;
+    tip.at(e.clientX, e.clientY, "param", paramName(p), [
+      ["Value", num(paramNow(p), 4)],
+      ...(p.description ? [["", p.description]] : []),
+      ["", "Drag to set it"],
+    ]);
+    // (A little see-through: the plot under it shows.)
+    $("tip").classList.add("through");
+  };
+  // (What the plot itself says under the mouse is not said over the line.)
+  strip.addEventListener("pointerenter", (e) => {
+    pointer = null;
+    pointed();
+    lightParamLine(name, "plot");
+    said(e);
+  });
+  strip.addEventListener("pointermove", (e) => {
+    e.stopPropagation();
+    if (PARAMS.hotBy !== "drag") said(e);
+  });
+  strip.addEventListener("pointerleave", () => {
+    if (PARAMS.hotBy === "drag") return;
+    lightParamLine(null, "plot");
+    tip.hide("param");
+  });
+  strip.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    e.preventDefault();
+    strip.setPointerCapture(e.pointerId);
+    lightParamLine(name, "drag");
+    PARAMS.held = true;
+    document.body.classList.add("dragging-param");
+    const r = pane.stage.getBoundingClientRect();
+    const move = (m) => {
+      const p = PARAMS.by.get(name);
+      if (!p || !pane.frame()) return;
+      const v = pane.dx(m.clientX - r.left) * (prefs.hz ? TAU : 1);
+      if (Number.isFinite(v)) setParam(p, Number(v.toPrecision(4)));
+      said(m);
+    };
+    const up = () => {
+      strip.removeEventListener("pointermove", move);
+      strip.removeEventListener("pointerup", up);
+      strip.removeEventListener("pointercancel", up);
+      document.body.classList.remove("dragging-param");
+      PARAMS.held = false;
+      PARAMS.hotBy = "plot";
+      lightParamLine(null, "plot");
+      tip.hide("param");
+      paramsRest();
+    };
+    strip.addEventListener("pointermove", move);
+    strip.addEventListener("pointerup", up);
+    strip.addEventListener("pointercancel", up);
+  });
+  return { span, strip, x: null, hot: null, place: null };
+}
+
+// ---- The parameters' card -----------------------------------------------------------------
+// A row for each parameter, in the order of the file: its name, an "i" with what it is, a
+// number box, and under them its slider (a `.field`, as the numbers of the other cards
+// are). The slider goes from the least value to the most in `SLIDER` steps, evenly or, of a
+// logarithmic one, by equal factors; a number that is typed is taken into that range too.
+// One that is not as Julia sent it has an arrow after its name that puts it back, as a
+// double click on its name does, and the arrow after the card's title for all of them.
+const BACK_ICON = '<path d="M4.500 4v4.500H9"/><path d="M5 8.500a6 6 0 1 1-.200 4"/>';
+const paramAt = (p, v) =>
+  SLIDER * (p.log ? Math.log(v / p.min) / Math.log(p.max / p.min) : (v - p.min) / (p.max - p.min));
+// (The value at a place of the slider, as a number that reads well: a linear one to a
+// whole part of a step, a logarithmic one to four digits; the ends are the range's own.)
+function paramOf(p, at) {
+  const t = clamp(at / SLIDER, 0, 1);
+  if (t === 0) return p.min;
+  if (t === 1) return p.max;
+  if (p.log)
+    return clamp(Number((p.min * Math.pow(p.max / p.min, t)).toPrecision(4)), p.min, p.max);
+  const q = Math.pow(10, Math.floor(Math.log10((p.max - p.min) / SLIDER)));
+  return clamp(
+    Number((Math.round((p.min + (p.max - p.min) * t) / q) * q).toPrecision(12)),
+    p.min,
+    p.max,
+  );
+}
+function showParams() {
+  const box = $("params"),
+    // (Made again once KaTeX is there, for the names that are written in TeX.)
+    key = JSON.stringify(PARAMS.list) + typesetting();
+  $("params-card").hidden = !PARAMS.list.length;
+  if (key !== PARAMS.shown) {
+    PARAMS.shown = key;
+    PARAMS.rows = new Map();
+    box.textContent = "";
+    PARAMS.list.forEach((p, i) => {
+      const field = el("div", "field"),
+        head = el("div", "field-head"),
+        lbl = el("span", "lbl"),
+        label = paramName(p, "label"),
+        back = el("button", "icon back"),
+        number = el("input"),
+        slider = el("input");
+      slider.type = "range";
+      slider.min = 0;
+      slider.max = SLIDER;
+      slider.step = 1;
+      slider.id = `param-${i}`;
+      label.htmlFor = slider.id;
+      label.dataset.tip = "Double-click to set it back to the value Julia sent";
+      lbl.append(label);
+      if (p.description) {
+        const info = el("button", "info");
+        info.type = "button";
+        info.setAttribute("aria-label", "Help");
+        info.dataset.tip = p.description;
+        lbl.append(info);
+      }
+      // (Whether it shows as a line in the Bode and sensitivity plots: off at first.)
+      const eye = el("button", "icon eye");
+      eye.type = "button";
+      eye.hidden = !p.visible;
+      eye.onclick = () => setParamLine(now().name, !paramLineOn(now().name));
+      lbl.append(eye);
+      field.onpointerenter = () => lightParamLine(now().name, "row");
+      field.onpointerleave = () => lightParamLine(null, "row");
+      back.type = "button";
+      back.innerHTML = lineIcon(BACK_ICON, 14);
+      back.setAttribute("aria-label", `Set ${p.name} back to the value Julia sent`);
+      back.dataset.tip = `Back to ${num(p.sent, 6)}, as sent`;
+      lbl.append(back);
+      ui.number(number);
+      number.min = p.min;
+      number.max = p.max;
+      number.step = "any";
+      number.id = `param-${i}-n`;
+      number.setAttribute("aria-label", p.name);
+      number.dataset.tip =
+        `A value from ${num(p.min, 6)} to ${num(p.max, 6)}, ` +
+        "or a calculation (3/5, sqrt(2)), then Enter";
+      slider.dataset.tip = `${num(p.min, 6)} to ${num(p.max, 6)}${p.log ? ", logarithmic" : ""}`;
+      // (`p` is of the list as it was read then: the one of that name now is asked.)
+      const now = () => PARAMS.by.get(p.name) || p;
+      slider.oninput = () => setParam(now(), paramOf(now(), Number(slider.value)), slider);
+      // (Let go: what waited for the slider to rest is worked out now.)
+      slider.onpointerdown = () => {
+        PARAMS.held = true;
+      };
+      slider.onpointerup = slider.onpointercancel = () => {
+        PARAMS.held = false;
+        paramsRest();
+      };
+      number.onchange = () => {
+        setParam(now(), number.value === "" ? NaN : Number(number.value));
+        paramsRest();
+      };
+      const sent = (e) => {
+        e.preventDefault();
+        setParam(now(), now().sent);
+        paramsRest();
+      };
+      back.onclick = sent;
+      label.ondblclick = sent;
+      // (The wheel scrolls the panel: it does not change these.)
+      for (const input of [slider, number])
+        input.addEventListener("wheel", () => input.blur(), { passive: true });
+      head.append(lbl, number);
+      field.append(head, slider);
+      box.append(field);
+      PARAMS.rows.set(p.name, { slider, number, back, eye });
+      eye.dataset.on = "";
+    });
+  }
+  for (const p of PARAMS.list) showParam(p);
+  showParamEyes();
+}
+// (What a row says: all of it but the slider that the value comes `from`, which has it.)
+function showParam(p, from) {
+  const row = PARAMS.rows.get(p.name),
+    v = paramNow(p);
+  if (!row) return;
+  if (from !== row.slider) row.slider.value = String(Math.round(paramAt(p, v)));
+  row.number.value = String(v);
+  row.back.hidden = v === p.sent;
+  // (The arrow after the card's title only while one is not as sent.)
+  $("params-sent").hidden = PARAMS.list.every((o) => paramNow(o) === o.sent);
+}
+// Another value for a parameter: the curves follow with the next frame, however many
+// values come before it (`reparam`); what takes longer waits until no other has come for a
+// moment, or the slider is let go (`paramsRest`). One step of what Ctrl+Z takes back once
+// it rests, as any other slider's.
+const PARAMS_REST = 200;
+// (How long, in all, the sensitivities of loops with a delay may take to be made again in a
+// frame while a slider moves.)
+const SENS_BUDGET = 8;
+// What takes long to work out (a root locus, the run through time of a loop with a delay,
+// the sensitivities of one), while a slider moves: made again as often as it can be, but one
+// of them in a frame, and the next only `PACE` times as long after that frame as it took, so
+// that most frames are left to the rest (`SLOW`, one for all of them: each of its own would
+// add up); meanwhile each shows as it was. When the next is due, a frame is asked for.
+const PACE = 4;
+const SLOW = { until: 0, began: 0, of: null, timer: 0 };
+function due(o) {
+  if (!PARAMS.moving) return true;
+  const now = performance.now();
+  // (The one that this frame is for, asked again in it: yes.)
+  if (SLOW.began) return SLOW.of === o;
+  if (now >= SLOW.until) {
+    SLOW.began = now;
+    SLOW.of = o;
+    return true;
+  }
+  clearTimeout(SLOW.timer);
+  SLOW.timer = setTimeout(invalidate, SLOW.until - now + 1);
+  return false;
+}
+// (At the end of a frame in which one was made: when the next can be.)
+function slowDone() {
+  if (!SLOW.began) return;
+  const now = performance.now();
+  SLOW.until = now + PACE * (now - SLOW.began);
+  SLOW.began = 0;
+  SLOW.of = null;
+  clearTimeout(SLOW.timer);
+  SLOW.timer = setTimeout(invalidate, SLOW.until - now + 1);
+}
+// (How much of the way to its fit a y range goes with each frame while a slider moves.)
+const GLIDE = { grow: 0.6, shrink: 0.25, frame: 0 };
+function setParam(p, v, from) {
+  if (!Number.isFinite(v) || clamp(v, p.min, p.max) === paramNow(p)) {
+    showParam(p);
+    return;
+  }
+  v = clamp(v, p.min, p.max);
+  if (v === p.sent) delete session.params[p.name];
+  else session.params[p.name] = { value: v, sent: p.sent };
+  showParam(p, from);
+  saveSession();
+  PARAMS.moving = true;
+  if (!PARAMS.frame) PARAMS.frame = requestAnimationFrame(reparam);
+  clearTimeout(PARAMS.timer);
+  // (While the mouse holds its slider or its line, it rests only when let go: a pause is no
+  // rest, and the plots are not fitted again under the mouse.)
+  if (!PARAMS.held) PARAMS.timer = setTimeout(paramsRest, PARAMS_REST);
+}
+// (The transfer functions that do not show now, and that none that shows is made of or has
+// as its controller: while a slider is moved, those are not made again with every frame.)
+function idleNow() {
+  const need = new Set();
+  const add = (sys) => {
+    if (!sys || need.has(sys)) return;
+    need.add(sys);
+    const kept = READ.derived.get(sys.label);
+    if (kept && kept.sys === sys) for (const o of kept.deps.values()) add(o);
+  };
+  for (const g of groups) {
+    if (!places[g.name] || folded(g.name)) continue;
+    if (g.type === "rl") add(g.sys);
+    else
+      for (const sys of systems) {
+        if (g.time ? !(isShown(sys) && timeOn(sys)) : !inPlot(sys, g.name)) continue;
+        add(sys);
+        if (g.time) add(controllerOf(sys, wiresOf(sys).k));
+      }
+  }
+  return new Set(systems.filter((sys) => !need.has(sys)));
+}
+// (Those that cannot be made: which, and what the list says of them.)
+const brokenNow = (list) => (list.broken || []).map((b) => b.spec.label).join(),
+  brokenSays = (list) => (list.broken || []).map((b) => `${b.spec.label}: ${b.problem}`).join();
+// The transfer functions with the parameters' values as they are now: those that depend on
+// one that is another are made again, the same objects (`readSystems`, `renew`), and `draw`
+// works out their curves alone. Nothing of the list or of the lines is made again, unless
+// one of them can no longer be made, or can again.
+function reparam() {
+  cancelAnimationFrame(PARAMS.frame);
+  PARAMS.frame = 0;
+  if (!lastDoc) return;
+  const was = systems,
+    broken = brokenNow(was),
+    unsaid = PARAMS.unsaid.size;
+  PARAMS.idle = PARAMS.moving ? idleNow() : null;
+  PARAMS.sensSpent = 0;
+  PARAMS.relist = false;
+  const next = readSystems(lastDoc);
+  const same =
+    next.length === was.length &&
+    next.every((sys, i) => sys === was[i]) &&
+    brokenNow(next) === broken;
+  systems = next;
+  if (!same) {
+    version++;
+    if (focused && !systems.includes(focused)) focused = null;
+    if (lit && !systems.includes(lit)) {
+      lit = focused;
+      litBy = focused ? "focus" : null;
+    }
+    litTrace = null;
+    for (const sys of systems) lookOf(sys);
+    makeLines();
+    for (const sys of systems)
+      if (sys.again) {
+        sys.again = false;
+        relook(sys);
+      }
+  }
+  // (At rest: the tables are asked for, and a plot that is fitted is fitted to what it
+  // shows now. Not one whose x axis is a frequency or the time: another value of a
+  // parameter never moves that axis, which is the user's, and its y range follows the
+  // curves by itself, `follow`. Fit, F, fits both.)
+  if (!PARAMS.moving) {
+    PARAMS.unsaid.clear();
+    for (const sys of PARAMS.staleSens) delete sys.sens;
+    PARAMS.staleSens.clear();
+    for (const g of groups)
+      if (g.time && laidOut(g)) PARAMS.settle.add(g);
+      else if (g.auto && laidOut(g) && g.type !== "bode" && g.type !== "sens") g.fit();
+    // (The first of them with the frame after this one: this one has the others' fits.)
+    PARAMS.settleNow = false;
+    if (PARAMS.settle.size)
+      shownNext().then(() => {
+        PARAMS.settleNow = true;
+        invalidate();
+      });
+    // (The step that Ctrl+Z takes back is of all this, with the views as they come to rest
+    // after it: a y range that follows the curves is another once they are exact.)
+    noted();
+  }
+  askWorker();
+  // (Why one cannot be made, which is another with every value: said when the slider rests.)
+  if (!same || PARAMS.relist || (!PARAMS.moving && brokenSays(systems) !== PARAMS.said)) showList();
+  else if (!PARAMS.moving || PARAMS.unsaid.size !== unsaid) showMargins();
+  invalidate();
+}
+// (Whether the runs through time of a plot over time's responses reach as far as its view
+// and half of it again, as `draw` asks of them: followed further for `WARM` ms, else not.)
+const WARM = 6;
+function warmed(g) {
+  const pane = g.panes[0],
+    t1 = pane.xr.end + (pane.xr.end - pane.xr.start) / 2,
+    until = performance.now() + WARM;
+  for (const { c } of tracesIn(g)) {
+    const sim = c.T && c.T.sim,
+      t = t1 - (c.T.tau || 0);
+    if (!sim || !(t > 0)) continue;
+    for (let k = 1; k <= 16 && !sim.reaches(t); k++) {
+      if (performance.now() > until) return false;
+      sim.extend((t * k) / 16);
+    }
+  }
+  return true;
+}
+function paramsRest() {
+  clearTimeout(PARAMS.timer);
+  if (!PARAMS.moving) return;
+  PARAMS.moving = false;
+  reparam();
+}
+// (All of them as Julia sent them.)
+function paramsAsSent() {
+  if (!Object.keys(session.params).length) return;
+  session.params = {};
+  for (const p of PARAMS.list) showParam(p);
+  saveSession();
+  PARAMS.moving = false;
+  reparam();
+}
+// What a plot over time says of a response that could not be worked out all the way.
+function saysWhy(g, text) {
+  if ((g.why || "") === text) return;
+  g.why = text;
+  if (!g.whyNote) {
+    g.whyNote = el("p", "note why");
+    g.el.querySelector(".stage").append(g.whyNote);
+  }
+  g.whyNote.textContent = text;
+  g.whyNote.hidden = !text;
 }
 
 // ---- The menus ------------------------------------------------------------------------
@@ -7200,6 +8741,8 @@ const option = (key, plot) =>
       : prefs[key] !== false && !!prefs[key];
 // (What shows an option elsewhere than in the menu: told when one is set.)
 const optionShown = [];
+// (The eyes of the parameters' lines: after a step back too.)
+optionShown.push(() => showParamEyes());
 const viewItems = () => [
   { label: "Fit to Window (F)", icon: FIT_ICON, run: fitAll },
   null,
@@ -7261,6 +8804,7 @@ function setOption(key, on, plot) {
   if (key === "mirror") for (const nyq of ofType("nyq")) if (nyq.auto && laidOut(nyq)) nyq.fit();
   for (const nic of ofType("nic")) nic.turns = null;
   ui.press("sync", "sync", String(prefs.sync));
+  ui.press("highlight", "highlight", String(prefs.highlight));
   invalidate();
 }
 // ---- The top line ---------------------------------------------------------------------
@@ -7343,6 +8887,7 @@ function inLine(a, b) {
 // pixels high. In a column the others have the room that it leaves, in their shares; in a
 // row it keeps its width.
 const FOLD = 40;
+const SIDE_REST = 120; // (ms: see `splitNow`)
 const folded = (plot) => !!(prefs.folded && prefs.folded[plot]);
 function place(t, x, y, w, h, bars) {
   if (t.plot) {
@@ -8612,7 +10157,7 @@ function timeSettings(g) {
       slider = el("input"),
       row = el("div", "buttons"),
       auto = el("button", "", "Auto");
-    number.type = "number";
+    ui.number(number);
     number.min = 0;
     number.step = "any";
     number.id = `span-${g.name}-n`;
@@ -8801,7 +10346,7 @@ function plotSettings(g) {
         label = el("label", "", name),
         box = el("input"),
         slider = el("input");
-      box.type = "number";
+      ui.number(box);
       box.min = 0;
       box.max = NEED[key];
       box.step = "any";
@@ -8938,7 +10483,8 @@ function showSettings(g) {
   }
   if (s.gear.getAttribute("aria-pressed") !== String(open))
     s.gear.setAttribute("aria-pressed", open);
-  if (!s.number) return;
+  // (Its numbers are told when it shows: `g.found` is worked out when it is asked for.)
+  if (!s.number || !open) return;
   const number = String(Number(span.toPrecision(4))),
     slider = String(
       clamp(Math.round(((Math.log10(span / (g.found || 10)) + 2) / 4) * SLIDER), 0, SLIDER),
@@ -9444,8 +10990,10 @@ function restore(s) {
     splitsSeen = prefs.splitsSeen;
   Object.assign(prefs, s.prefs, { layoutSeen, splitsSeen });
   placing++;
-  const derivedWas = JSON.stringify([session.derived || {}, session.vars || {}]);
+  const derivedWas = JSON.stringify([session.derived || {}, session.vars || {}]),
+    paramsWas = JSON.stringify(session.params || {});
   session = Object.assign(s.session, { run: session.run, views: {} });
+  if (!session.params || typeof session.params !== "object") session.params = {};
   if (!session.looks || typeof session.looks !== "object") session.looks = {};
   if (!session.derived || typeof session.derived !== "object") session.derived = {};
   if (!session.vars || typeof session.vars !== "object") session.vars = {};
@@ -9457,7 +11005,13 @@ function restore(s) {
     focused = (focused && systems.find((o) => o.label === focused.label)) || null;
     for (const sys of systems) lookOf(sys);
     makeLines();
+  } else if (JSON.stringify(session.params) !== paramsWas) {
+    // (Other values of the parameters: those that depend on them have other numbers.)
+    clearTimeout(PARAMS.timer);
+    PARAMS.moving = false;
+    reparam();
   }
+  showParams();
   tip.hide();
   ui.closeMenu();
   // (Only what is another is told: no curve is made or worked out again that is as it
@@ -9485,6 +11039,7 @@ function restore(s) {
   ui.press("tool", "tool", prefs.tool);
   for (const g of groups) for (const p of g.panes) p.setTool(prefs.tool);
   ui.press("sync", "sync", String(prefs.sync));
+  ui.press("highlight", "highlight", String(prefs.highlight));
   for (const show of optionShown) show();
   showList();
   for (const nic of ofType("nic")) nic.turns = null;
@@ -9564,12 +11119,23 @@ let lastDoc = null;
 function show(doc) {
   lastDoc = doc;
   // (Another run of Julia has none of the page's derived ones.)
+  // (Nor the values that the page gave its parameters: it starts from what Julia sent.)
   if ((doc && typeof doc.run === "string" ? doc.run : "") !== session.run) {
     session.derived = {};
     session.vars = {};
+    session.params = {};
   }
   layoutSaid(doc);
   declare(doc);
+  readParams(doc);
+  // (A value that was set over another than Julia sends now is no longer set.)
+  for (const [name, own] of Object.entries(session.params)) {
+    const p = PARAMS.by.get(name);
+    if (!p || !own || own.sent !== p.sent || paramNow(p) === p.sent) delete session.params[name];
+  }
+  clearTimeout(PARAMS.timer);
+  PARAMS.moving = false;
+  PARAMS.unsaid.clear();
   systems = readSystems(doc);
   askWorker();
   version++;
@@ -9612,6 +11178,7 @@ function show(doc) {
       looks: {},
       derived: {},
       vars: {},
+      params: {},
       settings: session.settings,
     };
     for (const g of groups) g.auto = true;
@@ -9622,6 +11189,7 @@ function show(doc) {
   }
   declareSync();
   declareSpans();
+  paramLinesSaid();
   for (const sys of systems) lookOf(sys);
   const sent = doc && Array.isArray(doc.systems) ? doc.systems.length : 0;
   const source = doc && typeof doc.source === "string" ? doc.source : "";
@@ -9647,6 +11215,7 @@ function show(doc) {
       relook(sys);
     }
   showList();
+  showParams();
   for (const g of groups) if (g.auto && laidOut(g)) g.fit();
   saveSession();
   invalidate();
@@ -9680,6 +11249,7 @@ function showEmpty(on) {
   fitSide();
   showSplit();
   ui.press("sync", "sync", String(prefs.sync));
+  ui.press("highlight", "highlight", String(prefs.highlight));
   ui.press("tool", "tool", prefs.tool);
   try {
     await makePlots();
@@ -9723,6 +11293,7 @@ function showEmpty(on) {
 
   ui.barMenu($("menu-view"), $("viewmenu"), viewItems);
   $("sync").onclick = () => setOption("sync", !prefs.sync);
+  $("highlight").onclick = () => setOption("highlight", !prefs.highlight);
   // (Each button with the icon of what it shows, before its name.)
   const LAYOUT_ICONS = {
     default: PLOTS_ICON,
@@ -9747,7 +11318,21 @@ function showEmpty(on) {
   }
   for (const g of groups) equip(g);
   equipping = true;
-  new ResizeObserver(showSplit).observe($("work"));
+  // (While the panel's bar is dragged, the plots keep their size, which BokehJS would lay
+  // out and paint again with every frame, each figure: they are laid out again when the bar
+  // rests, `SIDE_REST` ms without another width, and when it is let go.)
+  let splitLater = 0;
+  const splitNow = () => {
+    clearTimeout(splitLater);
+    splitLater = 0;
+    showSplit();
+  };
+  new ResizeObserver(() => {
+    if (!document.body.classList.contains("side-held")) return splitNow();
+    clearTimeout(splitLater);
+    splitLater = setTimeout(splitNow, SIDE_REST);
+  }).observe($("work"));
+  window.addEventListener("pointerup", () => splitLater && splitNow());
   // (The two lists: only their arrows, after the button, which has the icon of the one chosen.)
   const bodeList = ui.dropdown($("bode-kind"), {
     label: "Which Bode plot",
@@ -9820,6 +11405,8 @@ function showEmpty(on) {
   $("code").onclick = copyCode;
   $("show-all").onclick = () => setShown(() => true);
   $("hide-all").onclick = () => setShown(() => false);
+  $("params-sent").onclick = paramsAsSent;
+  $("params-sent").innerHTML = lineIcon(BACK_ICON, 14);
   document.addEventListener("keydown", (e) => {
     // (Back and forward through what was set: not in a text that is typed, which has its own.)
     if (
@@ -9899,6 +11486,7 @@ function showEmpty(on) {
     else if (key === "a") setShown(() => true);
     else if (key === "h") setShown(() => false);
     else if (key === "y") setOption("sync", !prefs.sync);
+    else if (key === "l") setOption("highlight", !prefs.highlight);
     else if ("123456".includes(key))
       setLayout(["default", "bode", "nyq", "nic", "rl", "time"][Number(key) - 1]);
     else return;
@@ -9908,5 +11496,6 @@ function showEmpty(on) {
   // The page asks for what Julia sent about once a second, while its tab shows, with or
   // without the keyboard: Julia is run from another window, with this page beside it.
   ui.whileInUse(poll, 1000, { unfocused: true });
-  setTimeout(loadMathjax, 300);
+  setTimeout(loadMath, 300);
+  watchTallest();
 })();

@@ -48,6 +48,141 @@ const ui = (() => {
     return k;
   };
 
+  // What is typed into a number box, worked out as a calculator would: numbers (1e3 too),
+  // + - * / and ^ (or **), brackets, sqrt and the other functions of `CALC`, pi and e, and a
+  // product without its sign (2pi, 3(4 + 1), 2 sqrt(2)). Angles are in radians; log is to
+  // the base 10, ln to e. NaN for what is not that, or has no finite value.
+  const CALC = {
+    sqrt: Math.sqrt,
+    cbrt: Math.cbrt,
+    abs: Math.abs,
+    exp: Math.exp,
+    ln: Math.log,
+    log: (x, base) => (base === undefined ? Math.log10(x) : Math.log(x) / Math.log(base)),
+    log10: Math.log10,
+    log2: Math.log2,
+    sin: Math.sin,
+    cos: Math.cos,
+    tan: Math.tan,
+    asin: Math.asin,
+    acos: Math.acos,
+    atan: (y, x) => (x === undefined ? Math.atan(y) : Math.atan2(y, x)),
+    sinh: Math.sinh,
+    cosh: Math.cosh,
+    tanh: Math.tanh,
+    min: Math.min,
+    max: Math.max,
+    round: Math.round,
+    floor: Math.floor,
+    ceil: Math.ceil,
+  };
+  const CALC_NAMED = { pi: Math.PI, π: Math.PI, tau: 2 * Math.PI, e: Math.E };
+  function calc(text) {
+    const said = String(text)
+      .toLowerCase()
+      .replace(/[×·]/g, "*")
+      .replace(/÷/g, "/")
+      .replace(/[−–]/g, "-")
+      .replace(/\*\*/g, "^")
+      .replace(/√/g, "sqrt ");
+    const tokens = said.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|[a-zπ_]\w*|\S/g);
+    if (!tokens) return NaN;
+    let at = 0;
+    const next = () => tokens[at],
+      wrong = () => {
+        throw new Error("not a calculation");
+      },
+      take = (t) => (tokens[at] === t ? (at++, true) : false),
+      starts = (t) => t !== undefined && /^[\d.a-zπ_(]/.test(t);
+    const sum = () => {
+      let v = product();
+      for (;;)
+        if (take("+")) v += product();
+        else if (take("-")) v -= product();
+        else return v;
+    };
+    const product = () => {
+      let v = signed();
+      for (;;)
+        if (take("*")) v *= signed();
+        else if (take("/")) v /= signed();
+        // (A product without its sign: not of two numbers, as in "1 2".)
+        else if (starts(next()) && !(/^[\d.]/.test(next()) && /^[\d.]/.test(tokens[at - 1])))
+          v *= power();
+        else return v;
+    };
+    const signed = () => (take("-") ? -signed() : take("+") ? signed() : power());
+    // (−2^2 is −4, and 2^3^2 is 2^9.)
+    const power = () => {
+      const v = part();
+      return take("^") ? v ** signed() : v;
+    };
+    const part = () => {
+      const t = tokens[at++];
+      if (t === undefined) wrong();
+      if (t === "(") {
+        const v = sum();
+        take(")") || wrong();
+        return v;
+      }
+      if (/^[\d.]/.test(t)) return /\d/.test(t) ? Number(t) : wrong();
+      if (Object.hasOwn(CALC, t)) {
+        // (Of what is in its brackets, or, without them, of what follows: sqrt 2.)
+        if (!take("(")) return CALC[t](part());
+        const args = [sum()];
+        while (take(",")) args.push(sum());
+        take(")") || wrong();
+        return CALC[t](...args);
+      }
+      return Object.hasOwn(CALC_NAMED, t) ? CALC_NAMED[t] : wrong();
+    };
+    try {
+      const v = sum();
+      return at === tokens.length && Number.isFinite(v) ? v : NaN;
+    } catch {
+      return NaN;
+    }
+  }
+  // A number box, `input`, that takes a calculation (`calc`): a text box, which has what was
+  // typed worked out before the page hears of the change, so the page reads a number from it
+  // as from any number box. What cannot be worked out stays as typed, marked (`.problem`,
+  // and its tip says so), and the page does not hear of it.
+  function number(input) {
+    input.type = "text";
+    input.classList.add("number");
+    input.inputMode = "decimal";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    const fine = () => {
+      if (!input.classList.contains("problem")) return;
+      input.classList.remove("problem");
+      input.dataset.tip = input.dataset.tipFine;
+      delete input.dataset.tipFine;
+    };
+    input.addEventListener("input", fine);
+    input.addEventListener(
+      "change",
+      (e) => {
+        const typed = input.value.trim();
+        if (typed === "") return;
+        const v = calc(typed);
+        if (Number.isFinite(v)) {
+          fine();
+          // (As short as says it: 3 / 5 is 0.6, not 0.6000000000000001.)
+          input.value = String(Number(v.toPrecision(15)));
+          return;
+        }
+        e.stopImmediatePropagation();
+        if (input.classList.contains("problem")) return;
+        input.classList.add("problem");
+        input.dataset.tipFine = input.dataset.tip || "";
+        input.dataset.tip = "Not a number or a calculation, as 3/5, 2*pi or 1/sqrt(2)";
+      },
+      true,
+    );
+    return input;
+  }
+
   // The button of a .seg (or of any group `group`, an id) whose data-`attr` is `value` is the
   // one pressed.
   function press(group, attr, value) {
@@ -132,6 +267,7 @@ const ui = (() => {
     owner: null, // "control" while the tip is of a control; else the page's name for it
     also: "",
     content: null,
+    text: null, // what a page makes of the text of a data-tip: elements (else the text as it is)
     now: false, // a page's tips show at once, and for what has the keyboard too
     where: null, // a page's own place for the tip of a control: where(target, box) puts it
     hide(owner) {
@@ -202,6 +338,8 @@ const ui = (() => {
       box.className = (nodes ? "rich" : "") + (beside ? " beside" : "");
       shown = { target, hint, says, rich: !!nodes };
       if (nodes) box.append(...nodes);
+      // (`tip.text`: what a page makes of the text of a tip, as maths typeset in it.)
+      else if (tip.text) box.append(...tip.text(target.dataset.tip));
       else box.textContent = target.dataset.tip;
       if (nodes && hint) box.append(el("div", "w", hint));
       box.hidden = false;
@@ -230,8 +368,21 @@ const ui = (() => {
           }
         : null;
       if (wide)
-        for (const { part } of wide.parts)
-          part.classList.toggle("more", part.scrollWidth > part.clientWidth + 1);
+        for (const { part } of wide.parts) {
+          // (A few pixels more is no more: typeset maths sticks out a little at its ends.)
+          part.classList.toggle("more", part.scrollWidth > part.clientWidth + 4);
+          // (It fades out only on a side where there is more of it: `.left`, `.right`.)
+          const ends = () => {
+            const more = part.classList.contains("more");
+            part.classList.toggle("left", more && part.scrollLeft > 0.5);
+            part.classList.toggle(
+              "right",
+              more && part.scrollLeft + part.clientWidth < part.scrollWidth - 0.5,
+            );
+          };
+          ends();
+          part.onscroll = ends;
+        }
       const w = box.offsetWidth,
         h = box.offsetHeight;
       if (beside) tip.place(edge, r.top);
@@ -1281,15 +1432,20 @@ const ui = (() => {
       e.preventDefault();
       bar.setPointerCapture(e.pointerId);
       bar.classList.add("held");
+      document.body.classList.add("side-held");
       tip.hide();
       const x0 = e.clientX,
         w0 = side.offsetWidth;
       bar.onpointermove = (m) => set(w0 + m.clientX - x0);
-      bar.onpointerup = bar.onpointercancel = () => {
+      const done = () => {
         bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
+        bar.onlostpointercapture = null;
         bar.classList.remove("held");
+        document.body.classList.remove("side-held");
         keep(main.style.getPropertyValue("--side-width") ? side.offsetWidth : 0);
       };
+      // (Also when the pointer is lost otherwise: the window left in the drag.)
+      bar.onpointerup = bar.onpointercancel = bar.onlostpointercapture = done;
     });
     bar.addEventListener("dblclick", () => {
       set(0);
@@ -1375,6 +1531,8 @@ const ui = (() => {
     CROSS_ICON,
     keyDot,
     press,
+    calc,
+    number,
     tip,
     openMenu,
     closeMenu,

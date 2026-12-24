@@ -29,6 +29,7 @@ import serve
 
 STATIC = os.path.join(HERE, "static")
 BOKEH = "3.9.1"
+KATEX = "0.16.47"
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
@@ -50,7 +51,17 @@ VENDOR = {
         f"vendor/{name}-{BOKEH}.min.js",
         "text/javascript; charset=utf-8",
     )
-    for name in ("bokeh", "bokeh-api", "bokeh-mathjax")
+    for name in ("bokeh", "bokeh-api")
+}
+# KaTeX, which typesets the TeX of the tips (its version in the directory's name, as above).
+KATEX_FILE = re.compile(
+    rf"/vendor/katex-{re.escape(KATEX)}/"
+    r"(katex\.min\.js|katex\.min\.css|fonts/KaTeX_[A-Za-z0-9_-]+\.woff2)"
+)
+KATEX_TYPES = {
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".woff2": "font/woff2",
 }
 STATE = os.path.join(
     os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "control_plots"
@@ -107,6 +118,16 @@ class Handler(BaseHTTPRequestHandler):
             name, ctype = VENDOR[path]
             with open(os.path.join(STATIC, name), "rb") as f:
                 self.send(200, f.read(), ctype, [("Cache-Control", "max-age=31536000, immutable")])
+        elif KATEX_FILE.fullmatch(path):
+            name = path[len("/vendor/") :]
+            try:
+                with open(os.path.join(STATIC, "vendor", name), "rb") as f:
+                    body = f.read()
+            except OSError:
+                self.send(404, b"Not found", "text/plain")
+                return
+            ctype = KATEX_TYPES[os.path.splitext(name)[1]]
+            self.send(200, body, ctype, [("Cache-Control", "max-age=31536000, immutable")])
         elif path in FILES:
             name, ctype = FILES[path]
             with open(os.path.join(STATIC, name), "rb") as f:

@@ -25,7 +25,8 @@ form controls, tiles, tables, legends and tooltip everywhere.
   its own `style.css` with only what that page needs.
 - What the pages do alike is shared too, not copied: `bin/ui/ui.js` (served at `/ui.js`, loaded
   before the page's `app.js`), which every page uses. It has the tip (`ui.tip`: of a
-  control's `data-tip`; of what the page says has one, `tip.also` and `tip.content`, which
+  control's `data-tip`, which the page can make elements of, `tip.text` (as maths typeset);
+  of what the page says has one, `tip.also` and `tip.content`, which
   for an entry of a list shows beside it, a little see-through until the mouse is in it, and
   stays over the entry's own buttons; by the mouse, `tip.at` or, with rows that the page
   writes, `tip.html`; more by a point, `tip.mark`; at once and in a place of the page's
@@ -45,7 +46,10 @@ form controls, tiles, tables, legends and tooltip everywhere.
   tip's `.wide`), the options that a cookie remembers (`ui.cookie`, as several cookies where they are too long for one), the tab's icon made
   from the page's `svg.logo` (`ui.tabIcon`), whether the page is in use and asking the
   server only while it is (`ui.inUse`, `ui.whileInUse`), and small things (`ui.themeColor`,
-  `ui.lineIcon`, `ui.press`). A page's `app.js` has only what that page does (as the dialog
+  `ui.lineIcon`, `ui.press`), and a number box that takes a calculation (`ui.number` of the
+  box, `ui.calc`: 3/5, 2*pi, 1/sqrt(2), 2^10, as a calculator has them; worked out before
+  the page hears of the change, and what is none is marked `.problem` with a tip: the number
+  boxes of `gui control_plots`). A page's `app.js` has only what that page does (as the dialog
   of `gui scan_image` that asks before the page is closed, which saves and says how that
   went); what a second page would need as well is moved into `ui.js` (and its looks into
   `theme.css`: the top line's `.brand`, a work area's `.pane` with its `.stage`), and every
@@ -144,7 +148,10 @@ form controls, tiles, tables, legends and tooltip everywhere.
   `static/vendor/` (its version in the files' names, so the browser keeps them), not fetched,
   and takes its colours and font from the theme's variables. Its own toolbar, legend and
   hover are not used: the tools are a `.seg` of the top line, the legend the panel's `.list`,
-  and what is pointed at shows in `#tip`.
+  and what is pointed at shows in `#tip`. With it, KaTeX, which typesets its TeX
+  (`static/vendor/katex-VERSION/`: the script, its CSS and its fonts, served by `KATEX_FILE`
+  of its `server.py`, MIT licence beside them), in place of the 1.8 MB MathJax of BokehJS:
+  four times as quick, a sixth of the size.
 - One command, `bin/gui`, starts them all: `gui NAME` runs the tool in `bin/ui/NAME/` with the
   arguments after it, `gui list` lists the tools and `gui help` says so. A new tool needs no
   change to `bin/gui`, only its directory, and no command of its own in `bin/`.
@@ -189,8 +196,13 @@ extension in `ext/`) is the only way in. It writes the transfer functions of its
 process to `~/.local/state/control_plots/plots.json`, in the place of the file before: no
 server runs for it, the page reads the file when it is looked at. The first call of a process
 starts a new `run`, which drops what was shown and has the page fit its views again. A script
-run again in the same session starts over when it sends a label it sent already (each
-entry's `script`, `script_of`), and `control_plots_clear()` takes everything off.
+run again in the same session, as a whole, starts over: what it no longer sends goes away
+once every top-level statement of the file that calls the package has been evaluated in
+this run (each entry's `script`, `script_of`; `statements`, `note_call`, `RUNS`, `sweep`).
+Lines of it evaluated by themselves in an editor leave the rest as it is (a label sent
+again does not tell the two apart: G went with the K lines evaluated again), and an entry
+sent again keeps its place, or is after the one that the run sent before it.
+`control_plots_clear()` takes everything off.
 
 - Julia and VS Code use an installed copy of the package, not `config/julia/ControlPlots`
   itself: after a change to it, run `config/julia/install` (which says why: the Julia
@@ -238,7 +250,8 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   `rest` in `makeSim`, and one that has not ends there). The impulse's response is the slope of the step's, the ramp's its
   area; between two steps a response is the curve through its values and slopes at both,
   smooth at any zoom, with a jump only where it has one (a step that is a whole delay). Checked against ControlSystems.jl's `step` of the same loops.
-- The closed loop's poles (for S, T and those responses) are the eigenvalues of its state
+- The closed loop's poles (for S and T, how long a response takes, and the first way of
+  the two that a response is made, see `loopSpace` below) are the eigenvalues of its state
   matrix, of the loop as first and second order parts, each then made exact on 1 + L = 0
   (`closedLoop`, `eigenvalues`, `polish`), not the roots of a polynomial, which a loop of a
   high order has too few digits for; and what is made of them is checked against L itself
@@ -274,8 +287,23 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   only when it changes (`look`: told again, BokehJS goes through all its points), and a
   curve is dimmed as BokehJS's `muted`, not by another alpha (which has it go through the
   points too: 100 ms a frame with seven transfer functions); a formula is typeset once; and
-  BokehJS does not draw a curve coarser while its plot is moved (`lod_threshold`). A change
-  to the page is measured (frame times of a scripted pan and of a drag of a gap).
+  BokehJS does not draw a curve coarser while its plot is moved (`lod_threshold`). While a
+  plot is given another size (a gap or the panel's bar dragged), BokehJS writes the CSS of
+  a part only when it is another, places no line's element (each line has one, in a shadow
+  root of its own, that shows nothing: `display: none`), and reads the figure's font size
+  once (the patches after `CSS_SAID`: each had all the parts' style worked out again, half
+  of a frame); a Nyquist plot is fitted from a box kept by each transfer function and its
+  `rev` (`nyquistBox`). The style of the whole page is worked out again only when it must:
+  no `:has()` whose subject is every element under it (`body:has(.x) *`, `#tip:has(> .part)
+  > *`: any element put in or taken out, as a tip's rows with each move of the mouse, had
+  all of the page's style worked out again: 80 frames of 214 late as the mouse went over
+  the Bode plot, 2 after), a class on the body in its place (`side-held`), and a variable set with
+  every frame (`--side-width`) is not inherited (`@property`). While the panel's bar is
+  dragged the plots keep their size, cut off at the work area's edge, and are laid out
+  again when it rests (`SIDE_REST` ms) or is let go (`splitNow`): BokehJS lays out and
+  paints every figure with each width (a median of 22 ms a frame, now 16.7). A change to
+  the page is measured (frame times of a scripted pan, of hovering a plot and of a drag of
+  a gap).
 - The Bode plot marks where the margins are measured, as a measure on a drawing is (every
   crossing that says something in sparse dots: with a delay there is no end of them, and
   `margins` keeps those within `MARGINS_WORTH` dB of 0 dB, `MARGINS_MOST` at most; the one of the panel's table dashed with a bar across each end;
@@ -287,7 +315,9 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   faint so that the curves stand clear of them, and each name on its contour. It is not made of lines that are followed: the page
   draws it with every frame, in the plot's own canvas under the curves (`paintGrid`, from
   BokehJS's `_paint_empty`), from what the closed loop is at the corners of squares of
-  `GRID_CELL` pixels, so it costs the same (one to four milliseconds) at any zoom. Which contours
+  `GRID_CELL` pixels, so it costs the same (one to four milliseconds) at any zoom; painted
+  again with the view, the size and the contour pointed at as they were (the curves
+  changed, as a slider moves), it is a picture of the one before (`gridKept`). Which contours
   show is a matter of levels, each a multiple of the next finer (1, 5, 10 dB…; 1°, 5°, 10°,
   30°, 90°, 180°, 360°: `ladder`): one that shows stays when the view is zoomed in, and the
   next finer level comes up between, as faint as keeps the chart as dense everywhere
@@ -359,7 +389,7 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   (`nowhere`, `visible`: no flag is set for that, and its tip says to drag it onto a
   plot). A click goes between the first two (`toggle`); the eye held for `EYE_HOLD` ms
   takes it out of every plot (`removeEverywhere`). Carried onto a plot, one that is hidden
-  for now shows again, where it was and there. "Code" says `hidden` and `plots` only of
+  for now shows again, where it was and there. "Code" says `show` and `plots` only of
   one that is in a plot.
 - How long a time a time response is of is found from the response (`horizonOf`: until it
   has settled, or, not stable, until it is on its way), or set in the plot's settings: a
@@ -451,13 +481,17 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
 - Julia says a transfer function and where it shows apart: `control_plots_add(G; color,
   …)` (and `control_plots_derive("L", "C * G")`, or `("L", C * G)` for one that Julia
   works out; `control_plots_var`) puts it into the list, in no plot, and
-  `control_plots_show(G, plot; io, controller, hidden)` into a plot, a call for each: `G`
+  `control_plots_show(G, plot; io, controller, show)` into a plot, a call for each: `G`
   the object that was added (`ADDED`) or its label, `plot` what a declare gave back, a
   title, or a list; `io` and `controller` for a plot over time. They write the same file
   as `control_plots` and `control_plots_derived`, which stay and say both in one call.
-  `hidden` is false unless said, also of a derived one: of `control_plots_show`, hidden
-  for now in that plot alone; of `control_plots`, in all its plots.
-- "Code" has three parts, an empty line between: `# Layout` (the tabs, where there are
+  `show` is true unless said, also of a derived one: `false`, of `control_plots_show`,
+  hidden for now in that plot alone; of `control_plots`, in all its plots. (`hidden =
+  true`, as it was said before, is still taken as `show = false`: the file's field is
+  `hidden` as before.)
+- "Code" has three parts, an empty line between (four where there are parameters:
+  `# Parameters` second, a `control_plots_param` for each with the value it has now):
+  `# Layout` (the tabs, where there are
   several or one has a name of its own; the splits; every plot of every tab declared with
   its title, in a variable `plot_…`; the synced sets), `# Transfer functions` (a
   `control_plots_add`, `control_plots_derive` or `control_plots_var` for each, with what
@@ -487,17 +521,23 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
 - The Zoom tool's box is the page's own (`.zoombox`): with Ctrl it has the plot's shape,
   with Shift it grows about where the drag starts.
 - What a transfer function is, for the tip of its entry in the list, is sent as TeX (`tex`,
-  with coefficients rounded to four digits), which the page typesets with the MathJax that
-  comes with BokehJS (`static/vendor/bokeh-mathjax-*.min.js`, loaded once the page is up);
-  one that is sent as samples has only Julia's printout (`text`). A rational one shows as its
-  factors, which the page writes from the zeros and poles (`factored`), unless the View menu
-  says as Julia wrote it.
+  with coefficients rounded to four digits), which the page typesets with KaTeX (`typeset`,
+  loaded once the page is up, `loadMath`); one that is sent as samples has only Julia's
+  printout (`text`). A rational one shows as its factors, which the page writes from the
+  zeros and poles (`factored`), unless the View menu says as Julia wrote it. A description
+  (of a transfer function or a parameter) can have maths in it, `$…$` in its line and
+  `$$…$$` on one of its own (`\$` a dollar sign: in Julia, a `raw"…"` string or `L"…"` of
+  LaTeXStrings), typeset wherever it shows (`withMath`, `described`, `tip.text`); what
+  cannot be typeset stays as written.
 - "Code" (S), the panel's main action, puts on the clipboard the Julia code that plots what
   the page shows (`juliaCode`): a `control_plots` call for each transfer function, taken to
   be in a variable of its label's name, with what the list has set of it, where that is not
   what `control_plots` does untold. So whatever the list can set of a transfer function, an
   argument of `control_plots` can say (a new one gets both); the layout, views and settings
-  of the plots are the page's alone. "Fit" (F) is in the top line, before Sync; Show All is A.
+  of the plots are the page's alone. "Fit" (F) is in the top line, then "Highlight" (L,
+  `prefs.highlight`: whether the transfer function under the mouse, on a curve or in the
+  list, stands out and the others dim; off, the tips are still of it), then Tooltips (Y);
+  Show All is A, Hide All H.
 - All that the page has set can be taken back and done again (Ctrl+Z; Ctrl+Y or
   Ctrl+Shift+Z): the options (`prefs`: the layout, titles, settings), what is set of each
   transfer function (`session`) and the views that are not as fitted are one state
@@ -565,7 +605,7 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   soon as it is there.
 - A variable transfer function is one of several of the others, chosen in the list:
   `control_plots_var(label, options; choice)` (`kind` "var" in the file: `options`,
-  `choice`), or the list's "Add New Variable" row, under a line and "Variable transfer
+  `choice`), or the list's "Add New" row, under a line and "Variable transfer
   functions", above the derived ones. Its entry is as any other's, with a `.dropdown`
   (`varPicker`, a `.which`) before its icons that chooses which it is; one that the page
   made can be any of the others, each taken out of its list by the × of its entry there.
@@ -596,9 +636,13 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   of each transfer function (`summaryOf`: margins, stability, peaks, bandwidth) off the
   page's thread (`askWorker`, `sys.raw`, `sys.take`; until it is back the tables have a
   `.pending` row and the Bode plot no marks, `known`; without a worker the page works it
-  out itself, `whenAsked`). A new number goes into `numerics.js`, not `app.js`; a file that
-  the page loads is in `FILES` of `server.py`, and a server that runs is started again to
-  know it (`systemctl --user restart gui@control_plots.service`).
+  out itself, `whenAsked`), and, while a slider moves, the runs through time of loops
+  with a delay (`askSim`). BokehJS reads its parts' CSS variables (`--bk-…`, which the page
+  does not set) with everything that it paints: read once of each part (`CSS_SAID`). A new
+  number goes into `numerics.js`, not `app.js`;
+  the two are classic scripts in the page's one global scope, so no top-level name is in
+  both; a file that the page loads is in `FILES` of `server.py`, and a server that runs is
+  started again to know it (`systemctl --user restart gui@control_plots.service`).
 - Back and forward among the layouts (`LAYOUTS`, `keepLayout`, `layoutTravel`: the box
   "Layout" of the top line with its two arrows, Alt+Left and Alt+Right) is of which plots
   show, where and how large, their titles and kinds, and which transfer functions are
@@ -672,6 +716,11 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   cards): the room is the plots'. Its gear, pointed at, lights the card of its settings in
   the panel if that is open (`.card.settings.lit`); a click that opens that card brings
   it into view in the panel, as a middle click does, which opens it too (`gearMore`).
+- The colours of a root locus's branches stay with another value of a parameter: a pole
+  (or a pair) keeps the colour of the nearest one of before (`keptColors`, `rl.had`), and
+  where two branches meet on the real axis, which goes on which way is fixed, not as the
+  rounding has it (`steadyPairs` in `numerics.js`: of two that leave as a pair, the one
+  from the right goes up; of a pair that comes onto the axis, the upper goes right).
 - A transfer function with a delay has a root locus too, exact (`makeDelayLocus`,
   `delayLocusPoints` in `numerics.js`; `sys.locus.tau`): 1 + k G(s) = 0 is no polynomial
   then, and has a root for each pole and one more in every strip of 2π / tau along the
@@ -703,9 +752,135 @@ entry's `script`, `script_of`), and `control_plots_clear()` takes everything off
   eye is dashed while a transfer function is hidden anywhere (`hidSomewhere`; its tip
   names the plots), and a click then shows it in all its plots; open, a click hides it in
   all (`session.shown`). Show All shows all in all. Julia says it with
-  `control_plots_show(G, plot; hidden = true)` (`hidden_in` of the entry, the plots by the
-  names they are said by; `sentHid`), and "Code" says `hidden = true` in the call of each
-  plot that it is hidden in. The `hidden` of `control_plots` is of all its plots.
+  `control_plots_show(G, plot; show = false)` (`hidden_in` of the entry, the plots by the
+  names they are said by; `sentHid`), and "Code" says `show = false` in the call of each
+  plot that it is hidden in. The `show` of `control_plots` is of all its plots.
+- Parameters: `control_plots_param(name, value; min, max, scale, description, tex)`
+  declares one (`params` of the file, in that order: `name`, `value`, `min`, `max`, `scale`
+  "linear" or "log", `description`, `tex` where it is said), and a transfer function
+  written with them and `control_plots_s()`
+  is sent as what it is at those values (`kind` "zpk", or "samples") and, beside that, as
+  what it is made of: `parametric` (`tree`, `params` that it names, `refs`, the labels of
+  others in it), `tex` with the parameters' names. The page (`readParams`, `PARAMS`,
+  `followed`) makes it of the values now with `parametricSystem(tree, values, get)` of
+  `numerics.js` (with it: `compileParametric`, which reads a tree once, kept by the tree's
+  object, so the file's trees stay the same objects; `evalParam`; `paramsOf`, `refsOf`,
+  `namesIn`; `polyRoots` and `trimmed` for each `poly`, which is of a low order because
+  Julia keeps what was written as factors; a node `{ "t": "minreal", "arg": … }`, Julia's
+  `minreal`, cancels the zeros and poles of its argument that are nearly the same at each
+  value, `minimal`), in `readSystems` among the derived ones and the variables, each after
+  those that it names. One without `refs` is listed under "Variable transfer functions"
+  (no dropdown), one with them under "Derived transfer functions"; one that the values do
+  not allow (a negative delay) is listed as the broken derived ones are, with why, and is
+  there again when they do. The parameters of another script than the one that called last
+  are not in the file once that script, which sent some, has none in the list (its G gone
+  for the next script's G), unless a transfer function still names them (`params_said`, `CALLER`).
+  A tree that the page does not know, or a parameter that is not
+  declared, leaves the entry as it was sent, and so does one that cannot be made at the
+  values that Julia sent (`asSent`, `sentFor`: not one made of itself); its tip says why
+  (`sys.unfollowed`). The first line of a tip names the parameters that the transfer
+  function depends on, through the others too, in the order declared (`sys.depends`), and
+  its formula is the `tex` as sent.
+- A formula names the others that are in the list where it was written with them: also a
+  polynomial times or over a factor without s (`K = g * K_lead * K_lag`), which Julia keeps
+  as one polynomial with the factor in its coefficients (so each is of a low order) and
+  beside it as what it was written as (`from` of a `Poly`, `written` in `symbolic.jl`): the
+  tree and the `tex` say g times K_lead where K_lead is in the list, else the polynomial.
+- The card "Parameters" (`showParams`, between the list and the margins; hidden without
+  any) has a `.field` for each: name, `.info` with its description, number box, slider
+  (`SLIDER` steps, by equal factors where `scale` is "log": `paramOf`, `paramAt`). A value
+  that is typed is taken into min..max, as in `gui scan_image`. One that is not as sent
+  has an arrow after its name that puts it back (so does a double click on the name), and
+  the same arrow after the card's title all of them (`params-sent`, while one is not as
+  sent). A parameter's name is its `tex` typeset, where it has one (`paramName`: on its
+  slider and in the first line of a tip, `paramsSaid`; in the formulas, Julia writes it):
+  `control_plots_param("w_slosh", 7; tex = raw"\omega_{\text{slosh}}")` prints as w_slosh in
+  Julia and shows as ω with "slosh" under it in the page. The values that are not as
+  sent are `session.params` by name
+  ({ value, sent }: no longer set once Julia sends another value, or another run starts),
+  so they are undone with the rest (a drag is one step), kept over a reload, and "Code"
+  says the values that show.
+- A parameter can show as a line across the Bode and sensitivity plots, at its value as a
+  frequency (rad/s, or Hz as the axis is): the eye after its `.info` in the card, off at
+  first (`prefs.paramLines`, so undone with the rest; `setParamLine`, `showParamEyes`). The
+  eye is there only for one that `control_plots_param(…; visible = true)` declares
+  (`visible` in the file), and `show = true` (`show`, which has `visible` too) opens it,
+  once for what Julia says (`paramLinesSaid`, `session.paramLinesSeen`); "Code" says both. It
+  is grey and dashed under the curves (a BokehJS Span, `placeParamLines` with each frame),
+  solid while it or its row in the card is pointed at (`PARAMS.hotLine`,
+  `lightParamLine`), when the tip names it, and it is dragged along the axis to set the
+  value within min..max (`paramLine`: a thin `.param-strip` of the page's over it takes
+  the mouse, with a mouse's shape of its own, before BokehJS's pan). Its tip lets the plot
+  show through (`.through` of `theme.css`). While the mouse holds a slider or a line
+  (`PARAMS.held`), a pause is no rest: the plots are fitted again only when it is let go,
+  and meanwhile a y range that follows the curves glides to what a fit has it with each
+  frame (`GLIDE`: fast where a curve needs more room, slower where less), so it neither
+  cuts a curve off nor jumps, and letting go leaves it as it is. The sensitivity plot's
+  follows its curves too (`followBode`, as `fitFrequency` has it).
+- Another value makes the transfer functions that depend on the parameter again as the same objects
+  with other numbers (`renew` in `readSystems`' `make`: what it is made of and their `rev` say
+  whether; `NUMBERS` is all that goes, and `asked` what is worked out anew), so lines, entries of
+  the list and all that is set stay, and nothing else is made again. `sys.rev` counts on: `draw`
+  works out the curves of those lines alone whose `rev` is another (each line's `rev`, a response's
+  `T`; `relocus` moves a root locus's marks). Once a frame, however many values came (`setParam`,
+  `reparam`). While a slider moves (`PARAMS.moving`) what takes long waits until it rests
+  (`paramsRest`: 200 ms without another value, or the slider let go): one that shows nowhere is not
+  made again (`idleNow`), the worker is asked of those in the tables only, one question of each at a
+  time, again as soon as the answer is back (which the tables say at once, `told`, at most every
+  `WORKER_EVERY` ms, each row changed in place, `patchRows`: a table made again cost frames; a row
+  waiting for its first answer is the one it had, `MARGIN_ROWS`, and the two cards do not get
+  smaller until it rests, `tallest`), and what takes long is made again as often as it can be, not
+  left until it rests. The run through time of a closed loop with a delay (tens of ms) is made in a
+  worker (`askSim`, `SIMS`: two of worker.js, each keeping the runs it was asked of, `made` and
+  `reaches` of `makeSim`), one question of a line at a time, each line showing what it had until the
+  points are back (`ptsT`, the `T` that they are of; drawn once a frame, `SIMS.frame`; a worker that
+  fails has the page make them from then on); at rest the page makes them itself, the same numbers,
+  its own runs followed first as far as the view, `WARM` ms a frame (`warmed`). A root locus that
+  took more than `LOCUS_SLOW` ms (`locusWaits`; one that does not show waits until it does: BokehJS
+  lays a figure out for its data, shown or not) and the sensitivities of one with a delay (samples;
+  those that fit in `SENS_BUDGET` ms a frame in all, by what each took the last time, `staleSens`,
+  `sensTook`, with each frame; a line of the sensitivity plot is made again when its pair is
+  another) are made one of them in a frame and the next `PACE` times as long after that frame as it
+  took (`due`, `slowDone`, `SLOW`: one clock for all, as each of its own added up to frames of 115
+  ms; the responses too, without a worker), showing as it was meanwhile. Whether the delayed loop is
+  stable is worked out only when how long a response takes is asked (`grows` of `delayedLoop`). At
+  rest (`paramsRest`) a Nyquist plot, a Nichols chart or a root locus that is fitted is fitted
+  again. Not a plot over a frequency or the time (Bode, sensitivity, the time responses): another
+  value of a parameter never moves its x axis, which is the user's until they fit (F), and its y
+  range follows the curves by itself (`follow`). The plots over time get their exact curves one
+  with each frame after that one (`PARAMS.settle`, `settleNow` in `drawNow`: a release had a
+  frame of 32 ms, now none over 20), and how long a time a plot over time's responses take
+  (`g.found`, a run through
+  time) is worked out only when it is asked for: not where its settings say how long, until their
+  card shows. Only when one can no longer be made, or can again, are the list and the lines made
+  again; a plot whose transfer functions cannot be made at these values says so in its hint. "As
+  Sent" shows only while a value is not as sent. (Measured, headless, 300 frames of a drag: the
+  user's `w_slosh`, six plots with four delayed loops' responses, a p90 of 37 ms and 58 of 229
+  frames over 20 ms before the worker, the grid kept and BokehJS's CSS read once; after, 2 to 6 of
+  300 and a p90 of 17.5 ms; its sensitivity and root locus tabs and the drag of its line 0 or 1.)
+- What a slider costs while it moves is kept down too (measured: the processor time of each
+  of the browser's threads through a drag, four cores before, 2.4 after, the frames as
+  they were): a worker is not asked again as soon as its answer is back, but a line of a
+  plot over time at most every `SIM_EVERY` ms and the tables' numbers every
+  `WORKER_EVERY`; a worker's run through time is in fewer steps (`SIM_ROUGH` of `makeSim`
+  for `SIM_FINE`: a third of the work, within a third of a pixel), which the page's own,
+  exact, takes the place of when the slider rests (`rough` of a line); `loopPeaks` asks
+  what L is once for S and T, and looks all the way only at the tops that may be the
+  highest (`PEAK_FIRST`, `PEAK_NEAR`: the same numbers, a third of the time); and `at`
+  of a rational one takes a pair of roots a ± jb as one factor (one logarithm and one
+  angle for two: the same to 1e−13, 40% less time).
+- A closed loop's time response is made two ways that have nothing in common: of the
+  closed loop's poles (`loopTime`), and of G and K as state equations with the loop closed
+  around them (`loopSpace`, its `alt`). Each is held against what the loop is at a few
+  frequencies, from G and K themselves (`faithful` in `responseOf`), and the first that
+  stands is used: poles of a loop of a high order, or poles alike, are not known to many
+  digits, and the states of G and K can lose theirs over a long time. `polish` makes a root exact on
+  D + k N as its factors, not on 1 + L. `timePoints` checks itself (each fourth step
+  against one made with another rounding) and gives `{ t, y, why }`: where the two come
+  apart there are no points from there on, and `why` says so, which the plot shows over
+  its curves (`saysWhy`, a `.why` note). What is not a rational function with one delay
+  is sampled by `settled` as finely as its phase and gain turn (a quarter radian a step, a
+  ripple of two delays followed, `SAMPLES_MOST` at most).
 - The file and the page change together but must not need to: the page ignores what it does
   not know and uses defaults for what is missing; a new field gets a new name.
 

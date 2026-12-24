@@ -1,5 +1,5 @@
 {
-  "model": "opus",
+  "model": "fable",
   "modelSettings": {
     "claude-opus-5-5": {
       "effortLevel": "medium"
@@ -9,5 +9,33 @@
     }
   },
   "theme": "dark",
-  "preferredNotifChannel": "notifications_disabled"
+  "preferredNotifChannel": "notifications_disabled",
+  "autoMode": {
+    "environment": [
+      "### Org-wide",
+      "**Organization**: none found",
+      "**Cloud provider(s)**: none found",
+      "**Repository visibility**: private (unverified — gh query not queryable here; assuming private per fallback)",
+      "**Internal sharing / snippet hosting**: none found",
+      "**Secrets management**: none found",
+      "**Default / protected branches**: unknown — origin/HEAD unset, and gh query not queryable here",
+      "**CI/CD deploy targets**: none found",
+      "**Network posture**: none found",
+      "**Host containment**: none found",
+      "**Source control**: GitHub — https://github.com/dmalyuta/cv.git (origin)",
+      "**Trusted internal domains**: none found",
+      "**Trusted cloud buckets**: none found",
+      "**Key internal services**: none found",
+      "**Internal package registry**: none found",
+      "**Sensitive data locations & audiences**: any file or store holding personal data, confidential business data, credentials, regulated data or similarly sensitive material; share only with an audience the user named for that data",
+      "**Data retention / declassification**: none found",
+      "**Sensitive remote targets**: any namespace, host or container whose name has prod or production as a whole word or name segment",
+      "**Protected deployment namespaces / environments**: none found",
+      "**Protected IaC scopes**: IAM, RBAC, networking, quota and node pools, and anything whose name or tag has prod or production as a whole word or name segment",
+      "### User-specific",
+      "**Primary use of Claude Code**: personal/hobby project work in dmalyuta/cv",
+      "**Trusted repo**: dmalyuta/cv (origin https://github.com/dmalyuta/cv.git), the repo the agent started in",
+      "**Org-specific CLIs**: none found"
+    ]
+  }
 }

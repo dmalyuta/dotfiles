@@ -4,6 +4,7 @@ module ControlPlotsControlSystemsBaseExt
 using ControlPlots
 using ControlSystemsBase
 using LinearAlgebra
+using ControlPlots: tex_number, Sym, TF, Scalar, Poly, Delay, Leaf, Op, Pow, Minreal, nominal
 
 const DECADE = 400     # samples to a decade of frequency, of a system that is sent as samples
 const MOST = 20000     # ... and at most so many
@@ -70,10 +71,7 @@ function rational(G)
     Dict{String,Any}("kind" => "zpk", "zeros" => z, "poles" => p, "gain" => k, "delay" => tau)
 end
 
-# G as samples of its response, dense enough to read between: closer where it changes fast, else evenly in the logarithm of the
-# frequency, from a thousandth of the system's lowest own frequency to a thousand times its
-# highest. Delays turn the phase ever faster, so from where they turn it by a quarter of a radian
-# between two samples on, the samples are that far apart instead, as far up as MOST allows.
+# G as samples of its response, dense enough to read between (see `ControlPlots.sampled`).
 function samples(G)
     own = Float64[]
     try
@@ -83,43 +81,7 @@ function samples(G)
     end
     tau = G isa DelayLtiSystem ? sum(G.Tau; init = 0.0) : 0.0
     tau > 0 && push!(own, 1 / tau)
-    own = filter(x -> isfinite(x) && x > 0, own)
-    isempty(own) && (own = [1.0])
-    span = (minimum(own), maximum(own))
-    lo, hi = span[1] / 1e3, span[2] * 1e3
-    step = log(10) / DECADE
-    turn = tau > 0 ? min(hi, max(lo * 10, 0.25 / (tau * step))) : hi  # (below it, the samples are closer than 0.25/tau)
-    n = clamp(ceil(Int, log(turn / lo) / step) + 1, 2, MOST)
-    w = exp.(range(log(lo), log(turn), length = n))
-    if turn < hi
-        rest = min(MOST ÷ 2 - n, ceil(Int, (hi - turn) * 4 * tau))
-        rest > 0 && append!(w, turn .+ (1:rest) .* (0.25 / tau))
-    end
-    r = response(G, w)
-    # More of them where the response changes fast (a sharp resonance), until it does not.
-    for _ in 1:12
-        at = [i for i in 1:length(w)-1 if !(abs(log(abs(r[i + 1] / r[i]))) <= STEP[1] && abs(angle(r[i + 1] / r[i])) <= STEP[2])]
-        (isempty(at) || length(w) + length(at) > MOST) && break
-        more = [sqrt(w[i] * w[i + 1]) for i in at]
-        order = sortperm(vcat(w, more))
-        w, r = vcat(w, more)[order], vcat(r, response(G, more))[order]
-    end
-    phase = angle.(r)
-    for i in 2:length(w)  # not wrapped: each the nearest to the one before
-        phase[i] -= 2pi * round((phase[i] - phase[i - 1]) / 2pi)
-    end
-    Dict{String,Any}("kind" => "samples", "w" => w, "mag" => abs.(r), "phase" => phase, "span" => span)
-end
-
-# A number as TeX, to four digits that count: what a person reads, not all that Julia has.
-function tex_number(x::Real)
-    x == 0 && return "0"
-    r = round(Float64(x); sigdigits = 4)
-    plain(v) = (t = string(v); endswith(t, ".0") ? t[1:end-2] : t)
-    e = floor(Int, log10(abs(r)))
-    -4 <= e < 5 && return plain(r)
-    m = plain(round(r / exp10(e); sigdigits = 4))
-    m == "1" ? "10^{$e}" : m == "-1" ? "-10^{$e}" : "$m \\times 10^{$e}"
+    ControlPlots.sampled(w -> response(G, w), own, tau; decade = DECADE, most = MOST, step = STEP)
 end
 
 # A polynomial in s as TeX, from its coefficients, the highest power first.
@@ -212,6 +174,127 @@ function ControlPlots.describe(G::LTISystem)
     text = sprint(show, MIME("text/plain"), G)
     entry["text"] = length(text) > 2000 ? first(text, 2000) * "…" : text
     entry
+end
+
+# ---- With what is written with control_plots_s() and parameters (src/symbolic.jl) ----
+
+ControlPlots.respond(G::LTISystem, w) = response(G, w)
+
+# A system as a part of such an expression: one that is a polynomial in s (as `s`, `s^2`,
+# `0.02s` of `s = tf("s")`), and a delay, is what it would be written with control_plots_s()
+# (so `s^2 + 2ζ*ω*s + ω^2` is one polynomial); any other is a part as it is.
+function part(G::LTISystem)
+    iscontinuous(G) || throw(ArgumentError(
+        "control_plots: only continuous-time systems are plotted, and this one is sampled " *
+        "(Ts = $(G.Ts))"))
+    size(G) == (1, 1) || throw(ArgumentError(
+        "control_plots: a transfer function is SISO, and this system has $(size(G, 1)) " *
+        "outputs and $(size(G, 2)) inputs. Take one of its transfer functions, as G[1, 2]."))
+    if G isa TransferFunction{<:Any,<:ControlSystemsBase.SisoRational}
+        num, den = numvec(G)[1, 1], denvec(G)[1, 1]
+        if length(den) == 1 && all(isfinite, num) && isfinite(den[1]) && den[1] != 0
+            return ControlPlots.poly(Any[Float64(c / den[1]) for c in reverse(num)])
+        end
+    end
+    leaf = Leaf(G)
+    e = ControlPlots.leaf_entry(leaf)
+    if e["kind"] == "zpk" && isempty(e["poles"])
+        c = real.(e["gain"] .* ControlPlots.expanded(e["zeros"]))
+        P = ControlPlots.poly(Any[Float64(x) for x in c])
+        return e["delay"] > 0 ? P * ControlPlots.Delay(Float64(e["delay"])) : P
+    end
+    leaf
+end
+for op in (:+, :-, :*, :/)
+    @eval Base.$op(a::LTISystem, b::Sym) = $op(part(a), b)
+    @eval Base.$op(a::Sym, b::LTISystem) = $op(a, part(b))
+end
+# (ControlSystems.jl has a method for anything over a system with a delay.)
+Base.:/(a::Sym, b::DelayLtiSystem) = a / part(b)
+
+# A delay of a parameter, as `delay(0.1)` is one of a number.
+ControlSystemsBase.delay(tau::Scalar) = ControlPlots.control_plots_delay(tau)
+
+# What is written stays written: `minreal` (whose cancelling the page does, at the
+# parameters' values), and the connections of ControlSystems.jl.
+"""
+    minreal(G::ControlPlots.TF)
+
+Of a transfer function written with parameters ([`control_plots_param`](@ref)): `G` with its
+poles and zeros that are one cancelled, at whatever values the parameters have (the page
+cancels them as a slider is moved). It stays a formula, `minreal(G1 / G2)`; `tol` and the
+like are not taken.
+"""
+ControlSystemsBase.minreal(G::TF, args...; kwargs...) = ControlPlots.t_minreal(G)
+const Part = Union{LTISystem,Number}
+side(x::TF) = x
+side(x::Scalar) = ControlPlots.lift(x)
+side(x::Number) = ControlPlots.lift(x)
+side(x::LTISystem) = part(x)
+loop_of(a, b, pos_feedback) = (a = side(a); a / (1 + a * (pos_feedback ? -side(b) : side(b))))
+ControlSystemsBase.feedback(a::Sym; pos_feedback::Bool = false) = loop_of(a, 1, pos_feedback)
+for (A, B) in ((Sym, Sym), (Sym, Part), (Part, Sym))
+    @eval ControlSystemsBase.feedback(a::$A, b::$B; pos_feedback::Bool = false) =
+        loop_of(a, b, pos_feedback)
+    @eval ControlSystemsBase.series(a::$A, b::$B) = side(b) * side(a)
+    @eval ControlSystemsBase.parallel(a::$A, b::$B) = side(a) + side(b)
+end
+
+# What ControlSystems.jl works out of a system, of a transfer function with parameters: of
+# the system that it is at the parameters' defaults (`nominal`).
+for f in (:poles, :tzeros, :dcgain, :evalfr, :freqresp, :freqrespv, :bode, :bodev, :nyquist,
+          :nyquistv, :sigma, :sigmav, :step, :impulse, :lsim, :margin, :allmargin, :delaymargin,
+          :isstable, :zpkdata, :c2d, :numvec, :denvec, :dampreport, :damp,
+          :stepinfo, :isproper, :hinfnorm, :linfnorm)
+    isdefined(ControlSystemsBase, f) || continue
+    fn = getfield(ControlSystemsBase, f)
+    fn isa Function || continue
+    @eval (::typeof($fn))(G::TF, args...; kwargs...) = $fn(nominal(G), args...; kwargs...)
+end
+# (Of the system alone: `zpk(z, p, k, Ts)` and the like take anything for their first.)
+for f in (:ss, :tf, :zpk)
+    @eval ControlSystemsBase.$f(G::TF) = $f(nominal(G))
+end
+# (`G(s)`, as of a system: what it is at that s.)
+(G::TF)(args...; kwargs...) = nominal(G)(args...; kwargs...)
+
+# `tf` of coefficients that depend on parameters is none of ControlSystems.jl's: said so.
+# (Only where the first argument says it: `[1, 2ζ * ω, ω^2]` is a list of anything, to Julia.)
+not_tf() = throw(ArgumentError(
+    "control_plots: tf of ControlSystems.jl takes numbers. With parameters, it is " *
+    "control_plots_tf(num, den), or the formula written with control_plots_s()"))
+ControlSystemsBase.tf(::Scalar, args...) = not_tf()
+ControlSystemsBase.tf(::AbstractVector{<:Scalar}, args...) = not_tf()
+ControlSystemsBase.tf(::AbstractVector{<:Scalar}, ::Number) = not_tf()
+
+# Zeros, poles, gain and delay as a system.
+function ControlPlots.fixed_system(f::ControlPlots.Fixed)
+    G = zpk(f.z, f.p, f.k)
+    f.tau > 0 ? G * delay(f.tau) : G
+end
+
+# The system that a transfer function is at the parameters' defaults.
+function ControlPlots.system(n::TF)
+    n isa Minreal && return minreal(ControlPlots.system(n.arg))
+    if n isa Poly
+        num = ControlPlots.values_of(n.num, "a coefficient")
+        den = ControlPlots.denominator_of(n)
+        return tf(reverse(num[1:something(findlast(!iszero, num), 1)]),
+                  reverse(den[1:findlast(!iszero, den)]))
+    elseif n isa Delay
+        tau = ControlPlots.delay_of(n)
+        return tau > 0 ? delay(tau) : tf(1.0)
+    elseif n isa Leaf
+        return n.sys
+    elseif n isa Pow
+        G = ControlPlots.system(n.arg)
+        n.n < 0 && (G = 1 / G)
+        return prod(G for _ in 1:abs(n.n))
+    end
+    a = ControlPlots.system(n.args[1])
+    n.op === :neg && return -a
+    b = ControlPlots.system(n.args[2])
+    n.op === :mul ? a * b : n.op === :div ? a / b : n.op === :add ? a + b : a - b
 end
 
 end

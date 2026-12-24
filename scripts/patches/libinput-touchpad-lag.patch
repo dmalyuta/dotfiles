@@ -18,8 +18,8 @@ finger motion through the library, see scripts/touchpad/touchpad-trace):
 - tp_detect_wobbling() turns on a hysteresis when one finger's x flickers right, left, right in
   three events in a row, as happens in a quick stroke now and then. It stays on until the device
   is added again (login, wake-up): a dead zone of 1/4mm at every start and turn of the finger.
-  Turning on also made the cursor jump, by up to that much, towards where the touch began. Now
-  wobbling doesn't turn it on, and the jump is fixed for when it does.
+  Now wobbling doesn't turn it on. (Turning on also made the cursor jump, by up to that much,
+  towards where the touch began: libinput 1.33 fixed that itself.)
 - With a second touch resting on the touchpad above its bottom strip (a thumb waiting to click),
   the cursor stood still until the finger had moved 4mm: that long,
   tp_gesture_detect_motion_gestures() waits to see whether the two will scroll or pinch. Now 1mm,
@@ -310,10 +310,10 @@ index ae42b51..8e14934 100644
  	evdev_post_scroll(tp->device,
  			  time,
 diff --git a/src/evdev-mt-touchpad-tap.c b/src/evdev-mt-touchpad-tap.c
-index 565f291..e496803 100644
+index f31fdf1..9697590 100644
 --- a/src/evdev-mt-touchpad-tap.c
 +++ b/src/evdev-mt-touchpad-tap.c
-@@ -1309,7 +1309,15 @@ tp_tap_handle_state(struct tp_dispatch *tp, usec_t time)
+@@ -1351,7 +1351,15 @@ tp_tap_handle_state(struct tp_dispatch *tp, usec_t time)
  	 * on a decision if a tap is a tap.
  	 */
  	switch (tp->tap.state) {
@@ -329,7 +329,7 @@ index 565f291..e496803 100644
  	case TAP_STATE_1FGTAP_TAPPED:
  	case TAP_STATE_2FGTAP_TAPPED:
  	case TAP_STATE_3FGTAP_TAPPED:
-@@ -1319,7 +1327,6 @@ tp_tap_handle_state(struct tp_dispatch *tp, usec_t time)
+@@ -1361,7 +1369,6 @@ tp_tap_handle_state(struct tp_dispatch *tp, usec_t time)
  	case TAP_STATE_1FGTAP_DRAGGING_OR_TAP:
  	case TAP_STATE_2FGTAP_DRAGGING_OR_TAP:
  	case TAP_STATE_3FGTAP_DRAGGING_OR_TAP:
@@ -338,7 +338,7 @@ index 565f291..e496803 100644
  		filter_motion = 1;
  		break;
 diff --git a/src/evdev-mt-touchpad.c b/src/evdev-mt-touchpad.c
-index 81b803d..c4fc637 100644
+index 20092aa..a198ed7 100644
 --- a/src/evdev-mt-touchpad.c
 +++ b/src/evdev-mt-touchpad.c
 @@ -75,6 +75,9 @@ tp_filter_motion(struct tp_dispatch *tp,
@@ -351,7 +351,7 @@ index 81b803d..c4fc637 100644
  	return filter_dispatch(tp->device->pointer.filter, &raw, tp, time);
  }
  
-@@ -187,6 +190,15 @@ tp_detect_wobbling(struct tp_dispatch *tp, struct tp_touch *t, usec_t time)
+@@ -187,6 +190,16 @@ tp_detect_wobbling(struct tp_dispatch *tp, struct tp_touch *t, usec_t time)
  	int dx, dy;
  	const struct device_coords *prev_point;
  
@@ -359,34 +359,20 @@ index 81b803d..c4fc637 100644
 +	 * every start and turn of the finger. A few jittery events during a
 +	 * quick stroke are enough, on a touchpad that needs none. */
 +	if (!tp_tweaks(time)->wobble_hysteresis) {
-+		if (!tp->device->abs.absinfo_x->fuzz && !tp->device->abs.absinfo_y->fuzz)
-+			tp->hysteresis.enabled = false;
++		if (tp->hysteresis.state == HYSTERESIS_STATE_ACTIVE &&
++		    !tp->device->abs.absinfo_x->fuzz && !tp->device->abs.absinfo_y->fuzz)
++			tp->hysteresis.state = HYSTERESIS_STATE_INACTIVE;
 +		return;
 +	}
 +
  	if (tp->nfingers_down != 1 || tp->nfingers_down != tp->old_nfingers_down)
  		return;
  
-@@ -228,8 +240,13 @@ tp_detect_wobbling(struct tp_dispatch *tp, struct tp_touch *t, usec_t time)
- static inline void
- tp_motion_hysteresis(struct tp_dispatch *tp, struct tp_touch *t)
- {
--	if (!tp->hysteresis.enabled)
-+	/* Keep the center where the finger is while off: once turned on, the
-+	 * touch was pulled towards wherever its center was left, a jump of
-+	 * up to the margin. */
-+	if (!tp->hysteresis.enabled) {
-+		t->hysteresis.center = t->point;
- 		return;
-+	}
- 
- 	if (t->history.count > 0)
- 		t->point = evdev_hysteresis(&t->point,
 diff --git a/src/evdev-mt-touchpad.h b/src/evdev-mt-touchpad.h
-index 48375b7..36ef463 100644
+index b118eb4..a898e18 100644
 --- a/src/evdev-mt-touchpad.h
 +++ b/src/evdev-mt-touchpad.h
-@@ -841,4 +841,21 @@ tp_thumb_get_touch(struct tp_dispatch *tp);
+@@ -852,4 +852,21 @@ tp_thumb_get_touch(struct tp_dispatch *tp);
  void
  tp_3fg_drag_apply_config(struct evdev_device *device);
  

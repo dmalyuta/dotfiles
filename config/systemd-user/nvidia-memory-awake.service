@@ -8,6 +8,13 @@ Description=Keep the NVIDIA GPU's memory clock up
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# Not once the machine is on its way to sleep (logind's PreparingForSleep, true until it is awake
+# again): the focus changes a few times as the lock screen comes up, and a clock lock begun then
+# was frozen halfway and only finished days later, after the wakeup, on a GPU that had been off in
+# between. The unit is then skipped, not failed, and started by the next focus change after the
+# wakeup. Stopping it is not held back, so that the clock isn't left locked through the sleep.
+ExecCondition=/bin/sh -c '[ "$$(busctl get-property org.freedesktop.login1 \
+    /org/freedesktop/login1 org.freedesktop.login1.Manager PreparingForSleep)" != "b true" ]'
 ExecStart=/usr/bin/sudo -n /usr/bin/nvidia-smi --lock-memory-clocks=7001,14001
 ExecStop=/usr/bin/sudo -n /usr/bin/nvidia-smi --reset-memory-clocks
 StandardOutput=null

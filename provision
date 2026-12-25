@@ -260,6 +260,9 @@ configure_grafana
 install_script_file keyd/keyd.conf /etc/keyd/default.conf && sudo systemctl try-restart keyd
 sudo systemctl enable --now "${services[@]}"
 
+step "Setting up the output of all Bluetooth headsets"
+set_up_bluetooth_headsets
+
 step "Setting up Syncthing"
 set_up_syncthing
 

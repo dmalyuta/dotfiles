@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154 # shares variables with provision and its other libraries
 #
-# provision's configuration of apps and services: OpenRGB, OBS and its webcam microphone,
-# Grafana, Syncthing, the pages at http://NAME.localhost, Flameshot and the system journal.
+# provision's configuration of apps and services: OpenRGB, OBS and its webcam microphone, the
+# output of all Bluetooth headsets, Grafana, Syncthing, the pages at http://NAME.localhost,
+# Flameshot and the system journal.
 
 configure_openrgb() {
 	sudo modprobe -a i2c-dev i2c-piix4
@@ -90,6 +91,27 @@ set_up_webcam_mic() {
 	install_command webcam-guard && guard_changed=1
 	[ -z "$guard_changed" ] || sudo systemctl try-restart webcam-guard
 	sudo systemctl enable --now webcam-guard
+}
+
+# One output that plays on every Bluetooth headset that is connected, for two people to listen to
+# the same thing, see config/pipewire/50-bluetooth-headsets.conf; and a headset that connects
+# second starts at the volume of the first, see config/wireplumber. Linked to the repo's, and
+# PipeWire started again when a link is new.
+set_up_bluetooth_headsets() {
+	local file dir changed=
+	local -A into=(
+		[pipewire/50-bluetooth-headsets.conf]=~/.config/pipewire/pipewire.conf.d
+		[wireplumber/50-equal-bluetooth-volume.conf]=~/.config/wireplumber/wireplumber.conf.d
+		[wireplumber/equal-bluetooth-volume.lua]=~/.local/share/wireplumber/scripts
+	)
+	for file in "${!into[@]}"; do
+		dir=${into[$file]}
+		[ "$(readlink "$dir/${file##*/}")" = "$dotfiles/config/$file" ] && continue
+		mkdir -p "$dir"
+		ln -sf "$dotfiles/config/$file" "$dir/"
+		changed=1
+	done
+	[ -z "$changed" ] || systemctl --user restart pipewire pipewire-pulse wireplumber
 }
 
 # Grafana needs to read /home. Its plugins' sockets go in its private /tmp: its service puts them in

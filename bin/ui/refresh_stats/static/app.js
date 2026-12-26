@@ -479,7 +479,12 @@ function checks(T) {
     level,
     text:
       T.clock === 0
-        ? `<b>Frame times are on the right clock</b>, CLOCK_MONOTONIC: they arrive ${ms(T.lag_mono_ms)} after their refresh.`
+        ? `<b>Frame times are on the right clock</b>, CLOCK_MONOTONIC: they arrive ${
+            T.lag_mono_ms < 0
+              ? ms(-T.lag_mono_ms) +
+                " before their refresh's scan-out starts, as the driver times it."
+              : ms(T.lag_mono_ms) + " after their refresh."
+          }`
         : `<b>Frame times are on ${CLOCKS[T.clock]}</b>, not CLOCK_MONOTONIC, which the compositor takes them to be on.`,
   });
   return out;
@@ -672,7 +677,7 @@ function charts() {
     {
       title: "Frames shown per second",
       unit: "fps",
-      floor: 5,
+      floor: 1,
       ref: (T) => (T.period_ms ? [[1000 / T.period_ms, "refresh rate"]] : []),
       series: [
         {
@@ -728,7 +733,7 @@ function charts() {
     {
       title: "Timing error: distance from the refresh grid",
       unit: "ms",
-      floor: 0.05,
+      floor: 0.005,
       ref: () => [[0.5, "off the grid"]],
       series: [
         {
@@ -750,7 +755,10 @@ function charts() {
     {
       title: "Delay of the frame times: how long after its refresh a frame time arrives",
       unit: "ms",
-      floor: 2,
+      floor: 0.1,
+      // Under 0 where the driver's time of a frame is the start of its scan-out, and it tells of
+      // the frame at the vblank before that (amdgpu): the axis goes under 0 with it.
+      signed: true,
       series: [
         {
           name: "Frame delay",
@@ -770,7 +778,7 @@ function charts() {
 // is no telling the two apart, and all are fitted.
 const USUAL_SHARE = 0.99;
 const USUAL_ROWS = 20;
-const OUTLIER_TIMES = 1.5;
+const OUTLIER_TIMES = 4;
 // The room left over and under the values, as a share of the axis. And an axis that would begin
 // under this share of its top begins at 0.
 const AXIS_ROOM = 0.1;
@@ -896,16 +904,21 @@ function drawTimeline() {
           max = Math.max(max, v);
           lo = Math.min(lo, v);
         }
-      lo = def.bars ? 0 : Math.max(0, lo);
+      // Not under 0, but for a chart of values that can be (`signed`).
+      const under = (v) => (def.signed ? v : Math.max(0, v));
+      lo = def.bars ? 0 : under(lo);
       // No shorter than the chart's floor: values that hardly differ aren't spread over it.
       if (max - lo < def.floor) {
-        lo = Math.max(0, lo - (def.floor - (max - lo)) / 2);
+        lo = under(lo - (def.floor - (max - lo)) / 2);
         max = lo + def.floor;
       }
       const room = (max - lo) * AXIS_ROOM;
       max += room;
-      // From 0 where that is near: for bars always.
-      lo = def.bars || lo - room < ZERO_NEAR * max ? 0 : lo - room;
+      // From 0 where that is near: for bars always. Values all under 0 the same way, up to 0.
+      if (max < 0) {
+        lo -= room;
+        if (max > ZERO_NEAR * lo) max = 0;
+      } else lo = def.bars || (lo >= 0 && lo - room < ZERO_NEAR * max) ? 0 : lo - room;
     }
     // Lines at round values within the axis, which doesn't end on one itself.
     let vstep = niceStep(max - lo, 3);

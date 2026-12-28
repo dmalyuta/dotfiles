@@ -1,0 +1,48 @@
+#!/bin/bash
+#
+# Runs SumatraPDF under Wine, opening the given files. Wine passes arguments through as-is, and
+# Sumatra can't open Linux paths like /home/..., so turn each file into its Windows path
+# (Z:\home\...) first. The desktop launcher uses this, so a PDF can be opened in it from the file
+# manager. Sumatra shows a file again as soon as it changes on disk: it watches the file's folder,
+# which Wine does through inotify.
+#
+# Sumatra's window is then brought to the front, through the App Hotkeys KWin script (see
+# config/kwin/apphotkeys). If Sumatra is already running, Wine starts a second copy that hands the
+# files to it and quits, and the running window would otherwise stay behind.
+#
+# Usage: sumatra-pdf [FILE...]
+#
+# Author: Danylo Malyuta, 2026.
+
+# In a Wine prefix of its own, which has the colours of Sumatra's dark theme, see install_sumatra
+# in scripts/lib/provision/wine.sh. err-ole: at each start Sumatra asks for a COM class that Wine
+# doesn't have, and Wine logs hundreds of lines about it.
+export WINEPREFIX=$HOME/.wine-sumatra WINEDEBUG=${WINEDEBUG:-fixme-all},err-ole
+exe="$WINEPREFIX/drive_c/Program Files/SumatraPDF/SumatraPDF.exe"
+
+# Drive Z: is the root, so a Linux path maps to Z: plus the path with backslashes. That's what
+# winepath -w gives, without starting a Wine process for each file.
+args=()
+for f in "$@"; do
+	if [ -e "$f" ]; then
+		f=$(realpath -s -- "$f")
+		f="Z:${f//\//\\}"
+	fi
+	args+=("$f")
+done
+
+raise() {
+	gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin \
+		--method org.kde.kglobalaccel.Component.invokeShortcut \
+		"App Hotkeys: Raise SumatraPDF" >/dev/null 2>&1
+}
+
+if pgrep -u "$(id -u)" -x SumatraPDF.exe >/dev/null; then
+	# The copy that hands the files over exits with 1, also when that worked.
+	wine "$exe" "${args[@]}"
+	raise
+	exit 0
+fi
+# Not running yet: the script raises the window once it shows up.
+raise
+exec wine "$exe" "${args[@]}"

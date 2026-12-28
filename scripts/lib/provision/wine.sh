@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154 # shares variables with provision and its other libraries
 #
-# provision's Wine setup, and PDF-XChange Editor in it.
+# provision's Wine setup, and PDF-XChange Editor and SumatraPDF in it.
 
 # Fedora's wine-mono is broken (its libmono needs MinGW DLLs from a folder Wine never searches), so
 # .NET programs fail with "Could not load Mono". Install WineHQ's build into the prefix instead: the
@@ -121,6 +121,126 @@ MimeType=application/pdf;
 EOF
 	set_desktop_key ~/.local/share/applications/wine/Programs/PDF-XChange/"PDF-XChange Editor.desktop" \
 		NoDisplay true
+	update-desktop-database ~/.local/share/applications
+	kbuildsycoca6 >/dev/null 2>&1
+}
+
+# SumatraPDF, a light PDF viewer that shows a file again as soon as it changes on disk. This is
+# the release to have: change it here to upgrade, with the SHA-256 of its 64-bit portable zip
+# (the site lists none, so this is the one of the download that was tried out).
+#
+# It has a Wine prefix of its own, for its looks: with tabs, Sumatra draws its title bar itself,
+# in Windows' colours and with Windows' window buttons, and Wine draws the arrows of its menus in
+# those colours too. So they are set to those of its dark theme, which a prefix can only have for
+# all its programs, and PDF-XChange Editor is to stay as it is.
+sumatra_version=3.6.1
+sumatra_sha256=98b33a518d42986856d225064b0cd2d3643ecf78cbf84ab873d26cc51877a544
+sumatra_prefix=~/.wine-sumatra
+sumatra_dir=$sumatra_prefix/drive_c/"Program Files/SumatraPDF"
+
+# What the prefix's registry is to have, as a file for regedit.
+sumatra_registry() {
+	local name dpi smoothing_type=2
+	# The colours of Sumatra's theme "Dark from 3.5": its background, its text, and for edges.
+	local bg='38 50 56' fg='186 201 208' edge='55 71 79'
+	is_laptop && smoothing_type=1
+	printf '%s\n\n' 'Windows Registry Editor Version 5.00' '[HKEY_CURRENT_USER\Control Panel\Colors]'
+	for name in ActiveTitle GradientActiveTitle InactiveTitle GradientInactiveTitle ActiveBorder \
+		InactiveBorder Menu MenuBar ButtonFace ButtonAlternateFace Scrollbar AppWorkSpace \
+		Background InfoWindow HilightText; do
+		echo "\"$name\"=\"$bg\""
+	done
+	# A menu's entry that is pointed at is in the text's colour, with the background's for text.
+	for name in TitleText InactiveTitleText MenuText ButtonText WindowText InfoText Hilight \
+		MenuHilight; do
+		echo "\"$name\"=\"$fg\""
+	done
+	for name in ButtonHilight ButtonLight ButtonShadow ButtonDkShadow WindowFrame; do
+		echo "\"$name\"=\"$edge\""
+	done
+	printf '%s\n' '"Window"="30 40 45"' '"GrayText"="110 125 132"' ''
+	# Without Wine's light theme, whose window buttons are white boxes: the plain ones are flat
+	# in these colours.
+	printf '%s\n' '[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ThemeManager]' \
+		'"ThemeActive"="0"' ''
+	# As Windows 7, Sumatra draws its title bar itself, with its tabs, menu and window buttons in
+	# it. As anything later it leaves that to the desktop window manager, which Wine has none of:
+	# the title bar is a black band without buttons.
+	printf '%s\n' '[HKEY_CURRENT_USER\Software\Wine\AppDefaults\SumatraPDF.exe]' \
+		'"Version"="win7"' ''
+	# Font smoothing as in configure_wine, and the main prefix's scale, if winecfg set one there.
+	printf '%s\n' '[HKEY_CURRENT_USER\Control Panel\Desktop]' '"FontSmoothing"="2"' \
+		"\"FontSmoothingType\"=dword:0000000$smoothing_type" \
+		'"FontSmoothingOrientation"=dword:00000001' '"FontSmoothingGamma"=dword:00000578'
+	dpi=$(awk '/^\[/ { in_key = index($0, "[Control Panel\\\\Desktop] ") == 1 }
+		in_key && /^"LogPixels"=dword:/' ~/.wine/user.reg 2>/dev/null)
+	[ -z "$dpi" ] || echo "$dpi"
+}
+
+install_sumatra() {
+	local zip=SumatraPDF-$sumatra_version-64.zip settings registry
+	# The prefix, without the questions about Mono and Gecko, and without launchers for Wine's
+	# own programs. Sumatra needs none of what the main prefix gets.
+	[ -f "$sumatra_prefix/system.reg" ] ||
+		WINEPREFIX=$sumatra_prefix WINEDEBUG=-all \
+			WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d" wineboot -u
+	# Its registry, set again when what it is to have is another: each run of wine is slow.
+	registry=$(sumatra_registry)
+	if [ "$registry" != "$(cat "$sumatra_prefix/dotfiles.reg" 2>/dev/null)" ]; then
+		echo "$registry" >"$sumatra_prefix/dotfiles.reg"
+		WINEPREFIX=$sumatra_prefix WINEDEBUG=-all wine regedit "$sumatra_prefix/dotfiles.reg"
+		WINEPREFIX=$sumatra_prefix wineserver -w
+	fi
+	[ "$(cat "$sumatra_dir/version" 2>/dev/null)" = "$sumatra_version" ] && return
+	if curl -fsSL -o "$zip" "https://www.sumatrapdfreader.org/dl/rel/$sumatra_version/$zip" &&
+		[ "$(sha256sum "$zip" | cut -d' ' -f1)" = "$sumatra_sha256" ]; then
+		mkdir -p "$sumatra_dir"
+		# The zip has only the program, which needs no installing. In Program Files it keeps its
+		# settings in the user's AppData, as an installed one does.
+		unzip -p "$zip" "SumatraPDF-$sumatra_version-64.exe" >"$sumatra_dir/SumatraPDF.exe" &&
+			echo "$sumatra_version" >"$sumatra_dir/version"
+	else
+		failed "Couldn't download or verify $zip: SumatraPDF $sumatra_version isn't installed."
+	fi
+	rm -f "$zip"
+	# No looking for updates: Sumatra would run its Windows installer. And the dark theme that
+	# the prefix's colours are of. What the file doesn't say is as Sumatra has it by default,
+	# like its tabs and showing a changed file again.
+	settings=$sumatra_prefix/drive_c/users/$USER/AppData/Local/SumatraPDF/SumatraPDF-settings.txt
+	[ -f "$settings" ] || {
+		mkdir -p "${settings%/*}"
+		printf '%s\n' "CheckForUpdates = false" "Theme = Dark from 3.5" >"$settings"
+	}
+}
+
+# Our own launcher for SumatraPDF, so a PDF can be opened in it from the file manager's "Open
+# With". It goes through bin/sumatra-pdf, which turns the files' paths into Windows ones.
+add_sumatra_launcher() {
+	local icons=~/.local/share/icons/hicolor/256x256/apps tmp
+	# Its icon, from the program: the largest that it has.
+	if [ "$sumatra_dir/SumatraPDF.exe" -nt "$icons/sumatrapdf.png" ]; then
+		tmp=$(mktemp -d)
+		wrestool -x -t 14 -o "$tmp" "$sumatra_dir/SumatraPDF.exe" 2>/dev/null
+		icotool -x -o "$tmp" "$tmp"/*.ico 2>/dev/null
+		mkdir -p "$icons"
+		# shellcheck disable=SC2012 # icotool's own file names, no odd characters
+		cp "$(ls -S "$tmp"/*.png | head -1)" "$icons/sumatrapdf.png"
+		rm -rf "$tmp"
+	fi
+	cat >~/.local/share/applications/sumatra-pdf.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=SumatraPDF
+GenericName=PDF Viewer
+Comment=View PDF documents, shown again as they change
+Exec=$HOME/.bin/sumatra-pdf %F
+Icon=sumatrapdf
+Terminal=false
+StartupNotify=true
+StartupWMClass=sumatrapdf.exe
+Categories=Office;Viewer;
+MimeType=application/pdf;
+EOF
 	update-desktop-database ~/.local/share/applications
 	kbuildsycoca6 >/dev/null 2>&1
 }

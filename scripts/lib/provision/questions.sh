@@ -171,6 +171,7 @@ ask_questions() {
 		want_sleep_debug_trace=1
 
 	[ -d "$pdfx_dir" ] || { ask pdfx "Install PDF-XChange Editor?" && want_pdfx=1; }
+	[ -d "$sumatra_dir" ] || { ask sumatra "Install SumatraPDF?" && want_sumatra=1; }
 	command -v PureRef >/dev/null || want_pureref=1
 
 	ask_text workspaces "Workspaces:" valid_workspaces \

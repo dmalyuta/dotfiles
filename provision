@@ -278,7 +278,7 @@ install_anaconda
 step 3 "Installing Julia and its packages"
 install_julia
 
-step 2 "Setting up Wine and PDF-XChange Editor"
+step 2 "Setting up Wine, PDF-XChange Editor and SumatraPDF"
 # ntsync-autoload only loads the module from the next boot on, so load it before Wine first runs.
 [ -e /dev/ntsync ] || sudo modprobe ntsync
 # Wine's COM library with a fix that keeps PDF-XChange Editor from crashing. Before Wine first
@@ -290,6 +290,9 @@ configure_wine
 set_up_wine_scanners
 [ -n "${want_pdfx:-}" ] && install_pdf_xchange
 [ -x "$pdfx_dir/PDF Editor/PXCEditor.exe" ] && add_pdf_xchange_launcher
+# Also where it is installed already, which upgrades it to the release that wine.sh names.
+{ [ -n "${want_sumatra:-}" ] || [ -d "$sumatra_dir" ]; } && install_sumatra
+[ -x "$sumatra_dir/SumatraPDF.exe" ] && add_sumatra_launcher
 quiet_wine_logs
 
 step "Configuring Flameshot and the system journal"

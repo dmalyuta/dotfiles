@@ -20,6 +20,7 @@ const apps = {
     inkscape: { desktop: "org.inkscape.Inkscape.desktop", ids: ["org.inkscape.inkscape"] },
     speedcrunch: { desktop: "org.speedcrunch.SpeedCrunch.desktop", ids: ["org.speedcrunch.speedcrunch"] },
     pdfxchange: { desktop: "pdf-xchange-editor.desktop", ids: ["pxceditor.exe"] },
+    sumatra: { desktop: "sumatra-pdf.desktop", ids: ["sumatrapdf.exe"] },
     flameshot: { desktop: "org.flameshot.Flameshot.desktop", ids: ["flameshot"] },
     vscode: { desktop: "com.microsoft.VSCode.desktop", ids: ["com.microsoft.vscode"] },
 };
@@ -115,30 +116,34 @@ hotkey("Inkscape", "Meta+I", () => focusOrLaunch(apps.inkscape));
 hotkey("SpeedCrunch", "Meta+N", () => focusOrLaunch(apps.speedcrunch));
 hotkey("PDF-XChange Editor", "Meta+P", () => focusOrLaunch(apps.pdfxchange));
 
-// Bring PDF-XChange Editor to the front, with no key: bin/pdf-xchange-editor invokes it through
-// kglobalaccel when it opens a file, since the editor can't raise itself. Opening a file in a
-// running editor otherwise leaves its window in the background, with the launch feedback bouncing
-// until it times out. If the editor is still starting, its window is raised when it shows up,
-// within raiseWaitMs.
+// Bring a Wine app to the front, with no key: its launcher (bin/pdf-xchange-editor,
+// bin/sumatra-pdf) invokes it through kglobalaccel when it opens a file, since the app can't raise
+// itself. Opening a file in a running one otherwise leaves its window in the background, with the
+// launch feedback bouncing until it times out. If the app is still starting, its window is raised
+// when it shows up, within raiseWaitMs.
 const raiseWaitMs = 30000;
-let pdfxchangeRaiseUntil = 0;
 
-workspace.windowAdded.connect(window => {
-    if (Date.now() < pdfxchangeRaiseUntil && window.normalWindow && !window.skipTaskbar &&
-        apps.pdfxchange.ids.includes(window.resourceClass.toLowerCase())) {
-        pdfxchangeRaiseUntil = 0;
-        activate(window);
-    }
-});
+function raisable(name, app) {
+    let raiseUntil = 0;
+    workspace.windowAdded.connect(window => {
+        if (Date.now() < raiseUntil && window.normalWindow && !window.skipTaskbar &&
+            app.ids.includes(window.resourceClass.toLowerCase())) {
+            raiseUntil = 0;
+            activate(window);
+        }
+    });
+    hotkey("Raise " + name, "", () => {
+        const window = findWindow(app);
+        if (window) {
+            activate(window);
+        } else {
+            raiseUntil = Date.now() + raiseWaitMs;
+        }
+    });
+}
 
-hotkey("Raise PDF-XChange Editor", "", () => {
-    const window = findWindow(apps.pdfxchange);
-    if (window) {
-        activate(window);
-    } else {
-        pdfxchangeRaiseUntil = Date.now() + raiseWaitMs;
-    }
-});
+raisable("PDF-XChange Editor", apps.pdfxchange);
+raisable("SumatraPDF", apps.sumatra);
 
 // While one of these apps has the focus, keep the NVIDIA GPU's memory clock up, by running the
 // user unit nvidia-memory-awake.service: the GPU otherwise stalls for a moment when it wakes from

@@ -108,7 +108,8 @@ dnf = [
 
     # Wine. ntsync-autoload loads the ntsync kernel module at boot, so that Wine does its thread
     # syncing in the kernel instead of a slow round trip to wineserver each time.
-    "wine", "winetricks", "ntsync-autoload",
+    # icoutils takes a Windows program's icon out of it, for its launcher (SumatraPDF's).
+    "wine", "winetricks", "ntsync-autoload", "icoutils",
 
     # Printing. cups-pdf is the "Print to PDF" printer, see add_pdf_printer: Wine programs like
     # PDF-XChange Editor only list CUPS's printers, and have no print-to-file of their own.

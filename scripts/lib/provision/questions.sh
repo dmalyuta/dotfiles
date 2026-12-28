@@ -113,6 +113,7 @@ ask_questions() {
 	ask_fedora_upgrade
 	ask_held_upgrades
 
+	link_gitconfig
 	[ -n "$(git config --global user.name)" ] ||
 		{ read -p "Git name: " -r a && git config --global user.name "$a"; }
 	[ -n "$(git config --global user.email)" ] ||

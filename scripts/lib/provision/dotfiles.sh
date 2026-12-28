@@ -45,10 +45,18 @@ set_up_git_filters() {
 	git -C "$dotfiles" config --unset filter.obs-prev-ver.clean
 }
 
+# Git's user settings. By itself too, before the setup questions: what they ask of Git is then
+# written into the repo's file (git config writes through the link), not into one that the link
+# takes the place of.
+link_gitconfig() {
+	ln -sf "$dotfiles"/home/.gitconfig ~
+}
+
 link_dotfiles() {
 	mkdir -p ~/.config/kitty ~/.config/tmux-powerline/themes ~/.local/share/man/man1
 	ln -sf "$dotfiles"/home/{.bash_aliases,.local.bashrc,.dircolors,.tmux.conf} ~
 	ln -sf "$dotfiles"/home/{.wezterm.lua,.alacritty.toml} ~
+	link_gitconfig
 	ln -sfn "$dotfiles"/bin ~/.bin
 	ln -sf "$dotfiles"/config/kitty/{kitty.conf,default-kitty,resize_split.py} ~/.config/kitty
 	ln -sf "$dotfiles"/config/tmux-powerline/config.sh ~/.config/tmux-powerline/

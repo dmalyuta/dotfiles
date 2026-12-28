@@ -1,0 +1,7 @@
+[user]
+	name = Danylo Malyuta
+	email = 12475811+dmalyuta@users.noreply.github.com
+[core]
+	editor = code --wait
+[init]
+	defaultBranch = main

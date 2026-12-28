@@ -245,9 +245,7 @@ set_up_git_filters
 link_dotfiles
 set_up_bashrc
 
-step "Configuring Git, the fan sensors, CoolerControl and OpenRGB"
-# Edit commit messages and the like in VS Code.
-git config --global core.editor "code --wait"
+step "Configuring the fan sensors, CoolerControl and OpenRGB"
 if [ -n "${want_nct6775:-}" ]; then
 	sudo modprobe nct6775
 	echo nct6775 | write_root_file /etc/modules-load.d/nct6775.conf

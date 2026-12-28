@@ -122,6 +122,7 @@ ask_questions() {
 		{ ask superluminal "Install Superluminal profiler?" && want_superluminal=1; }
 
 	ask_matlab
+	ask_llm_tools
 
 	# By hardware, without asking: the desktop's fan chip driver (nct6775) and OpenRGB, the ASUS
 	# laptop's tools, and cardwire for a laptop's hybrid GPU.

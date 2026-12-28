@@ -224,6 +224,16 @@ if [ -n "${want_pureref:-}" ]; then
 fi
 step "Installing PdfCraft"
 install_pdfcraft
+# The LLM tools, as answered.
+if [ -n "${want_claude_cli:-}" ]; then
+	step "Installing Claude Code"
+	install_claude_cli
+fi
+if [ -n "${want_antigravity_gui:-}${want_antigravity_cli:-}" ]; then
+	step 2 "Installing Antigravity"
+	[ -n "${want_antigravity_gui:-}" ] && install_antigravity_app
+	[ -n "${want_antigravity_cli:-}" ] && install_antigravity_cli
+fi
 if [ ! -x ~/.local/bin/raddbg ]; then
 	step 2 "Building RAD Debugger"
 	build_rad_debugger

@@ -1,0 +1,13 @@
+# No deep idle states while the machine is awake, for fewer skipped screen refreshes, see
+# /usr/local/bin/idle-depth. Stopping this lets them back.
+[Unit]
+Description=Keep the processor out of its deep idle states
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/idle-depth limit
+ExecStop=/usr/local/bin/idle-depth full
+
+[Install]
+WantedBy=multi-user.target

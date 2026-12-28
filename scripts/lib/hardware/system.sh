@@ -89,6 +89,19 @@ hide_rdseed_boot_message() {
 	fi
 }
 
+# On a laptop, keep the processor out of its deepest idle state while it is awake, for fewer
+# skipped screen refreshes: see scripts/bin/idle-depth, which is the unit's command and a sleep
+# hook too, as a sleep is left its deep states. Only where there is such a state (C3, where ACPI
+# lists them, as on AMD).
+limit_idle_depth() {
+	is_laptop || return 0
+	[ "$(cat /sys/devices/system/cpu/cpu0/cpuidle/state3/name 2>/dev/null)" = C3 ] || return 0
+	install_sleep_hook bin/idle-depth
+	install_unit idle-depth.service
+	install_command idle-depth && sudo systemctl try-restart idle-depth
+	sudo systemctl enable --now idle-depth
+}
+
 # Go from the boot splash straight to the login screen. Plasma's login manager, unlike GDM, doesn't
 # take the screen over from Plymouth: plymouth-quit.service ends the splash first, and the text
 # console shows, black with a blinking cursor, until the login screen draws. So the splash's last
@@ -124,6 +137,33 @@ keep_hardware_clock_in_utc() {
 	elif [ "$(timedatectl show -p LocalRTC --value)" = yes ]; then
 		sudo timedatectl set-local-rtc 0
 	fi
+}
+
+# After each sleep and hibernation, bring KWin's memory back into RAM, for no long freezes of the
+# screen at its first popups: see scripts/bin/kwin-in-ram, which is the unit's command.
+bring_kwin_back_after_sleep() {
+	install_command kwin-in-ram
+	install_unit kwin-in-ram.service
+	sudo systemctl enable -q kwin-in-ram
+}
+
+# Correct the clock gently. After a sleep or hibernation it is up to a second off, and once online
+# chronyd by default speeds it up or slows it down by 8.3 % until it is right. KWin plans each
+# frame by that clock (CLOCK_MONOTONIC): while it runs slow, the next refresh comes 1.4 ms before
+# KWin expects it, so KWin misses every other one, and the screen runs at 30 fps for up to some
+# seconds after the network connects (gui refresh_stats: 48 % of refreshes skipped then, against
+# 0.4 % else). At 0.1 % a refresh is off by 0.02 ms, and nothing is skipped; 0.4 s take 7 min to
+# correct. Errors of over a second at chronyd's start are still stepped (makestep), which leaves
+# CLOCK_MONOTONIC alone.
+limit_clock_slew() {
+	local conf=/etc/chrony.conf line='maxslewrate 1000'
+	installed chrony || return 0
+	sudo grep -qxF "$line" "$conf" && return 0
+	sudo sed -i '/^[[:space:]]*maxslewrate[[:space:]]/d' "$conf"
+	printf '\n%s\n%s\n' \
+		"# Correct the clock gently, see limit_clock_slew in the dotfiles." "$line" |
+		sudo tee -a "$conf" >/dev/null
+	sudo systemctl try-restart chronyd
 }
 
 # Shut down or reboot within about half a minute whatever hangs (it takes 4 s when nothing does).

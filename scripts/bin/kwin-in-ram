@@ -1,0 +1,126 @@
+#!/usr/bin/python3 -I
+"""Bring KWin's memory back into RAM after a sleep or hibernation, before it is needed.
+
+A hibernation makes room for its image by dropping programs' files from memory and swapping the
+rest out, KWin's too: uresourced, which protects some of the session's memory, takes that away as
+the user becomes inactive, right before. KWin then reads it back piece by piece as it draws, and the
+screen stands still meanwhile: up to 0.8 s at a time at the first Alt+Tab (gui refresh_stats). So
+read all of it once, while the lock screen still shows.
+
+`before` notes which pages of the files that KWin has mapped are in its memory. `after` reads those
+again that no longer are, and each page that is in swap, through /proc/PID/mem. Not all of the
+files: that could be over 1 GB, most of it never used. Device memory is left alone.
+
+Usage: kwin-in-ram before|after [PID...]
+Without a PID, it is every kwin_wayland. Run by kwin-in-ram.service around each sleep. Installed
+by scripts/configure_hardware, see bring_kwin_back_after_sleep.
+
+Author: Danylo Malyuta, 2026.
+"""
+
+import os
+import re
+import sys
+import time
+from array import array
+
+STATE = os.environ.get("RUNTIME_DIRECTORY", "/run/kwin-in-ram")  # Of `before`, for `after`.
+PAGE = os.sysconf("SC_PAGE_SIZE")
+PRESENT, SWAPPED = 1 << 63, 1 << 62  # Bits of /proc/PID/pagemap.
+CHUNK = 256  # Pages read at a time.
+# Mappings of devices and of graphics buffers, which aren't ordinary memory.
+DEVICE = re.compile(r"/dev/(?!shm/|zero)|/dmabuf|anon_inode:|\[v")
+
+
+def kwin_pids():
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/comm") as f:
+                if f.read().strip() == "kwin_wayland":
+                    yield int(pid)
+        except OSError:
+            pass
+
+
+def pages(pid):
+    """Each page of the process's ordinary memory: its address, whether it is of a file, and its
+    entry in the pagemap."""
+    with open(f"/proc/{pid}/maps") as f:
+        mappings = f.read().splitlines()
+    with open(f"/proc/{pid}/pagemap", "rb", buffering=0) as pagemap:
+        for line in mappings:
+            span, mode, _, _, inode, *name = line.split(maxsplit=5)
+            if mode[0] != "r" or (name and DEVICE.match(name[0])):
+                continue
+            start, end = (int(x, 16) for x in span.split("-"))
+            entries = array("Q")
+            entries.frombytes(
+                os.pread(pagemap.fileno(), (end - start) // PAGE * 8, start // PAGE * 8)
+            )
+            for i, entry in enumerate(entries):
+                yield start + i * PAGE, inode != "0", entry
+
+
+def runs(addresses):
+    """The addresses as (first, number of pages) of what is in one piece, up to CHUNK pages."""
+    first = count = 0
+    for address in addresses:
+        if count and count < CHUNK and address == first + count * PAGE:
+            count += 1
+            continue
+        if count:
+            yield first, count
+        first, count = address, 1
+    if count:
+        yield first, count
+
+
+def before(pid):
+    os.makedirs(STATE, exist_ok=True)
+    with open(f"{STATE}/{pid}", "wb") as f:
+        array("Q", (at for at, of_file, entry in pages(pid) if of_file and entry & PRESENT)).tofile(
+            f
+        )
+
+
+def after(pid):
+    began, count_read = time.monotonic(), 0
+    noted = array("Q")
+    try:
+        with open(f"{STATE}/{pid}", "rb") as f:
+            noted.frombytes(f.read())
+        os.remove(f"{STATE}/{pid}")
+    except FileNotFoundError:
+        pass  # KWin started since: only what is in swap.
+    noted = set(noted)
+    absent = [
+        at
+        for at, _, entry in pages(pid)
+        if entry & SWAPPED or (at in noted and not entry & PRESENT)
+    ]
+    with open(f"/proc/{pid}/mem", "rb", buffering=0) as memory:
+        for first, count in runs(absent):
+            try:
+                count_read += len(os.pread(memory.fileno(), count * PAGE, first)) // PAGE
+            except OSError:
+                pass  # Gone since, or past the end of its file.
+    took = time.monotonic() - began
+    print(f"Brought back {count_read * PAGE >> 20} MB of process {pid} in {took:.1f} s")
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ("before", "after"):
+        sys.exit("Usage: kwin-in-ram before|after [PID...]")
+    step = before if sys.argv[1] == "before" else after
+    failed = False
+    for pid in [int(arg) for arg in sys.argv[2:]] or kwin_pids():
+        try:
+            step(pid)
+        except OSError as error:
+            print(f"Process {pid}: {error}", file=sys.stderr)
+            failed = True
+    sys.exit(failed)
+
+
+if __name__ == "__main__":
+    main()

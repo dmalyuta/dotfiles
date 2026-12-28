@@ -54,6 +54,22 @@ EOF
 	fi
 }
 
+# KWin's memory stays in RAM, never in swap. Other programs' memory use swaps out what KWin hasn't
+# touched for a while, and its next popup (the Alt+Tab switcher, the desktop's name) then likely
+# waits for the disk, and the whole screen with it: the first popup after an hour or more without
+# one lost 200 ms of frames as a median and 1.3 s at worst, the others 17 ms (gui refresh_stats).
+# What is in swap already comes back as KWin uses it.
+keep_kwin_in_ram() {
+	local dir=~/.config/systemd/user/plasma-kwin_wayland.service.d
+	local conf='# KWin is never swapped out, see keep_kwin_in_ram in the dotfiles.
+[Service]
+MemorySwapMax=0'
+	[ "$(cat "$dir/50-no-swap.conf" 2>/dev/null)" = "$conf" ] && return 0
+	mkdir -p "$dir"
+	printf '%s\n' "$conf" >"$dir/50-no-swap.conf"
+	systemctl --user daemon-reload
+}
+
 configure_keyboard_and_cursor() {
 	kconf --file kcminputrc --group Keyboard --key RepeatDelay 150
 	kconf --file kcminputrc --group Keyboard --key RepeatRate 50

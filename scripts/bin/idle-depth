@@ -1,0 +1,40 @@
+#!/bin/sh
+# Keep the processor out of its deep idle states while the machine is awake: those that take over
+# MAX_US to come out of, which on the laptop is C3 (350 us as it says, a millisecond and more as
+# measured). KWin sleeps until about 1.5 ms before each refresh to hand its frame over, and a core
+# that wakes late out of C3 misses the refresh: gui refresh_stats showed 0.11 % to 0.40 % of
+# refreshes skipped on a still screen with C3, and 0.04 % to 0.07 % without (the desktop: 0.03 %).
+# On battery, idle, the laptop drew no more without it (6.7 W, to 7.6 W with it): C2 saves as much.
+#
+# Not while it sleeps: a suspend (s2idle) puts the cores in the deepest state there is, and is
+# left to. So this is also a systemd sleep hook (its `pre` and `post`), which lets the deep states
+# back before a sleep and takes them away again after it. A kernel option (processor.max_cstate)
+# couldn't do that.
+#
+# Usage: idle-depth limit|full
+#   limit  no idle state deeper than MAX_US (idle-depth.service, at boot)
+#   full   all of them again (when that unit is stopped)
+# Installed by scripts/configure_hardware, see limit_idle_depth.
+#
+# Author: Danylo Malyuta, 2026.
+
+MAX_US=100
+
+# Write $1 (1: off, 0: on) to the `disable` of every idle state deeper than MAX_US.
+set_deep() {
+	for state in /sys/devices/system/cpu/cpu[0-9]*/cpuidle/state[0-9]*; do
+		[ "$(cat "$state/latency" 2>/dev/null || echo 0)" -gt "$MAX_US" ] || continue
+		[ "$(cat "$state/disable")" = "$1" ] || echo "$1" >"$state/disable"
+	done
+}
+
+case $1 in
+limit) set_deep 1 ;;
+full | pre) set_deep 0 ;;
+# After a sleep, as before it: not if the unit was stopped, to have them all.
+post) ! systemctl -q is-active idle-depth.service || set_deep 1 ;;
+*)
+	echo "Usage: idle-depth limit|full" >&2
+	exit 2
+	;;
+esac

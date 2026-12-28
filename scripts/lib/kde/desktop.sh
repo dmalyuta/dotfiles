@@ -36,6 +36,11 @@ configure_effects() {
 	kconf --file kwinrc --group Script-desktopchangeosd --key TextOnly true
 	kwin /Scripting org.kde.kwin.Scripting.start
 
+	# An Alt+Tab switcher that opens without skipping refreshes of the screen, see its main.qml.
+	mkdir -p ~/.local/share/kwin/tabbox
+	ln -sfn "$dotfiles"/config/kwin/tabbox/light_grid ~/.local/share/kwin/tabbox/light_grid
+	kconf --file kwinrc --group TabBox --key LayoutName light_grid
+
 	kconf --file ksmserverrc --group General --key loginMode emptySession
 	kconf --file ksmserverrc --group General --key confirmLogout false
 	kconf --file kdeglobals --group KDE --key AnimationDurationFactor 0

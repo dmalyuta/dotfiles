@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "KWin/WindowSwitcher",
+    "KPlugin": {
+        "Authors": [{ "Name": "Danylo Malyuta" }],
+        "Description": "The thumbnail grid, quick to open, so that the screen skips fewer refreshes",
+        "Id": "light_grid",
+        "License": "GPL-2.0-or-later",
+        "Name": "Light Thumbnail Grid"
+    },
+    "X-Plasma-API": "declarativeappletscript"
+}

@@ -132,6 +132,20 @@ disable = true
 
 [settings.1dafb7183fa6b719eb5a6331edd149df919103063744426c6b3ad0a8418fd123.channel_settings]
 
+# Off: reading it (once a second) makes KWin miss a screen refresh now and then.
+[settings.f42333b13a2853dfb8e516c576470622e74a4659bfffe7ca229f68733beae979]
+name = "acpitz"
+disable = true
+
+[settings.f42333b13a2853dfb8e516c576470622e74a4659bfffe7ca229f68733beae979.channel_settings]
+
+# Off: reading it (once a second) makes KWin miss a screen refresh now and then.
+[settings.08e35524bf7522c8fe591cec3703261fdffe4620bf00cdb0949efffe35b06249]
+name = "acpi_fan"
+disable = true
+
+[settings.08e35524bf7522c8fe591cec3703261fdffe4620bf00cdb0949efffe35b06249.channel_settings]
+
 # TLS/HTTPS Configuration:
 # TLS to secure the REST API with HTTPS. (enabled by default)
 # When enabled, a self-signed certificate will be automatically generated on first startup if no

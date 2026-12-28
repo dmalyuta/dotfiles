@@ -1,0 +1,17 @@
+# KWin's memory back into RAM after each sleep and hibernation, so that the screen doesn't stand
+# still while KWin reads it back bit by bit, see /usr/local/bin/kwin-in-ram. Starts before a sleep
+# and is stopped after it, with sleep.target.
+[Unit]
+Description=Keep KWin's memory in RAM over a sleep
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=kwin-in-ram
+ExecStart=/usr/local/bin/kwin-in-ram before
+ExecStop=/usr/local/bin/kwin-in-ram after
+
+[Install]
+WantedBy=sleep.target

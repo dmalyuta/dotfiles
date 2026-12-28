@@ -121,6 +121,7 @@ flatpak = [
     "io.github.tanaybhomia.Whisp",
     "io.github.tanaybhomia.DeepDive",
     "io.github.amit9838.mousam",
+    "it.mijorus.gearlever",
     "md.obsidian.Obsidian",
     "me.proton.Pass",
     "com.xnview.XnViewMP",

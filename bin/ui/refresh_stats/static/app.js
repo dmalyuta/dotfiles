@@ -2042,4 +2042,5 @@ async function main() {
   scheduleBoots();
 }
 
+ui.tabIcon();
 main();

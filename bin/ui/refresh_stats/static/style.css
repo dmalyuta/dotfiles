@@ -196,3 +196,14 @@
 .table h2 + .sub {
   margin-bottom: 0;
 }
+
+/* The tab's icon: a screen with its frames, one of them skipped. */
+.logo .screen {
+  stroke: var(--cat-1);
+}
+.logo .frame {
+  stroke: var(--good);
+}
+.logo .skipped {
+  stroke: var(--critical);
+}

@@ -777,4 +777,5 @@ try {
   /* Not needed */
 }
 setHorizon([12, 24, 48, 168].includes(saved) ? saved : 24);
+ui.tabIcon();
 load(true);

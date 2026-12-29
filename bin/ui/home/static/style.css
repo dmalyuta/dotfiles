@@ -103,3 +103,17 @@ nav {
   font-size: 14px;
   color: var(--text-2);
 }
+
+/* The tab's icon: a button for each of some tools. */
+.logo .tool-1 {
+  fill: var(--cat-1);
+}
+.logo .tool-2 {
+  fill: var(--cat-2);
+}
+.logo .tool-3 {
+  fill: var(--cat-3);
+}
+.logo .tool-4 {
+  fill: var(--cat-4);
+}

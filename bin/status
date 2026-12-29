@@ -8,8 +8,9 @@ Usage: status [--gpu | --power | --about]
   --about  Only the software and hardware.
 
 The software, battery, power draw, battery life and power settings, with a second column beside
-them of the hardware, temperatures and fans, and the NVIDIA GPU. In a terminal too narrow for two
-columns, or without one, the sections are stacked instead.
+them of the hardware, temperatures and fans, the NVIDIA GPU, and how the screen refreshed over the
+last hour. In a terminal too narrow for two columns, or without one, the sections are stacked
+instead.
 
 It only reads sysfs and procfs (plus KDE's battery estimate and screen modes), and runs nvidia-smi
 only on a GPU that is already on and that the driver never powers off: nvidia-smi, like anything
@@ -35,6 +36,7 @@ import time
 USAGE = "Usage: status [--gpu | --power | --about]"
 SYS = "/sys/class"
 VALUE_WIDTH = 43  # A row's value, to stay within the section header's 64 columns.
+LINK_ICON = "\uf08e"  # An arrow out of a box, in a Nerd Font: after a title that opens a page.
 
 if sys.stdout.isatty() and not os.environ.get("NO_COLOR"):
     BOLD, DIM, RED, GREEN, YELLOW, CYAN, RESET = (
@@ -150,8 +152,8 @@ def duration(ms):
 
 
 def plain(text):
-    """Text without its color codes."""
-    return re.sub(r"\x1b\[\d{1,2}m", "", text)
+    """Text without its color codes and links."""
+    return re.sub(r"\x1b\[\d{1,2}m|\x1b\]8;;.*?\x1b\\", "", text)
 
 
 def dim(text):
@@ -159,10 +161,14 @@ def dim(text):
 
 
 class Section(list):
-    """A section's lines: its header, then its rows."""
+    """A section's lines: its header, then its rows. With a `url`, a click on the title, which
+    has an icon after it, opens it, in a terminal that knows links (OSC 8, as kitty does)."""
 
-    def __init__(self, title):
-        super().__init__([f"{BOLD}{CYAN}━━ {title} {'━' * (60 - len(title))}{RESET}"])
+    def __init__(self, title, url=None):
+        link = url and RESET
+        title = f"{title} {LINK_ICON}" if link else title
+        name = f"\x1b]8;;{url}\x1b\\{title}\x1b]8;;\x1b\\" if link else title
+        super().__init__([f"{BOLD}{CYAN}━━ {name} {'━' * (60 - len(title))}{RESET}"])
 
     def row(self, label, value):
         """A label and value. A value too wide has its trailing (comment) moved to the next line."""
@@ -345,6 +351,80 @@ def gpu_section(nv, laptop):
 
 
 # --------------------------------------------------------------------------------------------------
+# The screen's refreshes.
+# --------------------------------------------------------------------------------------------------
+
+
+def refresh_rows(seconds):
+    """The rows of the last `seconds` that gui refresh_stats has recorded in this boot, one per
+    second with frames, as {column: number}."""
+    boot = read("/proc/sys/kernel/random/boot_id") or ""
+    path = os.path.expanduser(f"~/.cache/refresh_stats/boots/{boot}/sec.csv")
+    since, rows = time.time() - seconds, []
+    try:
+        with open(path, "rb") as f:
+            columns = f.readline().decode().strip().split(",")
+            # Only the file's end: a row is about 200 bytes.
+            start = f.tell()
+            if f.seek(0, os.SEEK_END) - 400 * seconds > start:
+                f.seek(-400 * seconds, os.SEEK_END)
+                f.readline()  # The rest of a row cut in two.
+            else:
+                f.seek(start)
+            for line in f:
+                values = line.decode().strip().split(",")
+                # Not a row that is being written.
+                if len(values) == len(columns) and float(values[0]) >= since:
+                    rows.append({c: float(v or 0) for c, v in zip(columns, values)})
+    except (OSError, ValueError):
+        pass
+    return rows
+
+
+def refresh_section():
+    """How the screen refreshed over the last hour, as the page of gui refresh_stats has it when it
+    opens. The verdict is worked out as there: keep it the same as checks() and renderVerdict() in
+    bin/ui/refresh_stats/static/app.js."""
+    s = Section("Screen refresh rate", "http://refresh_stats.localhost/")
+    rows = refresh_rows(3600)
+    total = {c: sum(row[c] for row in rows) for c in ("refreshes", "skipped", "frames", "off_grid")
+             if rows}
+    if not total or not total["refreshes"]:
+        s.row("Status", f"{DIM}nothing recorded in the last hour{RESET}")
+        return s
+
+    skipped = total["skipped"] / total["refreshes"]
+    off_grid = total["off_grid"] / max(1, total["frames"])
+    # 0 is good, 1 middling, 2 bad; the worst of them is the verdict.
+    grades = [(skipped >= 0.001) + (skipped >= 0.01), (off_grid >= 0.005) + (off_grid >= 0.05),
+              0 if all(row["clock"] == 0 for row in rows) else 2]
+    # The recording has stopped, unless it was told to.
+    mode = read(os.path.expanduser("~/.local/state/refresh_stats/mode"))
+    if time.time() - rows[-1]["t"] > 16 and mode not in ("efficient", "off"):
+        grades.append(1)
+    colors = (GREEN, YELLOW, RED)
+    verdict = ("Refreshing properly", "Refreshing, with hiccups", "Not refreshing properly")
+    s.row("Status", f"{colors[max(grades)]}{verdict[max(grades)]}{RESET} {dim('last hour')}")
+
+    # Of each second, the refresh rate less the refreshes skipped. Counting its frames instead
+    # would be off by one now and then, as a second doesn't start with a refresh.
+    rates = sorted(1000 / row["period_ms"] * (1 - row["skipped"] / row["refreshes"])
+                   for row in rows if row["period_ms"] and row["refreshes"])
+    # The mode's rate, of the display that the recording is closest to.
+    targets = [float(m[1]) for m in (re.search(r"@([\d.]+)", d[1]) for d in displays()) if m]
+    if targets and rates:
+        s.row("Target", f"{min(targets, key=lambda hz: abs(hz - rates[-1])):.2f} Hz")
+    if rates:
+        s.row("Actual", f"{rates[len(rates) // 2]:.2f} Hz median "
+              + dim(f"{rates[len(rates) // 100]:.2f} Hz p1"))
+    percent = 100 * skipped
+    digits = 0 if percent == 0 else 4 if percent < 0.01 else 2 if percent < 1 else 1
+    # In a color only where there are too many.
+    s.row("Skipped refreshes", ("", YELLOW, RED)[grades[0]] + f"{percent:.{digits}f}%{RESET}")
+    return s
+
+
+# --------------------------------------------------------------------------------------------------
 # Software and hardware.
 # --------------------------------------------------------------------------------------------------
 
@@ -408,6 +488,7 @@ def edid_name(edid_file):
     return None
 
 
+@functools.cache
 def displays():
     """(connector, mode, scale) of each display that is on: the current mode from KDE, else the
     preferred one from the kernel."""
@@ -912,7 +993,8 @@ def main():
         show(power_sections, [])
         return
     show([software_section(), *power_sections, settings_section(cpu_load, thread_load)],
-         [hardware_section(nv, psu, bat_path), temps_section(nv, psu), gpu_section(nv, bool(bat_path))])
+         [hardware_section(nv, psu, bat_path), temps_section(nv, psu),
+          gpu_section(nv, bool(bat_path)), refresh_section()])
 
 
 if __name__ == "__main__":

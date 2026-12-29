@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <title>Personal Tools</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -20,6 +21,23 @@
       </nav>
     </main>
 
+    <!-- (Only for the tab's icon, see ui.tabIcon.) -->
+    <svg
+      class="logo tab-only"
+      viewBox="0 0 24 24"
+      width="24"
+      height="24"
+      fill="none"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <rect class="tool-1" x="2.5" y="2.5" width="8.5" height="8.5" rx="2.2" />
+      <rect class="tool-2" x="13" y="2.5" width="8.5" height="8.5" rx="2.2" />
+      <rect class="tool-3" x="2.5" y="13" width="8.5" height="8.5" rx="2.2" />
+      <rect class="tool-4" x="13" y="13" width="8.5" height="8.5" rx="2.2" />
+    </svg>
     <div id="tip" role="tooltip" hidden></div>
     <script src="ui.js"></script>
     <script src="app.js"></script>

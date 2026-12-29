@@ -37,6 +37,8 @@ set_up_git_filters() {
 		# Device serial numbers. Not the dummy one that every ASUS Aura board reports, which
 		# OpenRGB needs to match the board to its saved zone sizes.
 		[openrgb-serial]='/"9876543210"/! s/^( *"serial": )"[^"]*"/\1""/'
+		# The model picked last in Claude Code (/model), which changes all the time.
+		[claude-model]='/^  "model": "[^"]*",$/d'
 	)
 	for filter in "${!filters[@]}"; do
 		git -C "$dotfiles" config "filter.$filter.clean" "sed -E '${filters[$filter]}'"

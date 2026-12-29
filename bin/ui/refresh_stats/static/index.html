@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <title>Refresh stats</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -195,6 +196,23 @@
         isn't recorded. Recordings are in ~/.cache/refresh_stats.
       </footer>
     </main>
+    <!-- (Only for the tab's icon, see ui.tabIcon.) -->
+    <svg
+      class="logo tab-only"
+      viewBox="0 0 24 24"
+      width="24"
+      height="24"
+      fill="none"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <rect class="screen" x="2" y="3" width="20" height="14.5" rx="2.5" />
+      <path class="screen" d="M8 21.5h8" />
+      <path class="frame" d="M7 7v6.5M10.3 7v6.5M17 7v6.5" />
+      <path class="skipped" d="M13.7 12v1.5" />
+    </svg>
     <div id="tip" role="tooltip" hidden></div>
     <script src="ui.js"></script>
     <script src="app.js"></script>

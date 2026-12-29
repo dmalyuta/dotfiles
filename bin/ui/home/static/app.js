@@ -35,5 +35,7 @@ document.addEventListener("pointermove", (ev) => {
   el.style.setProperty("--y", Math.max(-FAR, Math.min(r.height + FAR, y)) + "px");
 });
 
+ui.tabIcon();
+
 // (Back on this page from the one that was opened: nothing is pointed at yet.)
 addEventListener("pageshow", () => ui.tip.hide());

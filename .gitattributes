@@ -3,3 +3,4 @@
 config/obs/scenes/*.json filter=obs-scene
 config/obs/profiles/*/basic.ini filter=obs-profile
 config/OpenRGB/**/*.json filter=openrgb-serial
+home/.claude/settings.json filter=claude-model

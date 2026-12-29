@@ -71,3 +71,8 @@ td.woke {
   min-width: 240px;
   color: var(--muted);
 }
+
+/* The tab's icon: a moon. */
+.logo .moon {
+  fill: var(--warn);
+}

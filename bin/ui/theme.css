@@ -1262,6 +1262,10 @@ body.side-held * {
   min-width: 0;
   min-height: 0;
 }
+/* A logo that is only there for the tab's icon (ui.tabIcon), on a page that shows none. */
+.logo.tab-only {
+  display: none;
+}
 /* The top line of a tool: at its left a .brand (the title with its logo, the menus, and what
    there is to say, a .meta: one line, cut short, so that a long message moves nothing), at
    its right the .controls, in one line. */

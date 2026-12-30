@@ -438,6 +438,7 @@ def refresh_section():
     since = "since wake" if woke else "since boot"
     s.row("Recorded", f"last {minutes(rows)} "
           + dim(f"{minutes(awake)} {since}" if now else f"nothing {since}"))
+    s.row("Recording mode", mode if mode in ("always", "efficient", "off") else "always")
     colors = (GREEN, YELLOW, RED)
     verdict = ("Refreshing properly", "Refreshing, with hiccups", "Not refreshing properly")
     s.row("Status", f"{colors[hour['grade']]}{verdict[hour['grade']]}{RESET}"

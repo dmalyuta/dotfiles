@@ -41,35 +41,81 @@
             >Refresh now
           </button>
         </div>
+        <div class="seg accent">
+          <button
+            type="button"
+            id="quiet"
+            aria-pressed="false"
+            data-tip="Quiet periods (asleep, screen off) are shown. Click to hide them."
+            data-label="Quiet Periods"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <use href="icons/eye.svg#i" /></svg
+            >Quiet Periods
+          </button>
+        </div>
         <div class="quiet">
+          <span class="opt-label">Exclude switching</span>
           <div
             class="seg accent"
-            id="quiet"
+            id="exclude-switches"
             role="group"
-            aria-label="Quiet periods, when nothing was recorded"
+            aria-label="Leave out frames during Alt+Tab window switching or virtual desktop switches"
           >
             <button
               type="button"
-              data-quiet="include"
-              aria-pressed="true"
-              data-tip="Show the periods when nothing was recorded (asleep, screen off). They count towards the time picked in Show: the figures are of what was recorded in it."
-              data-label="Include"
+              data-filter="alt_tab"
+              aria-pressed="false"
+              data-tip="Leave out seconds during Alt+Tab window switching from all figures, smoothness ratings, charts and listed gaps."
+              data-label="Window"
             >
-              Include
+              <svg
+                viewBox="0 0 20 20"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <use href="icons/window.svg#i" /></svg
+              >Window
             </button>
             <button
               type="button"
-              data-quiet="exclude"
+              data-filter="desktop_switch"
               aria-pressed="false"
-              data-tip="Leave out the periods when nothing was recorded (asleep, screen off). The time picked in Show, and the figures, are of the last that was recorded, however long ago."
-              data-label="Exclude"
+              data-tip="Leave out seconds during virtual desktop switches from all figures, smoothness ratings, charts and listed gaps."
+              data-label="Desktop"
             >
-              Exclude
+              <svg
+                viewBox="0 0 20 20"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <use href="icons/desktop.svg#i" /></svg
+              >Desktop
             </button>
           </div>
-          Quiet Periods
         </div>
-        <span class="live" id="live"></span>
       </div>
     </header>
     <p class="banner" id="error" hidden></p>

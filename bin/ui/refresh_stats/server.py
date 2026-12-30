@@ -281,6 +281,9 @@ def update(data, q):
             "gaps": rows_after(os.path.join(folder, "gaps.csv"), num("gaps_since"))
             if os.path.exists(os.path.join(folder, "gaps.csv"))
             else "",
+            "switches": rows_after(os.path.join(folder, "switches.csv"), num("switches_since"))
+            if os.path.exists(os.path.join(folder, "switches.csv"))
+            else "",
             "events": events(
                 data,
                 folder,

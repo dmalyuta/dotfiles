@@ -169,6 +169,13 @@ function setGpuAwake(window) {
 workspace.windowActivated.connect(setGpuAwake);
 setGpuAwake(workspace.activeWindow);
 
+// Notify refresh_stats (collector.py) when a window is activated, so an Alt+Tab switch where Alt
+// is held stays marked until Alt is released and the chosen window gets focus.
+workspace.windowActivated.connect(() => {
+    callDBus("org.danymal.RefreshStats", "/RefreshStats", "org.danymal.RefreshStats",
+        "WindowActivated");
+});
+
 // Meta+C focuses VS Code right away. Within the next second, Meta+C again shows all VS Code windows
 // to pick from, while Meta+<key> focuses that workspace's window, opening it if needed.
 const sequenceMs = 1000;

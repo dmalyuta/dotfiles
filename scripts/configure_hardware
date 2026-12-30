@@ -39,6 +39,7 @@ step "Configuring the kernel"
 hide_rdseed_boot_message
 # Fewer skipped screen refreshes on a laptop.
 limit_idle_depth
+tune_laptop_cpu_profile
 # No text console between the boot splash and the login screen.
 seamless_boot_splash
 keep_hardware_clock_in_utc

@@ -18,27 +18,36 @@ keep_kwin_off_vulkan() {
 	fi
 }
 
-# On the desktop KWin drives one GPU only: the CPU's iGPU if a screen is plugged into the
-# motherboard, the NVIDIA card otherwise. With both, copies between the two make the cursor choppy
-# (and log "Failed to allocate a graphics buffer for a swapchain"). A screen on the other GPU
-# stays dark. The file looks at each login: the cards' numbers can change between boots.
+# KWin drives one GPU only: the CPU's iGPU if a screen is connected to it (always true on a laptop,
+# whose built-in display and USB-C outputs are on the iGPU), the NVIDIA card otherwise. With both,
+# KWin's multi-GPU copy path fails to allocate swapchain buffers ("Failed to allocate a graphics
+# buffer for a swapchain"), stalling the render thread for 17-33 ms (up to 267 ms after a wake) and
+# making the cursor choppy. A screen on the other GPU stays dark, except on a laptop where an
+# external HDMI display on the NVIDIA card is already connected at login (then the iGPU stays first
+# and the NVIDIA card is added for it). The file looks at each login: the cards' numbers can change
+# between boots.
 #
-# The iGPU was for a smooth cursor while NVIDIA's driver gave KWin no vblank timestamps, see
-# nvidia_vblank_timestamps in scripts/lib/hardware/system.sh. It stays the way out if that option
-# stops working.
+# On the desktop, the iGPU was also for a smooth cursor while NVIDIA's driver gave KWin no vblank
+# timestamps, see nvidia_vblank_timestamps in scripts/lib/hardware/system.sh. It stays the way out
+# if that option stops working.
 # Apps then draw on the iGPU too, unless started with bin/nvidia-run.
 keep_kwin_on_one_gpu() {
 	rm -f ~/.config/plasma-workspace/env/kwin-nvidia-only.sh # its name until 2026-11
-	if ! is_laptop && has_nvidia; then
+	if has_nvidia; then
 		mkdir -p "${kwin_gpu_env%/*}"
 		cat >"$kwin_gpu_env" <<'EOF'
 # KWin drives one GPU only, see keep_kwin_on_one_gpu in the dotfiles' scripts/lib/kde/input.sh: the
-# iGPU if a screen is plugged into it, the NVIDIA card otherwise.
-kwin_igpu='' kwin_nvidia=''
+# iGPU if a screen is connected to it, the NVIDIA card otherwise.
+kwin_igpu='' kwin_nvidia='' kwin_nvidia_screen=''
 for card in /sys/class/drm/card*; do
 	case ${card##*/} in *-*) continue ;; esac
 	case $(readlink "$card/device/driver") in
-	*/nvidia) kwin_nvidia=/dev/dri/${card##*/} ;;
+	*/nvidia)
+		kwin_nvidia=/dev/dri/${card##*/}
+		for status in "$card"-*/status; do
+			[ "$(cat "$status" 2>/dev/null)" = connected ] && kwin_nvidia_screen=1
+		done
+		;;
 	*/amdgpu | */i915 | */xe)
 		for status in "$card"-*/status; do
 			[ "$(cat "$status" 2>/dev/null)" = connected ] && kwin_igpu=/dev/dri/${card##*/}
@@ -46,8 +55,14 @@ for card in /sys/class/drm/card*; do
 		;;
 	esac
 done
-[ -n "$kwin_igpu$kwin_nvidia" ] && export KWIN_DRM_DEVICES=${kwin_igpu:-$kwin_nvidia}
-unset card status kwin_igpu kwin_nvidia
+kwin_laptop=''
+for bat in /sys/class/power_supply/BAT*; do [ -d "$bat" ] && kwin_laptop=1; done
+if [ -n "$kwin_igpu" ] && [ -n "$kwin_nvidia_screen" ] && [ -n "$kwin_laptop" ]; then
+	export KWIN_DRM_DEVICES="$kwin_igpu:$kwin_nvidia"
+elif [ -n "$kwin_igpu$kwin_nvidia" ]; then
+	export KWIN_DRM_DEVICES=${kwin_igpu:-$kwin_nvidia}
+fi
+unset card status bat kwin_igpu kwin_nvidia kwin_nvidia_screen kwin_laptop
 EOF
 	else
 		rm -f "$kwin_gpu_env"

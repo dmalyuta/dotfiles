@@ -29,12 +29,21 @@ set_virtual_desktops() {
 
 configure_effects() {
 	local effect
-	# Flash the desktop name for 200 ms on switch. This OSD is a KWin script, which a reconfigure
-	# does not load, so start the scripts (apphotkeys too, see set_up_app_hotkeys).
-	kconf --file kwinrc --group Plugins --key desktopchangeosdEnabled true
-	kconf --file kwinrc --group Script-desktopchangeosd --key PopupHideDelay 200
-	kconf --file kwinrc --group Script-desktopchangeosd --key TextOnly true
+	# Flash the desktop name for 200 ms above the taskbar on switch, using our lightweight OSD
+	# (config/kwin/desktop_osd) instead of KWin's PlasmaCore.Window desktopchangeosd.
+	mkdir -p ~/.local/share/kwin/scripts
+	ln -sfn "$dotfiles"/config/kwin/desktop_osd ~/.local/share/kwin/scripts/desktop_osd
+	kconf --file kwinrc --group Plugins --key desktopchangeosdEnabled false
+	kconf --file kwinrc --group Plugins --key desktop_osdEnabled true
+	kconf --file kwinrc --group Script-desktop_osd --key PopupHideDelay 200
+	kwin /Scripting org.kde.kwin.Scripting.unloadScript desktopchangeosd
+	kwin /Scripting org.kde.kwin.Scripting.unloadScript desktop_osd
 	kwin /Scripting org.kde.kwin.Scripting.start
+
+	# Give KWin a larger pre-vblank safety margin ("Prefer smoother animations"): with the
+	# default Medium, idle frames shrink the margin to ~1.5-2 ms, so heavier 3-6 ms bursts
+	# (virtual desktop switches, light_grid Alt+Tab) miss a vblank ~half the time.
+	kconf --file kwinrc --group Compositing --key LatencyPolicy High
 
 	# An Alt+Tab switcher that opens without skipping refreshes of the screen, see its main.qml.
 	mkdir -p ~/.local/share/kwin/tabbox

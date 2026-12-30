@@ -26,12 +26,23 @@
 }
 .controls {
   justify-content: flex-start;
+  align-items: flex-end;
 }
-/* The choice of the quiet periods, and what it is of after it. */
+/* A toggle group with its label left-aligned above it. */
 .quiet {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.opt-label {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--muted);
+}
+#exclude-switches button[aria-pressed="true"] {
+  background: var(--critical);
+  color: var(--on-accent);
 }
 #refresh {
   white-space: nowrap;
@@ -48,13 +59,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-.live {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  color: var(--muted);
 }
 .dot {
   width: 9px;

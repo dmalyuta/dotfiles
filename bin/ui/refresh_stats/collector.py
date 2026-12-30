@@ -13,6 +13,8 @@ keeps, for the running boot, in ~/.cache/refresh_stats/boots/BOOT_ID:
   gaps.csv      each gap between frames that skipped a refresh (at most GAPS_PER_MINUTE a minute)
   events.csv    sleeps, hibernations, and stretches with the screen off, the session locked
                 (with the screen on, or off) or nobody logged in
+  switches.csv  Alt+Tab window switches and virtual desktop switches (start, end, kind), for
+                optional filtering in the UI
   modes.csv     the mode this recorded in, see below: a row at each change, with its time
   slow.jsonl    what the machine was doing while refreshes were skipped for seconds on end, see
                 snapshot: a JSON object a line
@@ -522,16 +524,33 @@ def session_started():
     return int(m[1]) / 1e6 if m and int(m[1]) else None
 
 
-# The signal that the session's screen saver (KDE's and GNOME's screen lockers are that) gives
-# as the session is locked and unlocked, on the session bus.
+# The signals watched on the session bus: the screen saver locking/unlocking, KWin switching
+# virtual desktops, and KWin's Alt+Tab window-switcher shortcuts.
 LOCK_INTERFACE = "org.freedesktop.ScreenSaver"
 LOCK_SIGNAL = "ActiveChanged"
+VDM_INTERFACE = "org.kde.KWin.VirtualDesktopManager"
+VDM_SIGNAL = "currentChanged"
+ACCEL_INTERFACE = "org.kde.kglobalaccel.Component"
+ACCEL_PATH = "/component/kwin"
+ACCEL_SIGNALS = ("globalShortcutPressed", "globalShortcutReleased", "globalShortcutRepeated")
+ALT_TAB_PREFIX = "Walk Through Windows"
+WIN_ACT_INTERFACE = "org.danymal.RefreshStats"
+WIN_ACT_MEMBER = "WindowActivated"
+# How far before and after a switch signal to mark as part of the switch, in seconds: covers
+# compositor work right before the signal, KWin's desktopchangeosd (PopupHideDelay 200 ms) or
+# TabBox closing, and brief settle. For Alt+Tab, the span stays open up to ALT_TAB_HOLD_MAX
+# seconds while Alt is held, and closes ALT_TAB_AFTER seconds after KWin activates a window.
+SWITCH_WINDOWS = {
+    "desktop_switch": (0.3, 0.5),
+    "alt_tab": (0.3, 0.6),
+}
+ALT_TAB_HOLD_MAX = 5.0
 
 
 def watch_locks():
-    """Start listening for the session being locked and unlocked: a `busctl monitor` that writes
-    each signal of it as a line of JSON, read by lock_change. None if it can't be run: the gaps
-    of short locks then count as skipped refreshes."""
+    """Start listening on the session bus for lock/unlock, virtual desktop switches, and Alt+Tab
+    window switches: a `busctl monitor` that writes each signal as a line of JSON, read by
+    dbus_event. None if it can't be run."""
     try:
         return subprocess.Popen(
             [
@@ -541,6 +560,12 @@ def watch_locks():
                 "--json=short",
                 "--match",
                 f"type='signal',interface='{LOCK_INTERFACE}',member='{LOCK_SIGNAL}'",
+                "--match",
+                f"type='signal',interface='{VDM_INTERFACE}',member='{VDM_SIGNAL}'",
+                "--match",
+                f"type='signal',interface='{ACCEL_INTERFACE}',path='{ACCEL_PATH}'",
+                "--match",
+                f"type='method_call',interface='{WIN_ACT_INTERFACE}',member='{WIN_ACT_MEMBER}'",
             ],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -551,17 +576,27 @@ def watch_locks():
         return None
 
 
-def lock_change(line):
-    """Whether a line from watch_locks says that the session was locked (True) or unlocked
-    (False). None if it is neither."""
+def dbus_event(line):
+    """Parse a line from watch_locks: ("lock", bool), ("desktop_switch", None), ("alt_tab", None),
+    or None."""
     try:
         msg = json.loads(line)
-        if msg.get("interface") != LOCK_INTERFACE or msg.get("member") != LOCK_SIGNAL:
-            return None
-        locked = msg["payload"]["data"][0]
+        iface = msg.get("interface")
+        member = msg.get("member")
+        if iface == LOCK_INTERFACE and member == LOCK_SIGNAL:
+            locked = msg["payload"]["data"][0]
+            return ("lock", locked) if isinstance(locked, bool) else None
+        if iface == VDM_INTERFACE and member == VDM_SIGNAL:
+            return ("desktop_switch", None)
+        if iface == ACCEL_INTERFACE and member in ACCEL_SIGNALS:
+            data = msg["payload"]["data"]
+            if len(data) >= 2 and isinstance(data[1], str) and data[1].startswith(ALT_TAB_PREFIX):
+                return ("alt_tab", None)
+        if iface == WIN_ACT_INTERFACE and member == WIN_ACT_MEMBER:
+            return ("window_activated", None)
     except (ValueError, AttributeError, KeyError, IndexError, TypeError):
         return None
-    return locked if isinstance(locked, bool) else None
+    return None
 
 
 def locked_now():
@@ -677,6 +712,14 @@ class Recorder:
         with open(os.path.join(self.folder, "events.csv"), "a") as f:
             f.write(f"{start:.3f},{end:.3f},{kind}\n")
         self.events += 1
+
+    def switch(self, start, end, kind):
+        path = os.path.join(self.folder, "switches.csv")
+        new = not os.path.exists(path)
+        with open(path, "a") as f:
+            if new:
+                f.write("start,end,kind\n")
+            f.write(f"{start:.3f},{end:.3f},{kind}\n")
 
     def mode(self, t, mode, since=None):
         """Record that this records in `mode` from Unix time t, unless it did already. A boot
@@ -813,6 +856,8 @@ def main():
     lock_watch = watch_locks()
     lock_fd = lock_watch.stdout.fileno() if lock_watch else None
     lock_buf = b""
+    # Open switch spans being merged, by kind: [start_mono, end_mono, wall_offset].
+    open_switches = {}
 
     stop = []
     signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
@@ -1183,10 +1228,31 @@ def main():
                 lock_buf += data
                 *lines, lock_buf = lock_buf.split(b"\n")
                 for line in lines:
-                    change = lock_change(line)
-                    # The signal comes once per object that the screen saver has: the first counts.
-                    if change is not None:
-                        set_away(now, locked=change)
+                    ev = dbus_event(line)
+                    if ev is None:
+                        continue
+                    kind, val = ev
+                    if kind == "lock":
+                        # The signal comes once per object that the screen saver has: the first counts.
+                        set_away(now, locked=val)
+                    elif kind == "window_activated":
+                        span_sw = open_switches.get("alt_tab")
+                        if span_sw is not None and span_sw[3]:
+                            span_sw[1] = now + SWITCH_WINDOWS["alt_tab"][1]
+                            span_sw[3] = False
+                    else:
+                        before, after = SWITCH_WINDOWS[kind]
+                        hold = kind == "alt_tab"
+                        tail = ALT_TAB_HOLD_MAX if hold else after
+                        span_sw = open_switches.get(kind)
+                        if span_sw is not None and now - before <= span_sw[1]:
+                            span_sw[1] = max(span_sw[1], now + tail)
+                            if hold:
+                                span_sw[3] = True
+                        else:
+                            if span_sw is not None:
+                                rec.switch(span_sw[0] + span_sw[2], span_sw[1] + span_sw[2], kind)
+                            open_switches[kind] = [now - before, now + tail, wall_offset(), hold]
             else:
                 try:
                     data = os.read(fd, mouse_event.size * 256)
@@ -1222,6 +1288,12 @@ def main():
         if slow["seen"] is not None and now - slow["seen"] >= SLOW_EVERY:
             slow["seen"] = None
             note("after")
+        # Flush switch spans whose trailing window has elapsed.
+        for kind in list(open_switches):
+            span_sw = open_switches[kind]
+            if now >= span_sw[1]:
+                rec.switch(span_sw[0] + span_sw[2], span_sw[1] + span_sw[2], kind)
+                del open_switches[kind]
         if now - last_summary > 60:
             last_summary = now
             rec.summary()
@@ -1248,6 +1320,9 @@ def main():
     while pending and pending[0]["end"] + HOLD_SECONDS < now:
         settle(pending.popleft())
     pending.clear()
+    for kind, span_sw in open_switches.items():
+        rec.switch(span_sw[0] + span_sw[2], span_sw[1] + span_sw[2], kind)
+    open_switches.clear()
     close_bucket()
     rec.flush_minute()
     if probe is not None:

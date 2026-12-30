@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "desktop_osd",
+        "Name": "Light Desktop OSD",
+        "Description": "Lightweight bottom-center desktop change OSD without PlasmaCore.Window overhead",
+        "Version": "1.0",
+        "License": "MIT"
+    },
+    "X-Plasma-API": "declarativescript"
+}

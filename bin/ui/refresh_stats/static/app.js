@@ -68,11 +68,16 @@ const state = {
     return resFor(span());
   },
   get rows() {
-    return state.data[state.res];
+    return state.filtered[state.res];
   },
   info: null, // The last /api/update answer, less its rows
   cols: {}, // Column name -> index in a row
   gaps: [], // The listed gaps: [t, gap_ms, skipped, moving, kind]
+  switches: [], // Alt+Tab and virtual desktop switch spans: [start, end, kind]
+  filter: { alt_tab: false, desktop_switch: false }, // Which switch kinds to exclude
+  filtered: { sec: [], min: [] }, // Rows with excluded switch seconds left out
+  excludedSpans: [], // Merged [start, end] spans currently excluded
+  droppedSpans: [], // Merged [t0, t1] second-ranges dropped from sec by switch filters
   zoom: null, // [t0, t1] when zoomed in
   every: 5, // Seconds between updates, 0 for never
   timer: null,
@@ -279,44 +284,72 @@ function fullSpan() {
 // it. So lengths and places along the charts are worked out in "axis seconds": `toAxis` of a
 // Unix time, and back with `toTime`. With the quiet periods included the two are the same.
 // Spans (state.zoom, span()) are always in Unix time.
-let parts = []; // What was recorded: { a, b, at }, from Unix time a to b, `at` on the axis.
-const excluding = () => state.quiet === "exclude" && parts.length > 0;
+let parts = []; // Kept spans on the axis: { a, b, at, cut } (`cut`: quiet period before it).
+const excluding = () => parts.length > 0;
 
-// Find the parts again, from the rows: by the second as far back as those go, before that by the
-// minute. A minute's row says how much of it was recorded (span), not when: that is taken to be
-// next to the row before or after it.
+// Subtract sorted non-overlapping `holes` ([a, b]) from `list` ({ a, b, cut }), marking pieces
+// split by a hole with cut = false so collapsed switches stitch cleanly without a quiet-period cut.
+function subtractHoles(list, holes) {
+  if (!holes.length) return list;
+  const out = [];
+  let hi = 0;
+  for (const p of list) {
+    let a = p.a,
+      cut = p.cut;
+    while (hi < holes.length && holes[hi][1] <= a) hi++;
+    for (let j = hi; j < holes.length && holes[j][0] < p.b; j++) {
+      if (holes[j][0] > a) out.push({ a, b: holes[j][0], at: 0, cut });
+      a = Math.max(a, holes[j][1]);
+      cut = false;
+    }
+    if (a < p.b) out.push({ a, b: p.b, at: 0, cut });
+  }
+  return out;
+}
+
+// Find the parts again: when quiet periods are excluded, the recorded spans (minus any dropped
+// switch spans); when quiet periods are included and switches are excluded, the whole boot minus
+// dropped switch spans; otherwise empty (raw Unix time).
 function findParts() {
   const { sec, min } = state.data,
     c = state.cols,
-    was = parts;
+    was = parts,
+    holes = state.droppedSpans;
   parts = [];
-  const add = (a, b, slack) => {
-    const last = parts[parts.length - 1];
-    if (last && a - last.b <= slack) last.b = Math.max(last.b, b);
-    else parts.push({ a, b, at: 0 });
-  };
-  const bySecond = sec.length ? sec[0][0] : Infinity;
-  for (let i = 0; i < min.length && min[i][0] < bySecond; i++) {
-    let a = min[i][0],
-      b = a + 60;
-    const length = Math.max(1, min[i][c.span] || 0);
-    if (length < 55) {
-      const before = i > 0 && min[i - 1][0] === a - 60,
-        after = i + 1 < min.length && min[i + 1][0] === b;
-      if (after && !before) a = b - length;
-      else b = a + length;
+  if (state.quiet !== "exclude") {
+    if (!holes.length || !state.info) return;
+    const [f0, f1] = fullSpan();
+    parts = subtractHoles([{ a: f0, b: f1, at: 0, cut: false }], holes);
+  } else {
+    const add = (a, b, slack) => {
+      const last = parts[parts.length - 1];
+      if (last && a - last.b <= slack) last.b = Math.max(last.b, b);
+      else parts.push({ a, b, at: 0, cut: parts.length > 0 });
+    };
+    const bySecond = sec.length ? sec[0][0] : Infinity;
+    for (let i = 0; i < min.length && min[i][0] < bySecond; i++) {
+      let a = min[i][0],
+        b = a + 60;
+      const length = Math.max(1, min[i][c.span] || 0);
+      if (length < 55) {
+        const before = i > 0 && min[i - 1][0] === a - 60,
+          after = i + 1 < min.length && min[i + 1][0] === b;
+        if (after && !before) a = b - length;
+        else b = a + length;
+      }
+      if (min[i][0] + 60 > bySecond) {
+        // The minute that the rows by the second begin in: what it has more than they do.
+        const more = length - lowerIn(sec, min[i][0] + 60);
+        if (more < 1) continue;
+        b = bySecond;
+        a = Math.max(min[i][0], b - more);
+      }
+      add(a, b, 5);
     }
-    if (min[i][0] + 60 > bySecond) {
-      // The minute that the rows by the second begin in: what it has more than they do.
-      const more = length - lowerIn(sec, min[i][0] + 60);
-      if (more < 1) continue;
-      b = bySecond;
-      a = Math.max(min[i][0], b - more);
-    }
-    add(a, b, 5);
+    // (A single second missing is no quiet period: the charts' lines go on over it too.)
+    for (const row of sec) add(row[0], row[0] + 1, 1.5);
+    parts = subtractHoles(parts, holes);
   }
-  // (A single second missing is no quiet period: the charts' lines go on over it too.)
-  for (const row of sec) add(row[0], row[0] + 1, 1.5);
   let at = parts.length ? parts[0].a : 0;
   for (const p of parts) {
     p.at = at;
@@ -365,25 +398,172 @@ const lengthOf = ([t0, t1]) => toAxis(t1) - toAxis(t0);
 
 // The quiet periods left out within the span shown: { at, from, to }.
 function cuts() {
-  if (!excluding()) return [];
+  if (state.quiet !== "exclude" || !parts.length) return [];
   const out = [];
   for (let i = 1; i < parts.length; i++)
-    if (parts[i].at > view.at0 && parts[i].at < view.at1)
+    if (parts[i].cut && parts[i].at > view.at0 && parts[i].at < view.at1)
       out.push({ at: parts[i].at, from: parts[i - 1].b, to: parts[i].a });
   return out;
+}
+
+// Whether a real quiet-period cut falls strictly between Unix times a and b.
+function hasQuietCut(a, b) {
+  if (state.quiet !== "exclude" || !parts.length) return false;
+  for (let i = firstPart(parts, (p) => p.a > a); i < parts.length && parts[i].a <= b; i++)
+    if (parts[i].cut) return true;
+  return false;
 }
 
 // Include or exclude the quiet periods. A zoomed-in span stays, if something was recorded in it.
 function setQuiet(quiet) {
   state.quiet = quiet === "exclude" ? "exclude" : "include";
-  ui.press("quiet", "quiet", state.quiet);
+  const btn = $("#quiet");
+  if (btn) {
+    const off = state.quiet === "exclude";
+    btn.setAttribute("aria-pressed", String(off));
+    btn.dataset.tip = off
+      ? "Quiet periods (asleep, screen off) are hidden: Show and the figures are of what was recorded. Click to show them."
+      : "Quiet periods (asleep, screen off) are shown: they count towards Show. Click to hide them.";
+    const use = btn.querySelector("use");
+    if (use) use.setAttribute("href", off ? "icons/eye-off.svg#i" : "icons/eye.svg#i");
+  }
   if (!state.info) return;
+  findParts();
   if (state.zoom) {
     const at = toAxis(state.zoom[0]),
       length = lengthOf(state.zoom);
     if (length >= 10) zoomTo(at, length);
     else state.zoom = null;
   }
+  held.clear();
+  render();
+}
+
+// ---- Excluding Alt+Tab / virtual desktop switches ----
+
+const filterActive = () => state.filter.alt_tab || state.filter.desktop_switch;
+
+// Merge overlapping [start, end] spans for the currently-excluded switch kinds.
+function buildExcludedSpans() {
+  if (!filterActive() || !state.switches.length) return [];
+  const raw = [];
+  for (const s of state.switches) if (state.filter[s[2]]) raw.push([s[0], s[1]]);
+  if (!raw.length) return [];
+  raw.sort((a, b) => a[0] - b[0]);
+  const out = [raw[0]];
+  for (let i = 1; i < raw.length; i++) {
+    const last = out[out.length - 1];
+    if (raw[i][0] <= last[1]) last[1] = Math.max(last[1], raw[i][1]);
+    else out.push(raw[i]);
+  }
+  return out;
+}
+
+// Whether Unix time t falls inside a currently-excluded switch span.
+function isExcludedTime(t) {
+  const sp = state.excludedSpans;
+  if (!sp.length) return false;
+  let lo = 0,
+    hi = sp.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sp[mid][1] < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < sp.length && sp[lo][0] <= t;
+}
+
+// Aggregate filtered per-second rows into per-minute rows (matching Bucket.add in collector.py).
+function aggregateMinutes(secRows) {
+  const c = state.cols,
+    nCols = Object.keys(c).length;
+  if (!secRows.length || !nCols) return [];
+  const sumIdx = [
+    "span",
+    "frames",
+    "refreshes",
+    "skipped",
+    "long_gaps",
+    "discarded",
+    "pauses",
+    "pause_s",
+    "err_sum_ms",
+    "off_grid",
+    "m_refreshes",
+    "m_skipped",
+  ]
+    .map((k) => c[k])
+    .filter((i) => i !== undefined);
+  for (let j = 0; j < 5; j++) if (c.g1 !== undefined) sumIdx.push(c.g1 + j);
+  for (let j = 0; j < 22; j++) if (c.e0 !== undefined) sumIdx.push(c.e0 + j);
+  for (let j = 0; j < 10; j++) if (c.s0 !== undefined) sumIdx.push(c.s0 + j);
+  for (let j = 0; j < 10; j++) if (c.f0 !== undefined) sumIdx.push(c.f0 + j);
+  const maxIdx = ["worst_ms", "err_max_ms", "clock"].map((k) => c[k]).filter((i) => i !== undefined);
+  const minIdx = ["lag_mono_ms", "lag_raw_ms", "smooth", "feel"]
+    .map((k) => c[k])
+    .filter((i) => i !== undefined);
+  const lastIdx = ["mono_raw_s", "period_ms"].map((k) => c[k]).filter((i) => i !== undefined);
+  const out = [];
+  let cur = null,
+    curMin = -1;
+  for (const r of secRows) {
+    const m = Math.floor(r[0] / 60) * 60;
+    if (m !== curMin) {
+      cur = new Array(nCols).fill(0);
+      cur[0] = m;
+      for (const i of minIdx) cur[i] = NaN;
+      out.push(cur);
+      curMin = m;
+    }
+    for (const i of sumIdx) cur[i] += r[i] || 0;
+    for (const i of maxIdx) if (r[i] > cur[i]) cur[i] = r[i];
+    for (const i of minIdx) if (!isNaN(r[i]) && !(cur[i] <= r[i])) cur[i] = r[i];
+    for (const i of lastIdx) if (r[i]) cur[i] = r[i];
+  }
+  return out;
+}
+
+// Recompute state.filtered and state.droppedSpans from state.data and state.switches.
+function applyFilters() {
+  state.excludedSpans = buildExcludedSpans();
+  state.droppedSpans = [];
+  if (!state.excludedSpans.length) {
+    state.filtered = { sec: state.data.sec, min: state.data.min };
+    return;
+  }
+  const sp = state.excludedSpans,
+    sec = state.data.sec,
+    keptSec = [],
+    dropped = [];
+  let si = 0;
+  for (let i = 0; i < sec.length; i++) {
+    const r = sec[i],
+      t0 = r[0],
+      // collector.py names each monotonic-second bucket int(int(mono) + wall_offset()), so its
+      // frames can span [t0 + frac(wall_offset), t0 + 1 + frac(wall_offset)) within [t0, t0 + 2).
+      t1 = t0 + 2;
+    while (si < sp.length && sp[si][1] <= t0) si++;
+    if (si < sp.length && sp[si][0] < t1) {
+      const last = dropped[dropped.length - 1];
+      if (last && t0 <= last[1] + 0.5) last[1] = Math.max(last[1], t0 + 1);
+      else dropped.push([t0, t0 + 1]);
+      continue;
+    }
+    keptSec.push(r);
+  }
+  state.droppedSpans = dropped;
+  const secMinStart = sec.length ? Math.floor(sec[0][0] / 60) * 60 : Infinity;
+  const oldMin = state.data.min.filter((r) => r[0] < secMinStart);
+  state.filtered = { sec: keptSec, min: oldMin.concat(aggregateMinutes(keptSec)) };
+}
+
+function setFilter(kind, on) {
+  state.filter[kind] = !!on;
+  const btn = $(`#exclude-switches button[data-filter="${kind}"]`);
+  if (btn) btn.setAttribute("aria-pressed", String(state.filter[kind]));
+  if (!state.info) return;
+  applyFilters();
+  findParts();
   held.clear();
   render();
 }
@@ -684,7 +864,15 @@ function renderVerdict(T) {
     $("#status"),
     `${dot(level)}<div>${head}<small>${sub || "&nbsp;"}</small>${counts ? `<small>${counts}.</small>` : ""}</div>`,
   );
-  setHTML($("#checks"), list.map((c) => `<li>${dot(c.level)}<span>${c.text}</span></li>`).join(""));
+  const live = info.current && state.every > 0;
+  const updated = {
+    level: live ? "good" : "none",
+    text: info.current ? `${live ? "Updated " : "As of "}${clock(info.now, true)}` : "An earlier boot",
+  };
+  setHTML(
+    $("#checks"),
+    [updated, ...list].map((c) => `<li>${dot(c.level)}<span>${c.text}</span></li>`).join(""),
+  );
 
   const hz = T.period_ms ? 1000 / T.period_ms : NaN;
   const fps = T.span ? T.frames / T.span : NaN;
@@ -893,13 +1081,11 @@ function charts() {
   ];
 }
 
-// How a chart's axis leaves outliers out, see drawTimeline: it fits the values that this share of
-// the rows shown stay under, and over at the other end (of each series), where the largest or
-// the least of them is over OUTLIER_TIMES that range away. With fewer rows than USUAL_ROWS there
-// is no telling the two apart, and all are fitted.
+// How a chart's axis leaves outliers out, see drawTimeline: it fits p1–p99 of the rows shown (of
+// each series), and values outside that range run off the top or bottom with a marker. With fewer
+// rows than USUAL_ROWS there is no telling the two apart, and all are fitted.
 const USUAL_SHARE = 0.99;
 const USUAL_ROWS = 20;
-const OUTLIER_TIMES = 4;
 // The room left over and under the values, as a share of the axis. And an axis that would begin
 // under this share of its top begins at 0.
 const AXIS_ROOM = 0.1;
@@ -1024,9 +1210,7 @@ function drawTimeline() {
     // values fill the chart. But for a few values far from the rest (one long gap in half an
     // hour of none), which would flatten all else: the axis then fits what USUAL_SHARE of the
     // rows stay within, and those run off the top or the bottom, marked there.
-    let least = Infinity,
-      peak = -Infinity,
-      usualLo = Infinity,
+    let usualLo = Infinity,
       usualHi = -Infinity;
     for (const s of def.series) {
       const vals = [];
@@ -1038,19 +1222,15 @@ function drawTimeline() {
       const sorted = Float64Array.from(vals).sort(),
         n = sorted.length,
         few = n < USUAL_ROWS;
-      least = Math.min(least, sorted[0]);
-      peak = Math.max(peak, sorted[n - 1]);
       usualLo = Math.min(usualLo, sorted[few ? 0 : Math.ceil((1 - USUAL_SHARE) * (n - 1))]);
       usualHi = Math.max(usualHi, sorted[few ? n - 1 : Math.floor(USUAL_SHARE * (n - 1))]);
     }
-    if (peak < least) least = peak = usualLo = usualHi = 0; // Nothing to show.
+    if (usualHi < usualLo) usualLo = usualHi = 0; // Nothing to show.
     let lo = 0,
       max = def.fixed;
     if (!def.fixed) {
-      // Not for values that fit on an axis up to OUTLIER_TIMES as tall: those are shown whole.
-      const usual = Math.max(usualHi - usualLo, def.floor);
-      max = peak - usualLo <= OUTLIER_TIMES * usual ? peak : usualHi;
-      lo = usualHi - least <= OUTLIER_TIMES * usual ? least : usualLo;
+      max = usualHi;
+      lo = usualLo;
       for (const [v] of def.ref ? def.ref(T) : [])
         if (def.unit !== "ms") {
           max = Math.max(max, v);
@@ -1219,7 +1399,7 @@ function drawTimeline() {
           v = s.get(rows[i]);
         if (isNaN(v)) continue;
         const k = grouped ? Math.floor(toAxis(t + stepS / 2) / perPx) : i;
-        if (t - lastT > 2.5 * stepS) {
+        if (toAxis(t) - toAxis(lastT) > 2.5 * stepS || hasQuietCut(lastT, t)) {
           emit();
           key = null;
           pen = false;
@@ -1767,7 +1947,9 @@ function drawHists(T) {
 
 function renderGaps() {
   const [t0, t1] = span();
-  const listed = state.gaps.filter((g) => g[0] >= t0 && g[0] <= t1 && g[4] === "skip");
+  const listed = state.gaps.filter(
+    (g) => g[0] >= t0 && g[0] <= t1 && g[4] === "skip" && !isExcludedTime(g[0]),
+  );
   setText(
     $("#gaps-card summary"),
     `Gaps that skipped refreshes (${num(listed.length)} listed in this span)`,
@@ -1885,6 +2067,8 @@ const bars = {
       // The rows of all of them are here already.
       state.preset = preset;
       state.zoom = null;
+      const kept = ui.cookie("refresh_stats");
+      kept.write({ ...kept.read(), preset });
       if (state.info) render();
     },
   }),
@@ -1897,7 +2081,8 @@ const bars = {
     chosen: () => UPDATES[state.every],
     pick: (every) => {
       state.every = every;
-      localStorage.setItem("refresh_stats.every", String(every));
+      const kept = ui.cookie("refresh_stats");
+      kept.write({ ...kept.read(), every });
       schedule();
       render();
     },
@@ -1964,23 +2149,29 @@ function renderMeta() {
   );
   // Always there, zoomed in or not, so that zooming doesn't add a line.
   const [s0, s1] = span(),
-    length = lengthOf([s0, s1]),
-    left = s1 - s0 - length;
+    length = lengthOf([s0, s1]);
+  let filterNote = "",
+    dropped = 0;
+  if (filterActive()) {
+    const names = [];
+    if (state.filter.alt_tab) names.push("Alt+Tab");
+    if (state.filter.desktop_switch) names.push("desktop switches");
+    const rawInSpan = lowerIn(state.data.sec, s1) - lowerIn(state.data.sec, s0);
+    const keptInSpan = lowerIn(state.filtered.sec, s1) - lowerIn(state.filtered.sec, s0);
+    dropped = Math.max(0, rawInSpan - keptInSpan);
+    filterNote = `, excluding ${names.join(" & ")}` + (dropped ? ` (${dur(dropped)})` : "");
+  }
+  const quietLeft = Math.max(0, s1 - s0 - length - dropped);
   setText(
     $("#zoom-note"),
-    `${state.zoom ? "Zoomed in on" : "Showing"} ${dur(length)}${excluding() ? " recorded" : ""}, ` +
+    `${state.zoom ? "Zoomed in on" : "Showing"} ${dur(length)}${state.quiet === "exclude" ? " recorded" : ""}, ` +
       `from ${fromTo([s0, s1], true)}` +
-      (left >= 1 ? `, without ${dur(left)} of quiet periods.` : "."),
+      (quietLeft >= 1 ? `, without ${dur(quietLeft)} of quiet periods` : "") +
+      filterNote +
+      ".",
   );
   bars.range.show();
   $("#unzoom").disabled = !state.zoom;
-  const live = info.current && state.every > 0;
-  setHTML(
-    $("#live"),
-    info.current
-      ? `${dot(live ? "good" : "none")}${live ? "Updated " : "As of "}${clock(info.now, true)}`
-      : `${dot("none")}An earlier boot`,
-  );
 }
 
 // The parts whose text follows the span shown (and so wraps onto more or fewer lines, or is
@@ -2101,13 +2292,15 @@ async function load(fresh) {
     toAxis(state.zoom[1]) >=
       endBefore - Math.max(1, lengthOf(state.zoom) / Math.max(1, view.x1 - view.x0));
   const gapsSince = fresh || !state.gaps.length ? 0 : state.gaps[state.gaps.length - 1][0];
-  // Both kinds of rows, the listed gaps with the first.
+  const switchesSince =
+    fresh || !state.switches.length ? 0 : state.switches[state.switches.length - 1][0];
+  // Both kinds of rows, the listed gaps and switches with the first.
   const [info, byMinute] = await Promise.all(
     ["sec", "min"].map((res) => {
       const rows = state.data[res];
       const since = fresh || !rows.length ? 0 : rows[rows.length - 1][0];
       return api(
-        `/api/update?boot=${encodeURIComponent(boot)}&res=${res}&since=${since}&gaps_since=${res === "sec" ? gapsSince : 1e12}`,
+        `/api/update?boot=${encodeURIComponent(boot)}&res=${res}&since=${since}&gaps_since=${res === "sec" ? gapsSince : 1e12}&switches_since=${res === "sec" ? switchesSince : 1e12}`,
       );
     }),
   );
@@ -2133,11 +2326,25 @@ async function load(fresh) {
     });
   const gapsAfter = state.gaps.length ? state.gaps[state.gaps.length - 1][0] : -Infinity;
   state.gaps = fresh ? gaps : state.gaps.concat(gaps.filter((g) => g[0] > gapsAfter));
+  const switches = (info.switches || "")
+    .split("\n")
+    .slice(1)
+    .filter(Boolean)
+    .map((l) => {
+      const f = l.split(",");
+      return [+f[0], +f[1], f[2]];
+    });
+  const switchesAfter = state.switches.length ? state.switches[state.switches.length - 1][0] : -Infinity;
+  state.switches = fresh
+    ? switches
+    : state.switches.concat(switches.filter((s) => s[0] > switchesAfter));
   // By the second, only so many rows are kept: the file has some more until it is next cut.
   if (state.data.sec.length > KEEP_SECONDS) state.data.sec = state.data.sec.slice(-KEEP_SECONDS);
   delete info.rows;
   delete info.gaps;
+  delete info.switches;
   state.info = info;
+  applyFilters();
   findParts();
   if (restore) restoreView(boot);
   if (follow && state.zoom) {
@@ -2163,7 +2370,6 @@ async function loadBoots() {
   if (!state.boot || !state.boots.some((b) => b.id === state.boot)) {
     const first = state.boots.find((b) => b.current) || state.boots[0];
     state.boot = first ? first.id : null;
-    state.preset = first && !first.current ? 0 : HOUR;
   }
   if (!state.boots.length) {
     setText($("#meta"), "Nothing recorded yet.");
@@ -2235,7 +2441,11 @@ async function pick(boot, preset) {
   state.zoom = null;
   held.clear();
   state.data = { sec: [], min: [] };
+  state.filtered = { sec: [], min: [] };
   state.gaps = [];
+  state.switches = [];
+  state.excludedSpans = [];
+  state.droppedSpans = [];
   parts = [];
   try {
     await update(true);
@@ -2245,17 +2455,29 @@ async function pick(boot, preset) {
 }
 
 async function main() {
-  const saved = localStorage.getItem("refresh_stats.every");
-  if (saved !== null && !isNaN(+saved)) state.every = +saved;
-  bars.every.show();
-  // (Kept in a cookie, as the pages' options are.)
+  // All page options (except boot, which always opens to the current boot) are kept in a cookie.
   const kept = ui.cookie("refresh_stats");
-  setQuiet(kept.read().quiet);
-  $("#quiet").addEventListener("click", (ev) => {
-    const b = ev.target.closest("button");
-    if (!b || b.dataset.quiet === state.quiet) return;
-    setQuiet(b.dataset.quiet);
+  const savedPrefs = kept.read();
+  const savedEvery = savedPrefs.every ?? localStorage.getItem("refresh_stats.every");
+  if (savedEvery !== undefined && savedEvery !== null && !isNaN(+savedEvery))
+    state.every = +savedEvery;
+  if (savedPrefs.preset !== undefined && Object.prototype.hasOwnProperty.call(RANGES, savedPrefs.preset))
+    state.preset = +savedPrefs.preset;
+  bars.every.show();
+  bars.range.show();
+  setQuiet(savedPrefs.quiet);
+  setFilter("alt_tab", !!savedPrefs.exclude_alt_tab);
+  setFilter("desktop_switch", !!savedPrefs.exclude_desktop_switch);
+  $("#quiet").addEventListener("click", () => {
+    setQuiet(state.quiet === "exclude" ? "include" : "exclude");
     kept.write({ ...kept.read(), quiet: state.quiet });
+  });
+  $("#exclude-switches").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button");
+    if (!b || !b.dataset.filter) return;
+    const kind = b.dataset.filter;
+    setFilter(kind, !state.filter[kind]);
+    kept.write({ ...kept.read(), [`exclude_${kind}`]: state.filter[kind] });
   });
   // Now, whatever the updates are set to: the rows since the last ones, and the list of boots.
   $("#refresh").addEventListener("click", async (ev) => {
@@ -2277,7 +2499,7 @@ async function main() {
     const tr = ev.target.closest("tr.pick");
     if (!tr || (ev.type === "keydown" && ev.key !== "Enter")) return;
     const b = state.boots.find((x) => x.id === tr.dataset.boot);
-    pick(tr.dataset.boot, b && b.current ? HOUR : 0);
+    pick(tr.dataset.boot, b && b.current ? state.preset : 0);
     window.scrollTo({ top: 0 });
   };
   $("#boots").addEventListener("click", open);
@@ -2289,12 +2511,12 @@ async function main() {
     ui.press("tool", "tool", state.tool);
     $("#over").classList.toggle("pans", state.tool === "pan");
   };
-  setTool(localStorage.getItem("refresh_stats.tool"));
+  setTool(savedPrefs.tool ?? localStorage.getItem("refresh_stats.tool"));
   $("#tool").addEventListener("click", (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;
     setTool(b.dataset.tool);
-    localStorage.setItem("refresh_stats.tool", state.tool);
+    kept.write({ ...kept.read(), tool: state.tool });
   });
   let resizing = null;
   window.addEventListener("resize", () => {
@@ -2308,13 +2530,12 @@ async function main() {
   window.addEventListener("focus", resume);
   window.addEventListener("blur", resume);
   try {
-    // ?boot=ID opens on that boot.
+    // ?boot=ID opens on that boot; otherwise always open to the current boot.
     const asked = new URLSearchParams(location.search).get("boot");
     if (asked) Object.assign(state, { boot: asked, preset: 0 });
-    else if ((restore = keptView()))
-      Object.assign(state, { boot: restore.boot, preset: +restore.preset });
+    else restore = keptView();
     await loadBoots();
-    if (restore && restore.boot !== state.boot) restore = null; // That boot is gone.
+    if (restore && restore.boot !== state.boot) restore = null; // Only restore zoom for the current boot.
     const again = !!restore;
     bootsAt = Date.now();
     if (state.boot) await update(true);

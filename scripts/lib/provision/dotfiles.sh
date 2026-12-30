@@ -65,7 +65,7 @@ link_dotfiles() {
 	ln -sf "$dotfiles"/home/{.wezterm.lua,.alacritty.toml} ~
 	link_gitconfig
 	ln -sfn "$dotfiles"/bin ~/.bin
-	ln -sf "$dotfiles"/config/kitty/{kitty.conf,default-kitty,resize_split.py} ~/.config/kitty
+	ln -sf "$dotfiles"/config/kitty/{kitty.conf,default-kitty,resize_split.py,tab_bar.py} ~/.config/kitty
 	ln -sf "$dotfiles"/config/tmux-powerline/config.sh ~/.config/tmux-powerline/
 	ln -sf "$dotfiles"/config/tmux-powerline/themes/danylo-theme.sh ~/.config/tmux-powerline/themes/
 	ln -sf "$dotfiles"/config/.blue-owl-custom.omp.json ~

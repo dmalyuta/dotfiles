@@ -102,20 +102,22 @@ limit_idle_depth() {
 	sudo systemctl enable --now idle-depth
 }
 
-# On an AMD laptop using tuned, keep all three PPD profiles smooth and unstick scaling_max_freq
-# after powersave:
-# - tuned's powersave profile sets boost=0, which on amd-pstate-epp clamps scaling_max_freq to
-#   nominal_freq (2.0 GHz). Switching back to balanced, balanced-battery or throughput-performance
-#   sets boost=1, but scaling_max_freq stays stuck at 2.0 GHz, so scripts/tuned/amd-boost-restore.sh
-#   resets it to cpuinfo_max_freq whenever a boost=1 profile starts.
-# - balanced-battery uses balance_power EPP by default, which doubled non-swapchain skipped
-#   refreshes on battery (0.086 % vs 0.042 % on AC, gui refresh_stats). balance_performance keeps
-#   KWin's pre-vblank bursts on time without raising idle draw.
-# - powersave uses power EPP by default; balance_power keeps it smoother while preserving boost=0
-#   and the lower power limits.
+# On an AMD laptop using tuned, unstick scaling_max_freq when leaving powersave:
+# tuned's powersave profile sets boost=0, which on amd-pstate-epp clamps scaling_max_freq to
+# nominal_freq (2.0 GHz). Switching back to balanced, balanced-battery or throughput-performance
+# sets boost=1, but scaling_max_freq stays stuck at 2.0 GHz, so scripts/tuned/amd-boost-restore.sh
+# resets it to cpuinfo_max_freq whenever a boost=1 profile starts. balanced-battery inherits the
+# balanced script via include=balanced while keeping its default balance_power EPP; powersave
+# keeps its default power EPP.
 tune_laptop_cpu_profile() {
 	is_laptop && installed tuned && [ -d /sys/devices/system/cpu/amd_pstate ] || return 0
-	local changed=
+	local changed='' d
+	for d in /etc/tuned/profiles/balanced-battery /etc/tuned/profiles/powersave; do
+		if [ -d "$d" ]; then
+			sudo rm -rf "$d"
+			changed=1
+		fi
+	done
 	install_script_file tuned/amd-boost-restore.sh /etc/tuned/profiles/balanced/script.sh 755 &&
 		changed=1
 	install_script_file tuned/amd-boost-restore.sh \
@@ -155,20 +157,6 @@ alpm=med_power_with_dipm
 [script]
 script=${i:PROFILE_DIR}/script.sh
 EOF
-	write_root_file /etc/tuned/profiles/balanced-battery/tuned.conf <<'EOF' && changed=1
-# Keep EPP at balance_performance on battery for smooth screen refreshes, see
-# tune_laptop_cpu_profile in the dotfiles' scripts/lib/hardware/system.sh.
-[main]
-summary=Balanced profile biased towards power savings changes for battery
-include=balanced
-
-[cpu]
-energy_performance_preference=balance_performance
-boost=1
-
-[video]
-panel_power_savings=1
-EOF
 	write_root_file /etc/tuned/profiles/throughput-performance/tuned.conf <<'EOF' && changed=1
 # Restore scaling_max_freq when boost=1 is applied after powersave, see tune_laptop_cpu_profile
 # in the dotfiles' scripts/lib/hardware/system.sh.
@@ -201,46 +189,6 @@ panel_power_savings=0
 
 [script]
 script=${i:PROFILE_DIR}/script.sh
-EOF
-	write_root_file /etc/tuned/profiles/powersave/tuned.conf <<'EOF' && changed=1
-# Use balance_power EPP instead of power for smoother screen refreshes while keeping boost=0, see
-# tune_laptop_cpu_profile in the dotfiles' scripts/lib/hardware/system.sh.
-[main]
-summary=Optimize for low power consumption
-
-[cpu]
-governor=schedutil|conservative|powersave
-energy_perf_bias=powersave|power
-energy_performance_preference=balance_power
-boost=0
-
-[acpi]
-platform_profile=low-power|quiet
-
-[eeepc_she]
-
-[vm]
-
-[audio]
-timeout=10
-
-[video]
-radeon_powersave=dpm-battery, auto
-panel_power_savings=3
-
-[disk]
-
-[net]
-
-[scsi_host]
-alpm=med_power_with_dipm
-
-[sysctl]
-vm.dirty_writeback_centisecs=1500
-kernel.nmi_watchdog=0
-
-[script]
-script=/usr/lib/tuned/profiles/powersave/script.sh
 EOF
 	[ -z "$changed" ] || sudo systemctl try-restart tuned
 }

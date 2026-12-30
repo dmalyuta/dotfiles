@@ -80,6 +80,7 @@ const state = {
   droppedSpans: [], // Merged [t0, t1] second-ranges dropped from sec by switch filters
   zoom: null, // [t0, t1] when zoomed in
   every: 5, // Seconds between updates, 0 for never
+  mode: null, // Recording mode on this machine: 'always', 'efficient', or 'off'
   timer: null,
   hover: null, // The time under the pointer
   hoverY: null, // and how far down the charts the pointer is, in pixels
@@ -307,9 +308,31 @@ function subtractHoles(list, holes) {
   return out;
 }
 
+// Whether the unrecorded gap [from, to] is a real quiet-period cut (to mark with a dashed line
+// and x-axis triangle) rather than a routine `efficient`-mode idle pause with no event.
+function isQuietCut(from, to) {
+  const info = state.info;
+  if (!info || !info.modes || !info.modes.length) return true;
+  // If any non-desktop event overlaps [from, to], it's a real quiet-period cut.
+  const offKinds = new Set(["sleep", "hibernate", "screen_off", "locked", "locked_off", "logged_out"]);
+  for (const [ea, eb0, kind] of info.events) {
+    if (!offKinds.has(kind)) continue;
+    const eb = eb0 ?? info.now;
+    if (eb > from && ea < to) return true;
+  }
+  // Check whether the midpoint of the gap was in `efficient` mode.
+  const mid = (from + to) / 2;
+  let mode = "always";
+  for (const [since, m] of info.modes) {
+    if (since <= mid) mode = m;
+    else break;
+  }
+  return mode !== "efficient";
+}
+
 // Find the parts again: when quiet periods are excluded, the recorded spans (minus any dropped
-// switch spans); when quiet periods are included and switches are excluded, the whole boot minus
-// dropped switch spans; otherwise empty (raw Unix time).
+// switch spans); when quiet periods are included, the whole boot minus dropped switch spans and
+// `efficient`-mode idle stretches; otherwise empty (raw Unix time).
 function findParts() {
   const { sec, min } = state.data,
     c = state.cols,
@@ -317,14 +340,24 @@ function findParts() {
     holes = state.droppedSpans;
   parts = [];
   if (state.quiet !== "exclude") {
-    if (!holes.length || !state.info) return;
+    if (!state.info) return;
     const [f0, f1] = fullSpan();
-    parts = subtractHoles([{ a: f0, b: f1, at: 0, cut: false }], holes);
+    const effIdle = efficientIdleSpans(f0, f1);
+    const allHoles = holes.concat(effIdle);
+    if (!allHoles.length) return;
+    allHoles.sort((a, b) => a[0] - b[0]);
+    const merged = [allHoles[0]];
+    for (let i = 1; i < allHoles.length; i++) {
+      const last = merged[merged.length - 1];
+      if (allHoles[i][0] <= last[1] + 0.5) last[1] = Math.max(last[1], allHoles[i][1]);
+      else merged.push([allHoles[i][0], allHoles[i][1]]);
+    }
+    parts = subtractHoles([{ a: f0, b: f1, at: 0, cut: false }], merged);
   } else {
     const add = (a, b, slack) => {
       const last = parts[parts.length - 1];
       if (last && a - last.b <= slack) last.b = Math.max(last.b, b);
-      else parts.push({ a, b, at: 0, cut: parts.length > 0 });
+      else parts.push({ a, b, at: 0, cut: last ? isQuietCut(last.b, a) : false });
     };
     const bySecond = sec.length ? sec[0][0] : Infinity;
     for (let i = 0; i < min.length && min[i][0] < bySecond; i++) {
@@ -714,6 +747,7 @@ function totals(t0, t1) {
   T.errs = new Array(22).fill(0);
   T.smooths = new Array(10).fill(0); // Seconds by their smoothness, in tenths.
   T.feels = new Array(10).fill(0); // And by how smooth they felt.
+  T.est_refreshes = 0;
   const g1 = c.g1,
     e0 = c.e0;
   for (let i = lower(t0); i < state.rows.length && state.rows[i][0] < t1; i++) {
@@ -743,7 +777,76 @@ function totals(t0, t1) {
     T.rows++;
     T.last = r[0];
   }
+  if (T.period_ms > 0) {
+    const idleS = efficientIdleSeconds(t0, t1);
+    if (idleS > 0) {
+      T.est_refreshes = Math.round(idleS / (T.period_ms / 1000));
+      T.refreshes += T.est_refreshes;
+    }
+  }
   return T;
+}
+
+// [a, b] spans in [t0, t1] during which recording mode was `efficient` and the screen was on,
+// awake, unlocked and idle (so the probe paused). Used both to estimate idle refreshes for the
+// skip-rate denominator and to collapse idle stretches seamlessly on the timeline.
+function efficientIdleSpans(t0, t1) {
+  const info = state.info;
+  if (!info || !info.modes || !info.modes.length) return [];
+  const end = info.current ? info.now : info.last;
+  const hi = Math.min(t1, end);
+  if (hi <= t0) return [];
+  // Collect [a, b] spans in [t0, hi] where mode was "efficient".
+  let eff = [];
+  for (let i = 0; i < info.modes.length; i++) {
+    if (info.modes[i][1] !== "efficient") continue;
+    const a = Math.max(t0, info.modes[i][0]);
+    const b = Math.min(hi, i + 1 < info.modes.length ? info.modes[i + 1][0] : hi);
+    if (b > a) eff.push({ a, b, cut: false });
+  }
+  if (!eff.length) return [];
+  // Subtract non-desktop events (sleep, hibernate, screen_off, locked, locked_off, logged_out).
+  const offKinds = new Set(["sleep", "hibernate", "screen_off", "locked", "locked_off", "logged_out"]);
+  const holes = [];
+  for (const [ea, eb, kind] of info.events) {
+    if (!offKinds.has(kind)) continue;
+    const a = Math.max(t0, ea),
+      b = Math.min(hi, eb ?? hi);
+    if (b > a) holes.push([a, b]);
+  }
+  // Subtract excluded switch spans and actually-recorded seconds/minutes.
+  for (const [a, b] of state.droppedSpans)
+    if (b > t0 && a < hi) holes.push([Math.max(t0, a), Math.min(hi, b)]);
+  const { sec, min } = state.data,
+    c = state.cols;
+  const bySecond = sec.length ? sec[0][0] : Infinity;
+  for (let i = lowerIn(min, t0 - 60); i < min.length && min[i][0] < Math.min(hi, bySecond); i++) {
+    const a = min[i][0],
+      b = Math.min(a + Math.max(1, min[i][c.span] || 0), bySecond);
+    if (b > t0 && a < hi) holes.push([Math.max(t0, a), Math.min(hi, b)]);
+  }
+  for (let i = lowerIn(sec, t0 - 1); i < sec.length && sec[i][0] < hi; i++) {
+    const a = sec[i][0],
+      b = a + 1;
+    if (b > t0) holes.push([Math.max(t0, a), Math.min(hi, b)]);
+  }
+  if (holes.length) {
+    holes.sort((x, y) => x[0] - y[0]);
+    const merged = [holes[0]];
+    for (let i = 1; i < holes.length; i++) {
+      const last = merged[merged.length - 1];
+      if (holes[i][0] <= last[1] + 0.5) last[1] = Math.max(last[1], holes[i][1]);
+      else merged.push(holes[i]);
+    }
+    eff = subtractHoles(eff, merged);
+  }
+  return eff.filter((p) => p.b - p.a > 0.5).map((p) => [p.a, p.b]);
+}
+
+function efficientIdleSeconds(t0, t1) {
+  let idle = 0;
+  for (const [a, b] of efficientIdleSpans(t0, t1)) idle += b - a;
+  return idle;
 }
 
 // ---- The verdict and its tiles ----
@@ -875,7 +978,13 @@ function renderVerdict(T) {
   );
 
   const hz = T.period_ms ? 1000 / T.period_ms : NaN;
-  const fps = T.span ? T.frames / T.span : NaN;
+  const recRefreshes = T.refreshes - (T.est_refreshes || 0);
+  const fps =
+    recRefreshes > 0 && T.period_ms
+      ? ((recRefreshes - T.skipped) / recRefreshes) * (1000 / T.period_ms)
+      : T.span
+        ? T.frames / T.span
+        : NaN;
   const skipLevel = !T.refreshes
     ? ""
     : T.skipped / T.refreshes < 0.001
@@ -894,7 +1003,8 @@ function renderVerdict(T) {
     [
       "Skipped refreshes",
       T.refreshes ? pct(T.skipped, T.refreshes) : "–",
-      `${num(T.skipped)} of ${num(T.refreshes)}`,
+      `${num(T.skipped)} of ${num(T.refreshes)}` +
+        (T.est_refreshes ? ` (incl. ~${num(T.est_refreshes)} idle)` : ""),
       skipLevel,
     ],
     [
@@ -993,7 +1103,12 @@ function charts() {
           name: "Frames per second",
           color: "--series",
           low: true,
-          get: (r) => (r[c.span] > 0.2 ? r[c.frames] / r[c.span] : NaN),
+          get: (r) =>
+            r[c.span] > 0.2
+              ? r[c.refreshes] > 0 && r[c.period_ms] > 0
+                ? ((r[c.refreshes] - r[c.skipped]) / r[c.refreshes]) * (1000 / r[c.period_ms])
+                : r[c.frames] / r[c.span]
+              : NaN,
           fmt: (v) => v.toFixed(2) + " fps",
         },
       ],
@@ -1101,7 +1216,7 @@ const L = {
   title: 20,
   plot: 96,
   gap: 18,
-  axis: 24,
+  axis: 30,
 };
 const view = { w: 0, h: 0, x0: 0, x1: 0, t0: 0, t1: 0, panels: [], at0: 0, at1: 0, dpr: 1 };
 
@@ -1142,25 +1257,15 @@ function roundTimes(t0, t1, s) {
   return out;
 }
 
-// The same with the quiet periods left out: the time at which each part begins, as the time jumps
-// there, and round times between, where there is room.
+// Evenly-spaced regular ticks across the collapsed axis [at0, at1]: mapped back to Unix time via
+// toTime so gridlines and labels stay evenly distributed across the chart. Collapsed periods get
+// their own dedicated triangle ticks in drawTimeline.
 function partTicks(t0, t1, at0, at1, width) {
   const { step: s } = timeTicks(at0, at1, width);
-  const room = ((at1 - at0) / width) * (t1 - t0 > 20 * HOUR ? 105 : 75);
   const out = [];
-  const put = (t) => {
-    const at = toAxis(t);
-    if (out.every((o) => Math.abs(toAxis(o) - at) >= room)) out.push(t);
-  };
-  const seen = parts.filter((p) => p.b > t0 && p.a < t1);
-  for (const p of seen) if (p.a > t0) put(p.a);
-  for (const p of seen) {
-    const a = Math.max(p.a, t0),
-      b = Math.min(p.b, t1);
-    for (const t of roundTimes(a, b, s)) put(t);
-  }
-  if (!out.length) out.push(t0);
-  return { ticks: out.sort((a, b) => a - b), step: s };
+  for (const at of roundTimes(at0, at1, s)) out.push({ at, t: toTime(at) });
+  if (!out.length) out.push({ at: at0, t: t0 });
+  return { ticks: out, step: s };
 }
 
 function drawTimeline() {
@@ -1310,8 +1415,8 @@ function drawTimeline() {
     g.lineTo(x1, bottom + 0.5);
     g.stroke();
     g.strokeStyle = col.grid;
-    for (const t of ticks) {
-      const xx = Math.round(sx(t)) + 0.5;
+    for (const tk of ticks) {
+      const xx = Math.round(typeof tk === "number" ? sx(tk) : sxAt(tk.at)) + 0.5;
       g.beginPath();
       g.moveTo(xx, top);
       g.lineTo(xx, bottom);
@@ -1449,19 +1554,64 @@ function drawTimeline() {
   }
   const plotsBottom = y - L.gap;
 
-  // The time axis.
-  g.fillStyle = col.muted;
-  g.textAlign = "center";
+  // The time axis: upward-pointing colored triangles for collapsed quiet periods (showing the
+  // start time after the collapse, colored by the longest event in the collapsed span), plus
+  // evenly-spaced regular ticks where they don't collide with a collapsed-period label.
   const withSecs = tickStep < 60;
-  let lastDay = null;
-  for (const t of ticks) {
+  const fmtAxis = (t, lastDayRef) => {
     let label = clock(t, withSecs);
     if (tickStep >= 86400) label = day(t);
-    else if (t1 - t0 > 20 * HOUR && day(t) !== lastDay) {
+    else if (t1 - t0 > 20 * HOUR && day(t) !== lastDayRef.v) {
       label = `${day(t)} ${label}`;
-      lastDay = day(t);
+      lastDayRef.v = day(t);
     }
-    g.fillText(label, sx(t), plotsBottom + 14);
+    return label;
+  };
+  const cutColor = (from, to) => {
+    let bestKind = null,
+      bestDur = 0;
+    for (const [ea, eb0, kind] of state.info.events) {
+      if (kind === "provision") continue;
+      const eb = eb0 ?? state.info.now;
+      const ov = Math.min(eb, to) - Math.max(ea, from);
+      if (ov > bestDur) {
+        bestDur = ov;
+        bestKind = kind;
+      }
+    }
+    return bestKind && EVENTS[bestKind] ? css(EVENTS[bestKind].color) : col.muted;
+  };
+  const labelRoom = t1 - t0 > 20 * HOUR ? 92 : 62;
+  const cutLabelXs = [];
+  let lastTriX = -Infinity;
+  const cutDay = { v: null };
+  g.textAlign = "center";
+  for (const { at, from, to } of cuts()) {
+    const x = sxAt(at);
+    const color = cutColor(from, to);
+    if (x - lastTriX >= 8) {
+      lastTriX = x;
+      g.fillStyle = color;
+      g.beginPath();
+      g.moveTo(x, plotsBottom + 3);
+      g.lineTo(x - 4, plotsBottom + 10);
+      g.lineTo(x + 4, plotsBottom + 10);
+      g.closePath();
+      g.fill();
+    }
+    if (cutLabelXs.every((lx) => Math.abs(lx - x) >= labelRoom)) {
+      cutLabelXs.push(x);
+      g.fillStyle = col.text2;
+      g.fillText(fmtAxis(to, cutDay), x, plotsBottom + 21);
+    }
+  }
+  g.fillStyle = col.muted;
+  const regDay = { v: null };
+  for (const tk of ticks) {
+    const x = typeof tk === "number" ? sx(tk) : sxAt(tk.at);
+    const t = typeof tk === "number" ? tk : tk.t;
+    if (cutLabelXs.some((lx) => Math.abs(lx - x) < labelRoom)) continue;
+    g.fillText(fmtAxis(t, regDay), x, plotsBottom + 21);
   }
 
   // The events: a band down all the charts, and a block with its name in the lane on top.
@@ -2000,7 +2150,9 @@ const UPDATES = {
 const BOOT_ICON = '<path d="M10 3v6.500"/><path d="M6 5.200a6.300 6.300 0 1 0 8 0"/>',
   RANGE_ICON = '<circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.800 1.800"/>',
   EVERY_ICON =
-    '<path d="M5.500 3h9M5.500 17h9M6.500 3c0 4 7 5.500 7 14M13.500 3c0 4-7 5.500-7 14"/>';
+    '<path d="M5.500 3h9M5.500 17h9M6.500 3c0 4 7 5.500 7 14M13.500 3c0 4-7 5.500-7 14"/>',
+  MODE_ICON =
+    '<circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="2.5" fill="currentColor" stroke="none"/>';
 const bootName = (b) => stamp(b.meta.booted || b.first) + (b.current ? " (running)" : "");
 
 // A dropdown of the bar: its icon, what it is of (`lead`) and the one chosen, `chosen()`; its
@@ -2087,6 +2239,34 @@ const bars = {
       render();
     },
   }),
+  mode: barList("#mode", {
+    icon: MODE_ICON,
+    lead: "Record",
+    tip: "When to record screen refreshes on this machine (always, efficient while in use, or off)",
+    options: () => [
+      ["always", "always"],
+      ["efficient", "efficient"],
+      ["off", "off"],
+    ],
+    value: () => state.mode,
+    chosen: () => state.mode || "–",
+    pick: async (mode) => {
+      try {
+        const r = await fetch("/api/mode", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode }),
+        });
+        if (!r.ok) throw new Error(`/api/mode: ${r.status}`);
+        state.mode = mode;
+        if (state.info) state.info.mode = mode;
+        bars.mode.show();
+        render();
+      } catch (e) {
+        fail(e);
+      }
+    },
+  }),
 };
 
 function driverOf(meta) {
@@ -2171,6 +2351,7 @@ function renderMeta() {
       ".",
   );
   bars.range.show();
+  bars.mode.show();
   $("#unzoom").disabled = !state.zoom;
 }
 
@@ -2181,7 +2362,10 @@ function renderMeta() {
 const held = new Map();
 function holdHeights() {
   for (const el of document.querySelectorAll(".verdict-head, #tiles, .row-head")) {
-    el.style.minHeight = "";
+    // Only clear minHeight after a reset (resize / boot switch / filter change), never on routine
+    // 5 s updates: clearing minHeight before reading offsetHeight causes a synchronous shrink
+    // reflow that clamps window.scrollY upward when scrolled down.
+    if (!held.has(el)) el.style.minHeight = "";
     const h = Math.max(held.get(el) || 0, el.offsetHeight);
     held.set(el, h);
     el.style.minHeight = h + "px";
@@ -2344,6 +2528,7 @@ async function load(fresh) {
   delete info.gaps;
   delete info.switches;
   state.info = info;
+  if (info.mode) state.mode = info.mode;
   applyFilters();
   findParts();
   if (restore) restoreView(boot);

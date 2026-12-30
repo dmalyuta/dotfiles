@@ -173,13 +173,17 @@ def read_mode():
     return mode if mode in MODES else "always"
 
 
-def set_mode(mode):
-    """Have the recording made in `mode` from now on, and say so."""
-    was = read_mode()
+def write_mode(mode):
     os.makedirs(os.path.dirname(MODE_FILE), exist_ok=True)
     with open(MODE_FILE + ".new", "w") as f:
         f.write(mode + "\n")
     os.replace(MODE_FILE + ".new", MODE_FILE)
+
+
+def set_mode(mode):
+    """Have the recording made in `mode` from now on, and say so."""
+    was = read_mode()
+    write_mode(mode)
     print(f"Recording mode: {mode}" + ("" if was == mode else f" (was {was})") + f". {MODES[mode]}")
     # The collector follows the file by itself, if it runs.
     try:
@@ -292,9 +296,8 @@ def update(data, q):
                 info["current"],
             ),
             "modes": modes(folder, info["first"]),
-            # The mode set now, for the running boot: the last of `modes` once the collector
-            # follows.
-            "mode": read_mode() if info["current"] else None,
+            # The mode set now on this machine: the last of `modes` once the collector follows.
+            "mode": read_mode(),
         }
     )
     return info
@@ -331,6 +334,23 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200, f.read(), "image/svg+xml")
             except OSError:
                 self.send(404, b"Not found", "text/plain")
+        else:
+            self.send(404, b"Not found", "text/plain")
+
+    def do_POST(self):
+        url = urlsplit(self.path)
+        if url.path == "/api/mode":
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(n).decode() or "{}") if n > 0 else {}
+                mode = body.get("mode", "")
+            except (ValueError, UnicodeDecodeError):
+                mode = ""
+            if mode not in MODES:
+                self.send(400, b"Invalid mode", "text/plain")
+                return
+            write_mode(mode)
+            self.send(200, json.dumps({"mode": mode}).encode(), "application/json")
         else:
             self.send(404, b"Not found", "text/plain")
 

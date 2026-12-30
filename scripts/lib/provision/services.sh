@@ -117,13 +117,21 @@ set_up_bluetooth_headsets() {
 # Grafana needs to read /home. Its plugins' sockets go in its private /tmp: its service puts them in
 # /run/grafana, where Fedora's SELinux policy for it (grafana-selinux) lets it make files but not
 # sockets, so every plugin failed to start with a denial.
+#
+# It listens on this machine only. By itself it listens on the whole network, where Fedora's
+# firewall lets in every port from 1025, and its first login is admin/admin.
 configure_grafana() {
-	# Do NOT chmod -R here.
-	chmod o+rx "$HOME"
+	# Only Grafana may look into the home folder, not every account. Do NOT do this with -R.
+	if setfacl -m u:grafana:rx "$HOME"; then
+		chmod o-rwx "$HOME"
+	else
+		failed "Could not let Grafana, and only Grafana, read $HOME."
+	fi
 	if write_root_file /etc/systemd/system/grafana-server.service.d/override.conf <<'EOF'; then
 [Service]
 ProtectHome=false
 Environment=PLUGIN_UNIX_SOCKET_DIR=/tmp
+Environment=GF_SERVER_HTTP_ADDR=127.0.0.1
 EOF
 		sudo systemctl daemon-reload
 		sudo systemctl try-restart grafana-server

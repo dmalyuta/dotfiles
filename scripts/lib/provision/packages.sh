@@ -127,7 +127,7 @@ EOF
 }
 
 add_repositories() {
-	local repo
+	local repo keys=/usr/share/distribution-gpg-keys
 	# Download from the mirrors that connect fastest, rather than in the order the repo's mirror
 	# list gives. dnf stays on a mirror as long as it sends 1KB/s, and an overloaded one in that
 	# order (mirror.fcix.net, sending RPM Fusion's NVIDIA driver at 100KB/s) made an upgrade take
@@ -137,9 +137,20 @@ add_repositories() {
 fastestmirror=True
 EOF
 
-	# RPM Fusion, for the NVIDIA driver and the codecs that Fedora leaves out.
+	# The packages that add RPM Fusion and Terra are checked against their keys as Fedora ships
+	# them, in a package of its own: rpm knows the keys before anything is installed from there.
+	if ! installed rpmfusion-free-release || ! installed rpmfusion-nonfree-release ||
+		! installed terra-release; then
+		sudo dnf install -y distribution-gpg-keys
+		sudo rpm --import "$keys/rpmfusion/RPM-GPG-KEY-rpmfusion-free-fedora-$fedora" \
+			"$keys/rpmfusion/RPM-GPG-KEY-rpmfusion-nonfree-fedora-$fedora" \
+			"$keys/terra/RPM-GPG-KEY-terra$fedora"
+	fi
+
+	# RPM Fusion, for the NVIDIA driver and the codecs that Fedora leaves out. dnf doesn't check
+	# the signature of a package given by its URL unless told to.
 	if ! installed rpmfusion-free-release || ! installed rpmfusion-nonfree-release; then
-		sudo dnf install -y \
+		sudo dnf install -y --setopt=localpkg_gpgcheck=True \
 			"https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$fedora.noarch.rpm" \
 			"https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$fedora.noarch.rpm"
 	fi
@@ -148,7 +159,7 @@ EOF
 	# Polychromatic, gping and the Nerd Fonts. Its terra-release package adds the repo and its key.
 	# shellcheck disable=SC2016 # $releasever is for dnf.
 	installed terra-release ||
-		sudo dnf install -y --nogpgcheck \
+		sudo dnf install -y \
 			--repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' terra-release
 
 	# COPRs: FSearch and Proton Drive for Linux from their authors, and acpi_call for

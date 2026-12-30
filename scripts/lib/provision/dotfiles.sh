@@ -38,8 +38,13 @@ set_up_git_filters() {
 		# OpenRGB needs to match the board to its saved zone sizes.
 		[openrgb-serial]='/"9876543210"/! s/^( *"serial": )"[^"]*"/\1""/'
 		# The model picked last in Claude Code (/model), which changes all the time.
-		[claude-model]='/^  "model": "[^"]*",$/d'
+		# And the block of what it noted about this machine and its projects for auto mode, over
+		# several lines (so the file is read whole first): with the comma before it, or after it
+		# where it comes first.
+		[claude-model]=':a; N; $!ba; s/\n  "model": "[^"]*",//'
 	)
+	local block='\n  "autoMode": \{\n(    [^\n]*\n)*  \}'
+	filters[claude-model]+="; s/,$block//; s/$block,?//"
 	for filter in "${!filters[@]}"; do
 		git -C "$dotfiles" config "filter.$filter.clean" "sed -E '${filters[$filter]}'"
 	done

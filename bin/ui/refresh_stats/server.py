@@ -216,6 +216,80 @@ def modes(folder, first):
     return out or ([[first, "always"]] if first else [])
 
 
+OFF_EVENTS = {"sleep", "hibernate", "screen_off", "locked", "locked_off", "logged_out"}
+
+
+def efficient_idle_refreshes(folder, evs, boot_modes, end, period_ms):
+    """Estimate refreshes that occurred while the screen was on, awake, unlocked and idle in
+    `efficient` mode (when the probe paused), so boot totals match the page's skip-rate
+    denominator."""
+    if not period_ms or not boot_modes:
+        return 0
+    eff = []
+    for i, (since, mode) in enumerate(boot_modes):
+        if mode != "efficient":
+            continue
+        b = boot_modes[i + 1][0] if i + 1 < len(boot_modes) else end
+        if b > since:
+            eff.append((since, b))
+    if not eff:
+        return 0
+    # Subtract non-desktop events from efficient spans to get total awake/unlocked efficient time.
+    off = sorted(
+        (ea, end if eb is None else eb) for ea, eb, kind in evs if kind in OFF_EVENTS
+    )
+    merged_off = []
+    for a, b in off:
+        if merged_off and a <= merged_off[-1][1]:
+            merged_off[-1] = (merged_off[-1][0], max(merged_off[-1][1], b))
+        else:
+            merged_off.append((a, b))
+    awake_eff = []
+    for ea, eb in eff:
+        cur = ea
+        for ha, hb in merged_off:
+            if hb <= cur:
+                continue
+            if ha >= eb:
+                break
+            if ha > cur:
+                awake_eff.append((cur, ha))
+            cur = max(cur, hb)
+        if cur < eb:
+            awake_eff.append((cur, eb))
+    awake_s = sum(b - a for a, b in awake_eff)
+    # Subtract exact recorded `span` inside awake_eff (min.csv + sec.csv after last flushed minute).
+    rec_s = 0.0
+    last_min = 0.0
+    try:
+        with open(os.path.join(folder, "min.csv")) as f:
+            hdr = f.readline().strip().split(",")
+            ti, si = hdr.index("t"), hdr.index("span")
+            for line in f:
+                cols = line.split(",")
+                if len(cols) > max(ti, si) and cols[ti] and cols[si]:
+                    t, sp = float(cols[ti]), float(cols[si])
+                    last_min = max(last_min, t + 60)
+                    mid = t + 30.0
+                    if any(a <= mid <= b for a, b in awake_eff):
+                        rec_s += sp
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(os.path.join(folder, "sec.csv")) as f:
+            hdr = f.readline().strip().split(",")
+            ti, si = hdr.index("t"), hdr.index("span")
+            for line in f:
+                cols = line.split(",")
+                if len(cols) > max(ti, si) and cols[ti] and cols[si]:
+                    t = float(cols[ti])
+                    if t >= last_min and any(a <= t + 0.5 <= b for a, b in awake_eff):
+                        rec_s += float(cols[si])
+    except (OSError, ValueError):
+        pass
+    return round(max(0.0, awake_s - rec_s) / (period_ms / 1000.0))
+
+
 def boot_info(data, boot, now_boot):
     folder = boot_dir(data, boot)
     meta = read_json(os.path.join(folder, "meta.json"))
@@ -228,20 +302,21 @@ def boot_info(data, boot, now_boot):
         first = 0
     updated = summary.get("updated") or os.path.getmtime(folder)
     booted = meta.get("booted") or first or updated
+    end = time.time() if boot == now_boot else updated
+    evs = events(data, folder, booted - 60, end, boot == now_boot)
+    totals = dict(summary.get("totals", {}))
+    est = efficient_idle_refreshes(
+        folder, evs, modes(folder, first or booted), end, totals.get("period_ms") or 0
+    )
+    if est > 0 and totals.get("refreshes"):
+        totals["est_refreshes"] = est
+        totals["refreshes"] = totals["refreshes"] + est
     return {
         "id": boot,
         "current": boot == now_boot,
         "meta": meta,
-        "totals": summary.get("totals", {}),
-        "event_count": len(
-            events(
-                data,
-                folder,
-                booted - 60,
-                time.time() if boot == now_boot else updated,
-                boot == now_boot,
-            )
-        ),
+        "totals": totals,
+        "event_count": len(evs),
         "first": first or meta.get("booted") or updated,
         "last": updated,
     }

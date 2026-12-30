@@ -844,9 +844,53 @@ function efficientIdleSpans(t0, t1) {
 }
 
 function efficientIdleSeconds(t0, t1) {
-  let idle = 0;
-  for (const [a, b] of efficientIdleSpans(t0, t1)) idle += b - a;
-  return idle;
+  const info = state.info;
+  if (!info || !info.modes || !info.modes.length) return 0;
+  const end = info.current ? info.now : info.last;
+  const hi = Math.min(t1, end);
+  if (hi <= t0) return 0;
+  let eff = [];
+  for (let i = 0; i < info.modes.length; i++) {
+    if (info.modes[i][1] !== "efficient") continue;
+    const a = Math.max(t0, info.modes[i][0]);
+    const b = Math.min(hi, i + 1 < info.modes.length ? info.modes[i + 1][0] : hi);
+    if (b > a) eff.push({ a, b, cut: false });
+  }
+  if (!eff.length) return 0;
+  const offKinds = new Set(["sleep", "hibernate", "screen_off", "locked", "locked_off", "logged_out"]);
+  const offHoles = [];
+  for (const [ea, eb, kind] of info.events) {
+    if (!offKinds.has(kind)) continue;
+    const a = Math.max(t0, ea),
+      b = Math.min(hi, eb ?? hi);
+    if (b > a) offHoles.push([a, b]);
+  }
+  for (const [a, b] of state.droppedSpans)
+    if (b > t0 && a < hi) offHoles.push([Math.max(t0, a), Math.min(hi, b)]);
+  if (offHoles.length) {
+    offHoles.sort((x, y) => x[0] - y[0]);
+    const merged = [offHoles[0]];
+    for (let i = 1; i < offHoles.length; i++) {
+      const last = merged[merged.length - 1];
+      if (offHoles[i][0] <= last[1]) last[1] = Math.max(last[1], offHoles[i][1]);
+      else merged.push(offHoles[i]);
+    }
+    eff = subtractHoles(eff, merged);
+  }
+  let awakeEff = 0;
+  for (const p of eff) awakeEff += p.b - p.a;
+  // Subtract exact recorded `span` of rows inside efficient periods (using state.rows, which
+  // already excludes dropped switch spans).
+  const c = state.cols,
+    rows = state.rows,
+    stepS = step();
+  let recSpan = 0;
+  for (let i = lower(t0); i < rows.length && rows[i][0] < hi; i++) {
+    const rt = rows[i][0],
+      mid = rt + stepS / 2;
+    if (eff.some((p) => p.a <= mid && mid <= p.b)) recSpan += rows[i][c.span] || 0;
+  }
+  return Math.max(0, awakeEff - recSpan);
 }
 
 // ---- The verdict and its tiles ----

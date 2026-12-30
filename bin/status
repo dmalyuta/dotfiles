@@ -355,50 +355,120 @@ def gpu_section(nv, laptop):
 # --------------------------------------------------------------------------------------------------
 
 
-def refresh_rows(count):
-    """The last `count` rows that gui refresh_stats has recorded in this boot, one per second with
-    frames, as {column: number}, and the Unix time that the machine last woke from sleep or
-    hibernation at (0 if it hasn't in this boot)."""
-    boot = read("/proc/sys/kernel/random/boot_id") or ""
-    folder = os.path.expanduser(f"~/.cache/refresh_stats/boots/{boot}")
+def _read_csv_rows(path, tail=None):
     rows = []
     try:
-        with open(f"{folder}/sec.csv", "rb") as f:
+        with open(path, "rb") as f:
             columns = f.readline().decode().strip().split(",")
-            # Only the file's end: a row is about 200 bytes.
             start = f.tell()
-            if f.seek(0, os.SEEK_END) - 400 * count > start:
-                f.seek(-400 * count, os.SEEK_END)
-                f.readline()  # The rest of a row cut in two.
+            if tail and f.seek(0, os.SEEK_END) - 400 * tail > start:
+                f.seek(-400 * tail, os.SEEK_END)
+                f.readline()
             else:
                 f.seek(start)
-            for line in f.readlines()[-count:]:
+            lines = f.readlines()
+            if tail:
+                lines = lines[-tail:]
+            for line in lines:
                 values = line.decode().strip().split(",")
-                # Not a row that is being written.
                 if len(values) == len(columns):
                     rows.append({c: float(v or 0) for c, v in zip(columns, values)})
     except (OSError, ValueError):
         pass
-    woke = 0
+    return rows
+
+
+def refresh_data():
+    """Read this boot's refresh_stats rows (sec.csv + earlier min.csv), events, modes, and last
+    wake time."""
+    boot = read("/proc/sys/kernel/random/boot_id") or ""
+    folder = os.path.expanduser(f"~/.cache/refresh_stats/boots/{boot}")
+    sec = _read_csv_rows(f"{folder}/sec.csv")
+    mins = _read_csv_rows(f"{folder}/min.csv")
+    sec_start = sec[0]["t"] if sec else float("inf")
+    # Whole-boot rows: earlier minutes before sec.csv starts, plus all per-second rows.
+    boot_rows = [r for r in mins if r["t"] + 60 <= sec_start] + sec
+    events, woke = [], 0.0
     for line in (read(f"{folder}/events.csv") or "").splitlines():
-        values = line.split(",")  # start, end, kind
-        if len(values) >= 3 and values[2] in ("sleep", "hibernate"):
+        values = line.split(",")
+        if len(values) >= 3:
             try:
-                woke = max(woke, float(values[1]))
+                a, b, kind = float(values[0]), float(values[1]), values[2]
+                events.append((a, b, kind))
+                if kind in ("sleep", "hibernate"):
+                    woke = max(woke, b)
             except ValueError:
                 pass
-    return rows, woke
+    modes = []
+    for line in (read(f"{folder}/modes.csv") or "").splitlines():
+        values = line.split(",")
+        if len(values) >= 2:
+            try:
+                modes.append((float(values[0]), values[1]))
+            except ValueError:
+                pass
+    return boot_rows, sec, events, modes, woke
 
 
-def refresh_stats(rows, stopped):
+def efficient_idle_refreshes(rows, events, modes, t0, t1, period_ms):
+    """Estimate refreshes that occurred while the screen was on, awake, unlocked and idle in
+    `efficient` mode within [t0, t1]."""
+    if not period_ms or not modes or t1 <= t0:
+        return 0
+    eff = []
+    for i, (since, mode) in enumerate(modes):
+        if mode != "efficient":
+            continue
+        a = max(t0, since)
+        b = min(t1, modes[i + 1][0] if i + 1 < len(modes) else t1)
+        if b > a:
+            eff.append((a, b))
+    if not eff:
+        return 0
+    off_kinds = {"sleep", "hibernate", "screen_off", "locked", "locked_off", "logged_out"}
+    off = sorted(
+        (max(t0, ea), min(t1, eb))
+        for ea, eb, kind in events
+        if kind in off_kinds and eb > t0 and ea < t1
+    )
+    merged_off = []
+    for a, b in off:
+        if merged_off and a <= merged_off[-1][1]:
+            merged_off[-1] = (merged_off[-1][0], max(merged_off[-1][1], b))
+        else:
+            merged_off.append((a, b))
+    awake_eff = []
+    for ea, eb in eff:
+        cur = ea
+        for ha, hb in merged_off:
+            if hb <= cur:
+                continue
+            if ha >= eb:
+                break
+            if ha > cur:
+                awake_eff.append((cur, ha))
+            cur = max(cur, hb)
+        if cur < eb:
+            awake_eff.append((cur, eb))
+    awake_s = sum(b - a for a, b in awake_eff)
+    rec_s = sum(
+        r.get("span") or 0.0
+        for r in rows
+        if any(a <= r["t"] + 0.5 <= b for a, b in awake_eff)
+    )
+    return round(max(0.0, awake_s - rec_s) / (period_ms / 1000.0))
+
+
+def refresh_stats(rows, stopped, events=(), modes=(), t0=None, t1=None):
     """What the page of gui refresh_stats says of `rows`: the verdict, the median and the first
-    percentile of the refresh rate, and the refreshes skipped, each None without any. (`stopped`:
-    the recording has, though it wasn't told to.) The verdict is worked out as there: keep it the
-    same as checks() and renderVerdict() in bin/ui/refresh_stats/static/app.js."""
+    percentile of the refresh rate, and the refreshes skipped, each None without any."""
     total = {c: sum(row[c] for row in rows)
              for c in ("refreshes", "skipped", "frames", "off_grid") if rows}
     if not total or not total["refreshes"]:
         return None
+    period_ms = next((r["period_ms"] for r in reversed(rows) if r.get("period_ms")), 0)
+    if period_ms and t0 is not None and t1 is not None:
+        total["refreshes"] += efficient_idle_refreshes(rows, events, modes, t0, t1, period_ms)
     skipped = total["skipped"] / total["refreshes"]
     off_grid = total["off_grid"] / max(1, total["frames"])
     # 0 is good, 1 middling, 2 bad; the worst of them is the verdict.
@@ -418,42 +488,57 @@ def refresh_stats(rows, stopped):
 
 
 def refresh_section():
-    """How the screen refreshed over the last hour that was recorded, as the page of
-    gui refresh_stats has it with the quiet periods (sleeps and the like) excluded. In parentheses,
-    the same of only what is since the machine last woke up."""
+    """How the screen refreshed across the whole boot, since the last wake, and over the last
+    60 minutes recorded, with recording mode and whole-boot status at the end."""
     s = Section("Screen refresh rate", "http://refresh_stats.localhost/")
-    rows, woke = refresh_rows(3600)
+    boot_rows, sec, events, modes, woke = refresh_data()
     mode = read(os.path.expanduser("~/.local/state/refresh_stats/mode"))
-    stopped = bool(rows) and time.time() - rows[-1]["t"] > 16 and mode not in ("efficient", "off")
-    hour = refresh_stats(rows, stopped)
-    if not hour:
+    mode = mode if mode in ("always", "efficient", "off") else "always"
+    now_t = time.time()
+    stopped = bool(sec) and now_t - sec[-1]["t"] > 16 and mode not in ("efficient", "off")
+    boot_t0 = boot_rows[0]["t"] if boot_rows else 0
+    boot_st = refresh_stats(boot_rows, stopped, events, modes, boot_t0, now_t)
+    if not boot_st:
+        s.row("Recording mode", mode)
         s.row("Status", f"{DIM}nothing recorded in this boot{RESET}")
         return s
-    awake = [row for row in rows if row["t"] >= woke]
-    now = refresh_stats(awake, stopped)
+    wake_rows = [r for r in boot_rows if r["t"] >= woke] if woke else boot_rows
+    wake_t0 = woke if woke else boot_t0
+    wake_st = refresh_stats(wake_rows, stopped, events, modes, wake_t0, now_t)
+    hour_rows = sec[-3600:] if sec else boot_rows[-60:]
+    hour_t0 = hour_rows[0]["t"] if hour_rows else boot_t0
+    hour_st = refresh_stats(hour_rows, stopped, events, modes, hour_t0, now_t)
 
-    def minutes(some):
-        return f"{len(some) / 60:.0f} min" if len(some) >= 60 else f"{len(some)} s"
-
-    since = "since wake" if woke else "since boot"
-    s.row("Recorded", f"last {minutes(rows)} "
-          + dim(f"{minutes(awake)} {since}" if now else f"nothing {since}"))
-    s.row("Recording mode", mode if mode in ("always", "efficient", "off") else "always")
     colors = (GREEN, YELLOW, RED)
     verdict = ("Refreshing properly", "Refreshing, with hiccups", "Not refreshing properly")
-    s.row("Status", f"{colors[hour['grade']]}{verdict[hour['grade']]}{RESET}"
-          + (" " + dim(("properly", "with hiccups", "not properly")[now["grade"]]) if now else ""))
-    if hour["median"]:
-        # The mode's rate, of the display that the recording is closest to.
+    s.row("Status", f"{colors[boot_st['grade']]}{verdict[boot_st['grade']]}{RESET}")
+    s.row("Recording mode", mode)
+    if boot_st["top"]:
         targets = [float(m[1]) for m in (re.search(r"@([\d.]+)", d[1]) for d in displays()) if m]
         if targets:
-            s.row("Target", f"{min(targets, key=lambda hz: abs(hz - hour['top'])):.2f} Hz")
-        for label, key in (("Actual, median", "median"), ("Actual, p1", "p1")):
-            s.row(label, f"{hour[key]:.2f} Hz"
-                  + (" " + dim(f"{now[key]:.2f} Hz") if now and now[key] else ""))
-    # In a color only where there are too many.
-    s.row("Skipped refreshes", ("", YELLOW, RED)[hour["skips"]] + f"{hour['skipped']}{RESET}"
-          + (" " + dim(now["skipped"]) if now else ""))
+            s.row("Target", f"{min(targets, key=lambda hz: abs(hz - boot_st['top'])):.2f} Hz")
+
+    cols = (boot_st, wake_st, hour_st)
+    widths = (12, 13, 11)
+
+    def fmt_cols(cells):
+        parts = []
+        for (text, color), w in zip(cells, widths):
+            pad = " " * max(1, w - len(text))
+            parts.append(f"{color}{text}{RESET}{pad}" if color else f"{text}{pad}")
+        return "".join(parts).rstrip()
+
+    s.row("", fmt_cols((("Boot", DIM), ("Since Wake", DIM), ("Last 60 min", DIM))))
+    for label, key in (("Actual, median", "median"), ("Actual, p1", "p1")):
+        s.row(label, fmt_cols(
+            (f"{st[key]:.2f} Hz", "") if st and st[key] is not None else ("–", DIM)
+            for st in cols
+        ))
+    skip_colors = ("", YELLOW, RED)
+    s.row("Skipped refreshes", fmt_cols(
+        (st["skipped"], skip_colors[st["skips"]]) if st else ("–", DIM)
+        for st in cols
+    ))
     return s
 
 

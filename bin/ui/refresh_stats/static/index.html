@@ -16,58 +16,59 @@
         <p class="meta" id="meta">Loading…</p>
       </div>
       <div class="controls">
-        <label
-          >Boot
-          <select id="boot"></select
-        ></label>
-        <label
-          >Show
-          <select id="range">
-            <option value="300">last 5 minutes</option>
-            <option value="1800">last 30 minutes</option>
-            <option value="3600" selected>last 60 minutes</option>
-            <option value="7200">last 2 hours</option>
-            <option value="21600">last 6 hours</option>
-            <option value="43200">last 12 hours</option>
-            <option value="86400">last day</option>
-            <option value="0">whole boot</option>
-            <option value="zoom" hidden disabled>a zoomed-in span</option>
-          </select>
-        </label>
-        <label
-          >Update every
-          <select id="every">
-            <option value="1">second</option>
-            <option value="5">5 seconds</option>
-            <option value="10">10 seconds</option>
-            <option value="30">30 seconds</option>
-            <option value="60">minute</option>
-            <option value="300">5 minutes</option>
-            <option value="0">never</option>
-          </select>
-        </label>
-        <button
-          type="button"
-          class="icon-button"
-          id="refresh"
-          title="Load what was recorded since, now"
-        >
-          <svg
-            viewBox="0 0 16 16"
-            width="14"
-            height="14"
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+        <div class="seg">
+          <div class="cell" id="boot"></div>
+          <div class="cell" id="range"></div>
+          <div class="cell" id="every"></div>
+          <button
+            type="button"
+            id="refresh"
+            data-tip="Load what was recorded since, now"
+            data-label="Refresh now"
           >
-            <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
-            <path d="M13.5 2.5v3h-3" />
-          </svg>
-          Refresh now
-        </button>
+            <svg
+              viewBox="0 0 20 20"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <use href="icons/refresh.svg#i" /></svg
+            >Refresh now
+          </button>
+        </div>
+        <div class="quiet">
+          <div
+            class="seg accent"
+            id="quiet"
+            role="group"
+            aria-label="Quiet periods, when nothing was recorded"
+          >
+            <button
+              type="button"
+              data-quiet="include"
+              aria-pressed="true"
+              data-tip="Show the periods when nothing was recorded (asleep, screen off). They count towards the time picked in Show: the figures are of what was recorded in it."
+              data-label="Include"
+            >
+              Include
+            </button>
+            <button
+              type="button"
+              data-quiet="exclude"
+              aria-pressed="false"
+              data-tip="Leave out the periods when nothing was recorded (asleep, screen off). The time picked in Show, and the figures, are of the last that was recorded, however long ago."
+              data-label="Exclude"
+            >
+              Exclude
+            </button>
+          </div>
+          Quiet Periods
+        </div>
         <span class="live" id="live"></span>
       </div>
     </header>
@@ -94,21 +95,69 @@
               <button
                 type="button"
                 data-tool="pan"
-                title="Drag to move through time"
+                data-tip="Drag to move through time"
                 data-label="Pan"
               >
+                <svg
+                  viewBox="0 0 20 20"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <use href="icons/pan.svg#i" />
+                </svg>
                 Pan
               </button>
               <button
                 type="button"
                 data-tool="select"
-                title="Drag across a span of time to zoom in on it"
+                data-tip="Drag across a span of time to zoom in on it"
                 data-label="Zoom to span"
               >
+                <svg
+                  viewBox="0 0 20 20"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <use href="icons/zoom.svg#i" />
+                </svg>
                 Zoom to span
               </button>
             </div>
-            <button type="button" id="unzoom" disabled>Reset zoom</button>
+            <div class="seg">
+              <button
+                type="button"
+                id="unzoom"
+                data-tip="Show the time picked in Show again"
+                data-label="Reset zoom"
+                disabled
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <use href="icons/fit.svg#i" /></svg
+                >Reset zoom
+              </button>
+            </div>
           </div>
         </div>
         <div class="timeline" id="timeline">
@@ -126,7 +175,9 @@
           they move along with the updates and keep showing as long a span. The last 10 hours of
           frames recorded are kept by the second and shown so when zoomed in on up to two hours of
           them; the rest of a boot is by the minute, and so is all of a boot that ended over a month
-          ago. The figures above and the histograms below follow the span shown.
+          ago. With the quiet periods excluded (at the top), the time when nothing was recorded is
+          left out of the charts, with a dashed line where it was, and a span is as long as what was
+          recorded in it. The figures above and the histograms below follow the span shown.
         </p>
       </section>
 

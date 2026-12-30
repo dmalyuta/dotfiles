@@ -26,6 +26,7 @@ The page asks for:
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -47,6 +48,10 @@ FILES = {
     "/theme.css": ("../../theme.css", "text/css; charset=utf-8"),
     "/ui.js": ("../../ui.js", "text/javascript; charset=utf-8"),
 }
+# The icons that the pages share, bin/ui/icons: the page draws one with
+# `<use href="icons/NAME.svg#i">`.
+ICONS = os.path.join(os.path.dirname(HERE), "icons")
+ICON = re.compile(r"/icons/[a-z0-9-]+\.svg")
 DATA = os.path.join(os.path.expanduser("~"), ".cache", "refresh_stats")
 # The mode to record in, as the collector reads it: see MODE_FILE there.
 MODE_FILE = os.path.join(os.path.expanduser("~"), ".local", "state", "refresh_stats", "mode")
@@ -317,6 +322,12 @@ class Handler(BaseHTTPRequestHandler):
             name, ctype = FILES[url.path]
             with open(os.path.join(STATIC, name), "rb") as f:
                 self.send(200, f.read(), ctype)
+        elif ICON.fullmatch(url.path):
+            try:
+                with open(os.path.join(ICONS, url.path.rsplit("/", 1)[1]), "rb") as f:
+                    self.send(200, f.read(), "image/svg+xml")
+            except OSError:
+                self.send(404, b"Not found", "text/plain")
         else:
             self.send(404, b"Not found", "text/plain")
 

@@ -17,12 +17,31 @@
   --series-2: var(--cat-5);
 }
 
-.icon-button {
+/* The controls are a line of their own under the title, from the left, with when the page was
+   last updated at its right end. */
+.top {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.controls {
+  justify-content: flex-start;
+}
+/* The choice of the quiet periods, and what it is of after it. */
+.quiet {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
-.icon-button.busy svg {
+#refresh {
+  white-space: nowrap;
+}
+@media (max-width: 860px) {
+  .controls .lead {
+    display: none;
+  }
+}
+#refresh.busy svg {
   animation: turn 0.8s linear infinite;
 }
 @keyframes turn {
@@ -34,7 +53,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 9em;
+  margin-left: auto;
   color: var(--muted);
 }
 .dot {

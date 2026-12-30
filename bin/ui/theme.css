@@ -802,6 +802,11 @@ dialog.dialog:has(.dropdown ul:not([hidden])) {
   color: var(--text-1);
   font-weight: 600;
 }
+/* (One whose choice is to stand out: the pressed one in the accent colour.) */
+.seg.accent button[aria-pressed="true"] {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
 /* A button is as wide as its label is in bold (the label again, in data-label), so that the
    group keeps its width whichever one is pressed. */
 .seg button[data-label] {
@@ -844,6 +849,25 @@ dialog.dialog:has(.dropdown ul:not([hidden])) {
 /* Its icon is dimmer than the button's own. */
 .seg .dropdown > button svg {
   color: var(--muted);
+}
+/* Or a .dropdown is a button of the group by itself (.cell): its icon, what it is of (.lead) and
+   the one chosen. */
+.seg .dropdown.cell > button {
+  padding: 5px 9px 5px 11px;
+  gap: 6px;
+  border-radius: inherit;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.seg .dropdown.cell > button svg:first-child {
+  color: var(--text-2);
+}
+.seg > * + .dropdown.cell {
+  border-left: 1px solid var(--border);
+}
+.seg .dropdown.cell > button:hover,
+.seg .dropdown.cell > button[aria-expanded="true"] {
+  background: var(--surface-2);
 }
 
 .legend {

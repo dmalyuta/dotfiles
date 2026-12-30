@@ -110,7 +110,9 @@ form controls, tiles, tables, legends and tooltip everywhere.
   and other either-or choices are a `.seg` of buttons, each with its label again in `data-label`
   (which keeps the group's width the same whichever is pressed), and an icon before the label if
   it is a tool; a choice among things with an
-  icon each (the shape to draw) is a `.dropdown`, which can also follow a button of a `.seg`. One can stand
+  icon each (the shape to draw) is a `.dropdown`, which can also follow a button of a `.seg`,
+  or be one of its buttons itself (`.cell`: an icon, what it is of, `.lead`, and the one chosen, as in the bar at
+  the top of `gui refresh_stats`). One can stand
   beside a `.foot`'s action (how the list is sorted). The mouse wheel only scrolls and zooms: it does not
   change sliders or number boxes (over the work area, with Ctrl held, it steps the size of the brush in use, with Shift too its
   feather). A right-click never changes anything (a drag with the right button sizes the brush in use): it opens a `.menu` of

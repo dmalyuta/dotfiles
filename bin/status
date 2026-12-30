@@ -9,8 +9,8 @@ Usage: status [--gpu | --power | --about]
 
 The software, battery, power draw, battery life and power settings, with a second column beside
 them of the hardware, temperatures and fans, the NVIDIA GPU, and how the screen refreshed over the
-last hour. In a terminal too narrow for two columns, or without one, the sections are stacked
-instead.
+last hour recorded (in parentheses: of that, since the last sleep or hibernation). In a terminal too
+narrow for two columns, or without one, the sections are stacked instead.
 
 It only reads sysfs and procfs (plus KDE's battery estimate and screen modes), and runs nvidia-smi
 only on a GPU that is already on and that the driver never powers off: nvidia-smi, like anything
@@ -355,72 +355,104 @@ def gpu_section(nv, laptop):
 # --------------------------------------------------------------------------------------------------
 
 
-def refresh_rows(seconds):
-    """The rows of the last `seconds` that gui refresh_stats has recorded in this boot, one per
-    second with frames, as {column: number}."""
+def refresh_rows(count):
+    """The last `count` rows that gui refresh_stats has recorded in this boot, one per second with
+    frames, as {column: number}, and the Unix time that the machine last woke from sleep or
+    hibernation at (0 if it hasn't in this boot)."""
     boot = read("/proc/sys/kernel/random/boot_id") or ""
-    path = os.path.expanduser(f"~/.cache/refresh_stats/boots/{boot}/sec.csv")
-    since, rows = time.time() - seconds, []
+    folder = os.path.expanduser(f"~/.cache/refresh_stats/boots/{boot}")
+    rows = []
     try:
-        with open(path, "rb") as f:
+        with open(f"{folder}/sec.csv", "rb") as f:
             columns = f.readline().decode().strip().split(",")
             # Only the file's end: a row is about 200 bytes.
             start = f.tell()
-            if f.seek(0, os.SEEK_END) - 400 * seconds > start:
-                f.seek(-400 * seconds, os.SEEK_END)
+            if f.seek(0, os.SEEK_END) - 400 * count > start:
+                f.seek(-400 * count, os.SEEK_END)
                 f.readline()  # The rest of a row cut in two.
             else:
                 f.seek(start)
-            for line in f:
+            for line in f.readlines()[-count:]:
                 values = line.decode().strip().split(",")
                 # Not a row that is being written.
-                if len(values) == len(columns) and float(values[0]) >= since:
+                if len(values) == len(columns):
                     rows.append({c: float(v or 0) for c, v in zip(columns, values)})
     except (OSError, ValueError):
         pass
-    return rows
+    woke = 0
+    for line in (read(f"{folder}/events.csv") or "").splitlines():
+        values = line.split(",")  # start, end, kind
+        if len(values) >= 3 and values[2] in ("sleep", "hibernate"):
+            try:
+                woke = max(woke, float(values[1]))
+            except ValueError:
+                pass
+    return rows, woke
 
 
-def refresh_section():
-    """How the screen refreshed over the last hour, as the page of gui refresh_stats has it when it
-    opens. The verdict is worked out as there: keep it the same as checks() and renderVerdict() in
-    bin/ui/refresh_stats/static/app.js."""
-    s = Section("Screen refresh rate", "http://refresh_stats.localhost/")
-    rows = refresh_rows(3600)
-    total = {c: sum(row[c] for row in rows) for c in ("refreshes", "skipped", "frames", "off_grid")
-             if rows}
+def refresh_stats(rows, stopped):
+    """What the page of gui refresh_stats says of `rows`: the verdict, the median and the first
+    percentile of the refresh rate, and the refreshes skipped, each None without any. (`stopped`:
+    the recording has, though it wasn't told to.) The verdict is worked out as there: keep it the
+    same as checks() and renderVerdict() in bin/ui/refresh_stats/static/app.js."""
+    total = {c: sum(row[c] for row in rows)
+             for c in ("refreshes", "skipped", "frames", "off_grid") if rows}
     if not total or not total["refreshes"]:
-        s.row("Status", f"{DIM}nothing recorded in the last hour{RESET}")
-        return s
-
+        return None
     skipped = total["skipped"] / total["refreshes"]
     off_grid = total["off_grid"] / max(1, total["frames"])
     # 0 is good, 1 middling, 2 bad; the worst of them is the verdict.
-    grades = [(skipped >= 0.001) + (skipped >= 0.01), (off_grid >= 0.005) + (off_grid >= 0.05),
-              0 if all(row["clock"] == 0 for row in rows) else 2]
-    # The recording has stopped, unless it was told to.
-    mode = read(os.path.expanduser("~/.local/state/refresh_stats/mode"))
-    if time.time() - rows[-1]["t"] > 16 and mode not in ("efficient", "off"):
-        grades.append(1)
-    colors = (GREEN, YELLOW, RED)
-    verdict = ("Refreshing properly", "Refreshing, with hiccups", "Not refreshing properly")
-    s.row("Status", f"{colors[max(grades)]}{verdict[max(grades)]}{RESET} {dim('last hour')}")
-
+    skips = (skipped >= 0.001) + (skipped >= 0.01)
+    grade = max(skips, (off_grid >= 0.005) + (off_grid >= 0.05),
+                0 if all(row["clock"] == 0 for row in rows) else 2, int(stopped))
     # Of each second, the refresh rate less the refreshes skipped. Counting its frames instead
     # would be off by one now and then, as a second doesn't start with a refresh.
     rates = sorted(1000 / row["period_ms"] * (1 - row["skipped"] / row["refreshes"])
                    for row in rows if row["period_ms"] and row["refreshes"])
-    # The mode's rate, of the display that the recording is closest to.
-    targets = [float(m[1]) for m in (re.search(r"@([\d.]+)", d[1]) for d in displays()) if m]
-    if targets and rates:
-        s.row("Target", f"{min(targets, key=lambda hz: abs(hz - rates[-1])):.2f} Hz")
-    if rates:
-        s.row("Actual", f"{rates[len(rates) // 2]:.2f} Hz median "
-              + dim(f"{rates[len(rates) // 100]:.2f} Hz p1"))
     percent = 100 * skipped
     digits = 0 if percent == 0 else 4 if percent < 0.01 else 2 if percent < 1 else 1
+    return {"grade": grade, "skips": skips, "skipped": f"{percent:.{digits}f}%",
+            "median": rates[len(rates) // 2] if rates else None,
+            "p1": rates[len(rates) // 100] if rates else None,
+            "top": rates[-1] if rates else None}
+
+
+def refresh_section():
+    """How the screen refreshed over the last hour that was recorded, as the page of
+    gui refresh_stats has it with the quiet periods (sleeps and the like) excluded. In parentheses,
+    the same of only what is since the machine last woke up."""
+    s = Section("Screen refresh rate", "http://refresh_stats.localhost/")
+    rows, woke = refresh_rows(3600)
+    mode = read(os.path.expanduser("~/.local/state/refresh_stats/mode"))
+    stopped = bool(rows) and time.time() - rows[-1]["t"] > 16 and mode not in ("efficient", "off")
+    hour = refresh_stats(rows, stopped)
+    if not hour:
+        s.row("Status", f"{DIM}nothing recorded in this boot{RESET}")
+        return s
+    awake = [row for row in rows if row["t"] >= woke]
+    now = refresh_stats(awake, stopped)
+
+    def minutes(some):
+        return f"{len(some) / 60:.0f} min" if len(some) >= 60 else f"{len(some)} s"
+
+    since = "since wake" if woke else "since boot"
+    s.row("Recorded", f"last {minutes(rows)} "
+          + dim(f"{minutes(awake)} {since}" if now else f"nothing {since}"))
+    colors = (GREEN, YELLOW, RED)
+    verdict = ("Refreshing properly", "Refreshing, with hiccups", "Not refreshing properly")
+    s.row("Status", f"{colors[hour['grade']]}{verdict[hour['grade']]}{RESET}"
+          + (" " + dim(("properly", "with hiccups", "not properly")[now["grade"]]) if now else ""))
+    if hour["median"]:
+        # The mode's rate, of the display that the recording is closest to.
+        targets = [float(m[1]) for m in (re.search(r"@([\d.]+)", d[1]) for d in displays()) if m]
+        if targets:
+            s.row("Target", f"{min(targets, key=lambda hz: abs(hz - hour['top'])):.2f} Hz")
+        for label, key in (("Actual, median", "median"), ("Actual, p1", "p1")):
+            s.row(label, f"{hour[key]:.2f} Hz"
+                  + (" " + dim(f"{now[key]:.2f} Hz") if now and now[key] else ""))
     # In a color only where there are too many.
-    s.row("Skipped refreshes", ("", YELLOW, RED)[grades[0]] + f"{percent:.{digits}f}%{RESET}")
+    s.row("Skipped refreshes", ("", YELLOW, RED)[hour["skips"]] + f"{hour['skipped']}{RESET}"
+          + (" " + dim(now["skipped"]) if now else ""))
     return s
 
 

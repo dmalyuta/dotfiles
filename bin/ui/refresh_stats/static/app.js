@@ -79,7 +79,8 @@ const state = {
   hover: null, // The time under the pointer
   hoverY: null, // and how far down the charts the pointer is, in pixels
   drag: null, // [x0, x1] of a zoom being dragged (with Shift)
-  pan: null, // A drag that pans: where it began, { x, t0, t1 }
+  pan: null, // A drag that pans: where it began, { x, at0, at1 }
+  quiet: "include", // The quiet periods, when nothing was recorded: "include" or "exclude"
   tool: "pan", // What a drag over the charts does: 'pan', or 'select' a span to zoom in on
 };
 
@@ -213,6 +214,9 @@ const clock = (t, secs) =>
 const day = (t) =>
   new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const stamp = (t) => `${day(t)}, ${clock(t, true)}`;
+// A span, with the days where it isn't all in one.
+const fromTo = ([t0, t1], secs) =>
+  [t0, t1].map((t) => (day(t0) === day(t1) ? "" : day(t) + ", ") + clock(t, secs)).join(" to ");
 
 // ---- Data ----
 
@@ -242,7 +246,7 @@ const step = () => (state.res === "sec" ? 1 : 60);
 // than they are drawn well for.
 function resFor(zoom) {
   const sec = state.data.sec;
-  if (!sec.length || zoom[1] - zoom[0] > 2 * HOUR || zoom[1] <= sec[0][0]) return "min";
+  if (!sec.length || lengthOf(zoom) > 2 * HOUR || zoom[1] <= sec[0][0]) return "min";
   // Also where it starts before them, as long as no minute recorded is left out by it.
   const min = state.data.min;
   return zoom[0] >= sec[0][0] - 60 || lowerIn(min, zoom[0] - 60) === lowerIn(min, sec[0][0] - 60)
@@ -268,12 +272,129 @@ function fullSpan() {
   return [isFinite(first) ? first : info.first, end];
 }
 
-// The span of a preset: the last `preset` seconds of the boot, or all of it for 0. Less while the
-// boot is younger than that, but no less than two minutes.
+// ---- Quiet periods ----
+
+// With the quiet periods excluded (state.quiet), the charts' axis has only the time that was
+// recorded, its parts one right after the other, and a span is as long as what was recorded in
+// it. So lengths and places along the charts are worked out in "axis seconds": `toAxis` of a
+// Unix time, and back with `toTime`. With the quiet periods included the two are the same.
+// Spans (state.zoom, span()) are always in Unix time.
+let parts = []; // What was recorded: { a, b, at }, from Unix time a to b, `at` on the axis.
+const excluding = () => state.quiet === "exclude" && parts.length > 0;
+
+// Find the parts again, from the rows: by the second as far back as those go, before that by the
+// minute. A minute's row says how much of it was recorded (span), not when: that is taken to be
+// next to the row before or after it.
+function findParts() {
+  const { sec, min } = state.data,
+    c = state.cols,
+    was = parts;
+  parts = [];
+  const add = (a, b, slack) => {
+    const last = parts[parts.length - 1];
+    if (last && a - last.b <= slack) last.b = Math.max(last.b, b);
+    else parts.push({ a, b, at: 0 });
+  };
+  const bySecond = sec.length ? sec[0][0] : Infinity;
+  for (let i = 0; i < min.length && min[i][0] < bySecond; i++) {
+    let a = min[i][0],
+      b = a + 60;
+    const length = Math.max(1, min[i][c.span] || 0);
+    if (length < 55) {
+      const before = i > 0 && min[i - 1][0] === a - 60,
+        after = i + 1 < min.length && min[i + 1][0] === b;
+      if (after && !before) a = b - length;
+      else b = a + length;
+    }
+    if (min[i][0] + 60 > bySecond) {
+      // The minute that the rows by the second begin in: what it has more than they do.
+      const more = length - lowerIn(sec, min[i][0] + 60);
+      if (more < 1) continue;
+      b = bySecond;
+      a = Math.max(min[i][0], b - more);
+    }
+    add(a, b, 5);
+  }
+  // (A single second missing is no quiet period: the charts' lines go on over it too.)
+  for (const row of sec) add(row[0], row[0] + 1, 1.5);
+  let at = parts.length ? parts[0].a : 0;
+  for (const p of parts) {
+    p.at = at;
+    at += p.b - p.a;
+  }
+  // The rows by the second are cut at their start as new ones come, which can make what is
+  // recorded before them a little longer or shorter: what was here keeps its place on the axis.
+  if (was.length && parts.length) {
+    const t = was[was.length - 1].b,
+      off = placeIn(was, t) - placeIn(parts, t);
+    for (const p of parts) p.at += off;
+  }
+}
+
+// The first of the parts for which `is` holds (it does for all after it too), else their number.
+function firstPart(list, is) {
+  let lo = 0,
+    hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (is(list[mid])) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+function placeIn(list, t) {
+  const p = list[Math.max(0, firstPart(list, (q) => q.a > t) - 1)];
+  return p.at + Math.max(0, Math.min(p.b, t) - p.a);
+}
+const toAxis = (t) => (excluding() ? placeIn(parts, t) : t);
+
+// Where one part ends and the next begins, the axis is at two times: the start of the later
+// part, or with `end` (for the end of a span) the end of the earlier one.
+function toTime(at, end) {
+  if (!excluding()) return at;
+  const near = 1e-4; // (Unix times are only good to some 1e-7 s.)
+  const i = end
+    ? firstPart(parts, (p) => p.at + p.b - p.a >= at - near)
+    : firstPart(parts, (p) => p.at > at + near) - 1;
+  const p = parts[Math.max(0, Math.min(parts.length - 1, i))];
+  return Math.max(p.a, Math.min(p.b, p.a + at - p.at));
+}
+const spanAt = (at0, at1) => [toTime(at0), toTime(at1, true)];
+const lengthOf = ([t0, t1]) => toAxis(t1) - toAxis(t0);
+
+// The quiet periods left out within the span shown: { at, from, to }.
+function cuts() {
+  if (!excluding()) return [];
+  const out = [];
+  for (let i = 1; i < parts.length; i++)
+    if (parts[i].at > view.at0 && parts[i].at < view.at1)
+      out.push({ at: parts[i].at, from: parts[i - 1].b, to: parts[i].a });
+  return out;
+}
+
+// Include or exclude the quiet periods. A zoomed-in span stays, if something was recorded in it.
+function setQuiet(quiet) {
+  state.quiet = quiet === "exclude" ? "exclude" : "include";
+  ui.press("quiet", "quiet", state.quiet);
+  if (!state.info) return;
+  if (state.zoom) {
+    const at = toAxis(state.zoom[0]),
+      length = lengthOf(state.zoom);
+    if (length >= 10) zoomTo(at, length);
+    else state.zoom = null;
+  }
+  held.clear();
+  render();
+}
+
+// The span of a preset: the last `preset` seconds of the boot, or all of it for 0 (with the
+// quiet periods excluded: of what was recorded). Less while the boot is younger than that, but
+// no less than two minutes.
 function presetSpan(preset) {
-  const [first, end] = fullSpan();
-  if (!preset) return [first, end];
-  return [Math.max(end - preset, Math.min(first, end - 120)), end];
+  const [first, end] = fullSpan().map(toAxis);
+  if (!preset) return spanAt(first, end);
+  return spanAt(Math.max(end - preset, Math.min(first, end - 120)), end);
 }
 
 // The span of time shown: [t0, t1].
@@ -281,22 +402,22 @@ function span() {
   return state.zoom || presetSpan(state.preset);
 }
 
-// Show `width` seconds from time t0, kept within the boot. No less than ten rows, and all of
-// the boot is no zoom at all, so that the running boot is followed again.
+// Show `width` seconds from t0 (both of the axis, see toAxis), kept within the boot. No less than
+// ten rows, and all of the boot is no zoom at all, so that the running boot is followed again.
 function zoomTo(t0, width) {
-  const [f0, f1] = fullSpan();
+  const [f0, f1] = fullSpan().map(toAxis);
   width = Math.max(width, 10);
   if (width >= f1 - f0 - 1e-6) {
     state.zoom = null;
     state.preset = 0;
   } else {
     t0 = Math.max(f0, Math.min(f1 - width, t0));
-    if (resFor([t0, t0 + width]) === "min" && width < 600) {
+    if (resFor(spanAt(t0, t0 + width)) === "min" && width < 600) {
       // By the minute: ten of them at least, around the same middle.
       t0 = Math.max(f0, Math.min(f1 - 600, t0 + width / 2 - 300));
       width = 600;
     }
-    state.zoom = [t0, t0 + width];
+    state.zoom = spanAt(t0, t0 + width);
   }
   renderSoon();
 }
@@ -557,7 +678,7 @@ function renderVerdict(T) {
       warn: "Refreshing, with hiccups",
       bad: "Not refreshing properly",
     }[level];
-    sub = `Over ${dur(T.span)} of frames, ${clock(span()[0], state.res === "sec")} to ${clock(span()[1], state.res === "sec")}${state.zoom ? " (zoomed in)" : ""}.`;
+    sub = `Over ${dur(T.span)} of frames, ${fromTo(span(), state.res === "sec")}${state.zoom ? " (zoomed in)" : ""}.`;
   }
   setHTML(
     $("#status"),
@@ -796,7 +917,7 @@ const L = {
   gap: 18,
   axis: 24,
 };
-const view = { w: 0, h: 0, x0: 0, x1: 0, t0: 0, t1: 0, panels: [], dpr: 1 };
+const view = { w: 0, h: 0, x0: 0, x1: 0, t0: 0, t1: 0, panels: [], at0: 0, at1: 0, dpr: 1 };
 
 function setup(canvas, w, h) {
   const dpr = window.devicePixelRatio || 1;
@@ -823,11 +944,37 @@ function timeTicks(t0, t1, width) {
     172800, 604800,
   ];
   const s = steps.find((v) => v >= want) || steps[steps.length - 1];
-  // On round local times: whole hours and days fall on the local clock, not on UTC's.
+  return { ticks: roundTimes(t0, t1, s), step: s };
+}
+
+// The multiples of `s` seconds from t0 to t1, on the local clock: whole hours and days fall on
+// it, not on UTC's.
+function roundTimes(t0, t1, s) {
   const off = new Date(t0 * 1000).getTimezoneOffset() * 60;
   const out = [];
   for (let t = Math.ceil((t0 - off) / s) * s + off; t <= t1; t += s) out.push(t);
-  return { ticks: out, step: s };
+  return out;
+}
+
+// The same with the quiet periods left out: the time at which each part begins, as the time jumps
+// there, and round times between, where there is room.
+function partTicks(t0, t1, at0, at1, width) {
+  const { step: s } = timeTicks(at0, at1, width);
+  const room = ((at1 - at0) / width) * (t1 - t0 > 20 * HOUR ? 105 : 75);
+  const out = [];
+  const put = (t) => {
+    const at = toAxis(t);
+    if (out.every((o) => Math.abs(toAxis(o) - at) >= room)) out.push(t);
+  };
+  const seen = parts.filter((p) => p.b > t0 && p.a < t1);
+  for (const p of seen) if (p.a > t0) put(p.a);
+  for (const p of seen) {
+    const a = Math.max(p.a, t0),
+      b = Math.min(p.b, t1);
+    for (const t of roundTimes(a, b, s)) put(t);
+  }
+  if (!out.length) out.push(t0);
+  return { ticks: out.sort((a, b) => a - b), step: s };
 }
 
 function drawTimeline() {
@@ -842,8 +989,11 @@ function drawTimeline() {
   const x0 = L.left,
     x1 = w - L.right,
     pw = x1 - x0;
-  const sx = (t) => x0 + ((t - t0) / (t1 - t0)) * pw;
-  Object.assign(view, { w, h, x0, x1, t0, t1, panels: [] });
+  const at0 = toAxis(t0),
+    at1 = toAxis(t1);
+  const sxAt = (at) => x0 + ((at - at0) / (at1 - at0)) * pw,
+    sx = (t) => sxAt(toAxis(t));
+  Object.assign(view, { w, h, x0, x1, t0, t1, at0, at1, panels: [] });
   const T = view.totals;
   const col = {
     grid: css("--grid"),
@@ -860,7 +1010,9 @@ function drawTimeline() {
     to = Math.min(state.rows.length, lower(t1) + 1);
   const rows = state.rows;
   const stepS = step();
-  const { ticks, step: tickStep } = timeTicks(t0, t1, pw);
+  const { ticks, step: tickStep } = excluding()
+    ? partTicks(t0, t1, at0, at1, pw)
+    : timeTicks(t0, t1, pw);
 
   // The lane of events on top, then each chart.
   const laneY = 0;
@@ -1005,7 +1157,7 @@ function drawTimeline() {
     g.beginPath();
     g.rect(x0, top - 1, pw, L.plot + 2);
     g.clip();
-    const rowW = (stepS / (t1 - t0)) * pw;
+    const rowW = (stepS / (at1 - at0)) * pw;
     for (const s of def.series) {
       const color = css(s.color);
       if (def.bars) {
@@ -1039,7 +1191,7 @@ function drawTimeline() {
       g.lineWidth = 1.5;
       g.lineJoin = "round";
       g.beginPath();
-      const perPx = (t1 - t0) / pw,
+      const perPx = (at1 - at0) / pw,
         grouped = perPx > stepS;
       let key = null,
         px = 0,
@@ -1066,7 +1218,7 @@ function drawTimeline() {
         const t = rows[i][0],
           v = s.get(rows[i]);
         if (isNaN(v)) continue;
-        const k = grouped ? Math.floor((t + stepS / 2) / perPx) : i;
+        const k = grouped ? Math.floor(toAxis(t + stepS / 2) / perPx) : i;
         if (t - lastT > 2.5 * stepS) {
           emit();
           key = null;
@@ -1075,7 +1227,7 @@ function drawTimeline() {
         if (k !== key) {
           emit();
           key = k;
-          px = Math.round(sx(grouped ? (k + 0.5) * perPx : t + stepS / 2));
+          px = Math.round(grouped ? sxAt((k + 0.5) * perPx) : sx(t + stepS / 2));
           first = least = most = v;
         } else {
           least = Math.min(least, v);
@@ -1136,6 +1288,23 @@ function drawTimeline() {
   const firstTop = view.panels[0].top;
   // A lane is a track a little darker than the card (halfway to the page's colour), as tall as
   // its blocks: where it shows, there was no event (or nothing is known of the mode).
+  // Where a quiet period is left out, a dashed line down the charts. (Not one on another.)
+  g.strokeStyle = col.muted;
+  g.lineWidth = 1;
+  g.setLineDash([2, 4]);
+  let cutX = -Infinity;
+  for (const { at } of cuts()) {
+    const x = Math.round(sxAt(at)) + 0.5;
+    if (x - cutX < 4) continue;
+    cutX = x;
+    g.beginPath();
+    for (const { top, bottom } of view.panels) {
+      g.moveTo(x, top);
+      g.lineTo(x, bottom);
+    }
+    g.stroke();
+  }
+  g.setLineDash([]);
   g.fillStyle = css("--page");
   g.globalAlpha = 0.5;
   g.fillRect(x0, laneY + 3, pw, L.lane - 6);
@@ -1148,6 +1317,9 @@ function drawTimeline() {
   for (const [a, b0, kind] of state.info.events) {
     const b = b0 ?? state.info.now;
     if (b < t0 || a > t1) continue;
+    // One that is left out with a quiet period, but for a few seconds at its ends.
+    const kept = lengthOf([a, b]);
+    if (kept < 5 && kept < (b - a) / 2) continue;
     const color = css((EVENTS[kind] || EVENTS.screen_off).color);
     const xa = Math.max(x0, sx(a)),
       xb = Math.min(x1, Math.max(sx(b), sx(a) + 2));
@@ -1220,6 +1392,7 @@ function drawTimeline() {
     if (b < t0 || a > t1) continue;
     const xa = Math.max(x0, sx(a)),
       xb = Math.min(x1, sx(b));
+    if (lengthOf([a, b]) < 1e-3 && excluding()) continue;
     g.fillStyle = css(MODES[mode].color);
     g.fillRect(xa, modeY + 3, Math.max(1, xb - xa - 1), L.modeLane - 6);
     if (g.measureText(MODES[mode].name).width + 10 < xb - xa) {
@@ -1252,7 +1425,8 @@ function drawOver() {
     return;
   }
   if (state.hover == null) return;
-  const sx = (t) => view.x0 + ((t - view.t0) / (view.t1 - view.t0)) * (view.x1 - view.x0);
+  const sx = (t) =>
+    view.x0 + ((toAxis(t) - view.at0) / (view.at1 - view.at0)) * (view.x1 - view.x0);
   const row = nearest(state.hover);
   const x = Math.round(sx(row ? row[0] + step() / 2 : state.hover)) + 0.5;
   g.strokeStyle = css("--text-2");
@@ -1328,10 +1502,9 @@ function showTip(ev) {
     ui.tip.hide("plot");
     return;
   }
-  const row = nearest(t);
-  const here = (view.events || []).filter(
-    (e) => t >= e.a && t <= Math.max(e.b, e.a + (2 * (view.t1 - view.t0)) / (view.x1 - view.x0)),
-  );
+  const row = nearest(t),
+    perPx = (view.at1 - view.at0) / (view.x1 - view.x0);
+  const here = (view.events || []).filter((e) => t >= e.a && t <= Math.max(e.b, e.a + 2 * perPx));
   let html = `<div class="t">${row ? stamp(row[0]) : stamp(t)}</div>`;
   // Over a lane, what it shows there is named in bold, as the nearest series is over a chart.
   const hy = state.hoverY,
@@ -1341,6 +1514,20 @@ function showTip(ev) {
   for (const e of here) {
     const ev2 = EVENTS[e.kind] || { name: e.kind, color: "--ev-screen_off" };
     html += `<div class="r${overEvents ? " near" : ""}" style="--c: var(${ev2.color})"><span><span class="key-band" style="--c: var(${ev2.color})"></span>${ev2.name}</span><span>${e.on ? "for " + dur(e.b - e.a) + " so far" : dur(e.b - e.a)}</span></div>`;
+  }
+  // By the line of a quiet period left out: how long it was, and what it was, if that is known.
+  const at = toAxis(t),
+    off = (c) => Math.abs(c.at - at);
+  const cut = cuts().reduce(
+    (a, c) => (off(c) <= 4 * perPx && (!a || off(c) < off(a)) ? c : a),
+    null,
+  );
+  if (cut) {
+    const kinds = new Set();
+    for (const [a, b, kind] of state.info.events)
+      if (kind !== "provision" && a < cut.to - 1 && (b ?? state.info.now) > cut.from + 1)
+        kinds.add((EVENTS[kind] || { name: kind }).name.toLowerCase());
+    html += `<div class="w">Left out here: ${dur(cut.to - cut.from)}${kinds.size ? ` (${[...kinds].map(esc).join("; ")})` : ""}</div>`;
   }
   const mode = modeSpans().find((m) => t >= m[0] && t < m[1]);
   if (mode)
@@ -1365,23 +1552,24 @@ function showTip(ev) {
 
 function wirePointer() {
   const over = $("#over");
-  const tAt = (x) => view.t0 + ((x - view.x0) / (view.x1 - view.x0)) * (view.t1 - view.t0);
+  // The place on the axis (see toAxis) at x.
+  const atX = (x) => view.at0 + ((x - view.x0) / (view.x1 - view.x0)) * (view.at1 - view.at0);
   const xOf = (ev) =>
     Math.max(view.x0, Math.min(view.x1, ev.clientX - over.getBoundingClientRect().left));
   over.addEventListener("pointermove", (ev) => {
     const x = xOf(ev);
     if (state.pan) {
       // The time that was grabbed stays under the pointer.
-      const { t0, t1 } = state.pan;
+      const { at0, at1 } = state.pan;
       // Not for the few pixels that a click or a double-click moves.
       if (!state.pan.moved && Math.abs(x - state.pan.x) < 4) return;
       state.pan.moved = true;
       state.hover = null;
-      zoomTo(t0 - ((x - state.pan.x) / (view.x1 - view.x0)) * (t1 - t0), t1 - t0);
+      zoomTo(at0 - ((x - state.pan.x) / (view.x1 - view.x0)) * (at1 - at0), at1 - at0);
       return;
     }
     if (state.drag) state.drag[1] = x;
-    state.hover = tAt(x);
+    state.hover = toTime(atX(x));
     state.hoverY = ev.clientY - over.getBoundingClientRect().top;
     drawOver();
     showTip(ev);
@@ -1394,7 +1582,7 @@ function wirePointer() {
       ev.preventDefault();
       const unit = ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? 800 : 1;
       // The span as it is now, not as last drawn: several events come between two frames.
-      const [v0, v1] = span();
+      const [v0, v1] = span().map(toAxis);
       const width = v1 - v0;
       const sideways =
         Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.shiftKey ? ev.deltaY : 0;
@@ -1408,7 +1596,8 @@ function wirePointer() {
       // No closer than zoomTo's least span (ten rows), and at that, zooming in does nothing: it
       // would move the span towards the pointer at the width that it has.
       if (k < 1) {
-        const least = resFor([t - (t - v0) * k, t - (t - v0) * k + width * k]) === "min" ? 600 : 10;
+        const from = t - (t - v0) * k;
+        const least = resFor(spanAt(from, from + width * k)) === "min" ? 600 : 10;
         if (width * k < least) k = Math.min(1, least / width);
         if (k === 1) return;
       }
@@ -1430,7 +1619,7 @@ function wirePointer() {
     // charts. With Shift, the other of the two.
     if ((state.tool === "select") !== ev.shiftKey) state.drag = [xOf(ev), xOf(ev)];
     else {
-      state.pan = { x: xOf(ev), t0: view.t0, t1: view.t1 };
+      state.pan = { x: xOf(ev), at0: view.at0, at1: view.at1 };
       over.classList.add("panning");
     }
   });
@@ -1452,7 +1641,7 @@ function wirePointer() {
     const [a, b] = state.drag;
     state.drag = null;
     if (Math.abs(b - a) > 6) {
-      zoomTo(tAt(Math.min(a, b)), tAt(Math.max(a, b)) - tAt(Math.min(a, b)));
+      zoomTo(atX(Math.min(a, b)), Math.abs(atX(b) - atX(a)));
     } else drawOver();
   });
   over.addEventListener("dblclick", () => {
@@ -1605,6 +1794,116 @@ function renderGaps() {
   );
 }
 
+// ---- The bar of controls ----
+
+const RANGES = {
+  300: "last 5 minutes",
+  1800: "last 30 minutes",
+  3600: "last 60 minutes",
+  7200: "last 2 hours",
+  21600: "last 6 hours",
+  43200: "last 12 hours",
+  86400: "last day",
+  0: "whole boot",
+};
+const UPDATES = {
+  1: "second",
+  5: "5 seconds",
+  10: "10 seconds",
+  30: "30 seconds",
+  60: "minute",
+  300: "5 minutes",
+  0: "never",
+};
+const BOOT_ICON = '<path d="M10 3v6.500"/><path d="M6 5.200a6.300 6.300 0 1 0 8 0"/>',
+  RANGE_ICON = '<circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.800 1.800"/>',
+  EVERY_ICON =
+    '<path d="M5.500 3h9M5.500 17h9M6.500 3c0 4 7 5.500 7 14M13.500 3c0 4-7 5.500-7 14"/>';
+const bootName = (b) => stamp(b.meta.booted || b.first) + (b.current ? " (running)" : "");
+
+// A dropdown of the bar: its icon, what it is of (`lead`) and the one chosen, `chosen()`; its
+// entries are `options()`, [value, label], of which `pick` gets the value. `show()` shows
+// the one chosen again, and only touches the page if that is another.
+function barList(id, { icon, lead, tip, options, chosen, value, pick, most }) {
+  const face = () => ({
+    html:
+      ui.lineIcon(icon) + `<span class="lead">${lead}</span><span>${esc(chosen() || "–")}</span>`,
+    label: `${lead}: ${chosen() || "–"}`,
+  });
+  const list = ui.dropdown($(id), {
+    label: lead,
+    tip,
+    face,
+    most,
+    items: () =>
+      options().map(([key, label]) => ({
+        label,
+        selected: key === value(),
+        run: () => pick(key),
+      })),
+  });
+  let said = face().html;
+  return {
+    show() {
+      const now = face().html;
+      if (now === said) return;
+      said = now;
+      list.show();
+    },
+  };
+}
+
+// (An object's keys that are numbers go by size: "whole boot" and "never", 0, are put last.)
+const byLength = (names) =>
+  Object.entries(names)
+    .map(([key, name]) => [+key, name])
+    .sort((a, b) => (a[0] || Infinity) - (b[0] || Infinity));
+
+const bars = {
+  boot: barList("#boot", {
+    icon: BOOT_ICON,
+    lead: "Boot",
+    tip: "The boot to show",
+    most: 12,
+    options: () => state.boots.map((b) => [b.id, bootName(b)]),
+    value: () => state.boot,
+    chosen: () => state.boots.filter((b) => b.id === state.boot).map(bootName)[0],
+    pick: (id) => {
+      const b = state.boots.find((x) => x.id === id);
+      pick(id, b && b.current ? HOUR : 0);
+    },
+  }),
+  range: barList("#range", {
+    icon: RANGE_ICON,
+    lead: "Show",
+    tip: "How much of the boot to show, up to its latest",
+    options: () => byLength(RANGES),
+    // A zoomed-in span is none of the list's; picking one of them again leaves it.
+    value: () => (state.zoom ? null : state.preset),
+    chosen: () => (state.zoom ? "a zoomed-in span" : RANGES[state.preset]),
+    pick: (preset) => {
+      // The rows of all of them are here already.
+      state.preset = preset;
+      state.zoom = null;
+      if (state.info) render();
+    },
+  }),
+  every: barList("#every", {
+    icon: EVERY_ICON,
+    lead: "Update every",
+    tip: "How often to load what was recorded since",
+    options: () => byLength(UPDATES),
+    value: () => state.every,
+    chosen: () => UPDATES[state.every],
+    pick: (every) => {
+      state.every = every;
+      localStorage.setItem("refresh_stats.every", String(every));
+      schedule();
+      render();
+    },
+  }),
+};
+
 function driverOf(meta) {
   const d = (meta.display_drivers || []).join(", ") || "–";
   return meta.nvidia && d.includes("nvidia") ? `${d} ${meta.nvidia}` : d;
@@ -1641,18 +1940,7 @@ function renderBoots() {
       (rows.join("") || '<tr><td class="dim" colspan="10">No boots recorded yet.</td></tr>') +
       "</tbody>",
   );
-  const sel = $("#boot");
-  setHTML(
-    sel,
-    state.boots
-      .map(
-        (b) =>
-          `<option value="${esc(b.id)}"${b.id === state.boot ? " selected" : ""}>${stamp(b.meta.booted || b.first)}${b.current ? " (running)" : ""}</option>`,
-      )
-      .join(""),
-  );
-  // The list stays as it is while it is open; the boot shown is picked in it once it differs.
-  if (state.boot && sel.value !== state.boot) sel.value = state.boot;
+  bars.boot.show();
 }
 
 function renderMeta() {
@@ -1675,15 +1963,16 @@ function renderMeta() {
     `The boot of ${stamp(m.booted || info.first)}, one point per ${state.res === "sec" ? "second" : "minute"}.`,
   );
   // Always there, zoomed in or not, so that zooming doesn't add a line.
-  const [s0, s1] = span();
+  const [s0, s1] = span(),
+    length = lengthOf([s0, s1]),
+    left = s1 - s0 - length;
   setText(
     $("#zoom-note"),
-    `${state.zoom ? "Zoomed in on" : "Showing"} ${dur(s1 - s0)}, from ${clock(s0, true)} to ${clock(s1, true)}.`,
+    `${state.zoom ? "Zoomed in on" : "Showing"} ${dur(length)}${excluding() ? " recorded" : ""}, ` +
+      `from ${fromTo([s0, s1], true)}` +
+      (left >= 1 ? `, without ${dur(left)} of quiet periods.` : "."),
   );
-  // A zoomed-in span is none of the list's; picking one of them again leaves it.
-  const range = $("#range"),
-    want = state.zoom ? "zoom" : String(state.preset);
-  if (range.value !== want) range.value = want;
+  bars.range.show();
   $("#unzoom").disabled = !state.zoom;
   const live = info.current && state.every > 0;
   setHTML(
@@ -1751,7 +2040,7 @@ function keepView() {
     boot: state.boot,
     preset: state.preset,
     zoom: z,
-    follow: !!z && end - z[1] <= Math.max(2, (z[1] - z[0]) / 500),
+    follow: !!z && lengthOf([z[1], end]) <= Math.max(2, lengthOf(z) / 500),
   };
   try {
     sessionStorage.setItem(VIEW, JSON.stringify(view));
@@ -1779,9 +2068,9 @@ function restoreView(boot) {
   restore = null;
   if (!v || v.boot !== boot || !v.zoom) return;
   const [first, end] = fullSpan(),
-    len = v.zoom[1] - v.zoom[0];
-  const z = v.follow ? [end - len, end] : v.zoom;
-  if (z[1] > first && z[0] < end) state.zoom = z;
+    last = toAxis(end);
+  const z = v.follow ? spanAt(last - lengthOf(v.zoom), last) : v.zoom;
+  if (z[1] > first && z[0] < end && lengthOf(z) > 0) state.zoom = z;
 }
 
 function fail(e) {
@@ -1805,12 +2094,12 @@ async function load(fresh) {
   if (!boot) return;
   // A zoomed-in span that reaches the latest row moves along with the rows that come, keeping its
   // length: the data's end before this update, and whether the span is at it (within a pixel).
-  const endBefore = !fresh && state.info ? fullSpan()[1] : null;
+  const endBefore = !fresh && state.info ? toAxis(fullSpan()[1]) : null;
   const follow =
     state.zoom &&
     endBefore != null &&
-    state.zoom[1] >=
-      endBefore - Math.max(1, (state.zoom[1] - state.zoom[0]) / Math.max(1, view.x1 - view.x0));
+    toAxis(state.zoom[1]) >=
+      endBefore - Math.max(1, lengthOf(state.zoom) / Math.max(1, view.x1 - view.x0));
   const gapsSince = fresh || !state.gaps.length ? 0 : state.gaps[state.gaps.length - 1][0];
   // Both kinds of rows, the listed gaps with the first.
   const [info, byMinute] = await Promise.all(
@@ -1849,10 +2138,12 @@ async function load(fresh) {
   delete info.rows;
   delete info.gaps;
   state.info = info;
+  findParts();
   if (restore) restoreView(boot);
   if (follow && state.zoom) {
-    const moved = fullSpan()[1] - state.zoom[1];
-    if (moved > 0) state.zoom = [state.zoom[0] + moved, state.zoom[1] + moved];
+    const [z0, z1] = state.zoom.map(toAxis),
+      moved = toAxis(fullSpan()[1]) - z1;
+    if (moved > 0) state.zoom = spanAt(z0 + moved, z1 + moved);
   }
   const mine = state.boots.find((b) => b.id === boot);
   if (mine)
@@ -1945,6 +2236,7 @@ async function pick(boot, preset) {
   held.clear();
   state.data = { sec: [], min: [] };
   state.gaps = [];
+  parts = [];
   try {
     await update(true);
   } catch (e) {
@@ -1955,12 +2247,15 @@ async function pick(boot, preset) {
 async function main() {
   const saved = localStorage.getItem("refresh_stats.every");
   if (saved !== null && !isNaN(+saved)) state.every = +saved;
-  $("#every").value = String(state.every);
-  $("#every").addEventListener("change", (ev) => {
-    state.every = +ev.target.value;
-    localStorage.setItem("refresh_stats.every", String(state.every));
-    schedule();
-    render();
+  bars.every.show();
+  // (Kept in a cookie, as the pages' options are.)
+  const kept = ui.cookie("refresh_stats");
+  setQuiet(kept.read().quiet);
+  $("#quiet").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button");
+    if (!b || b.dataset.quiet === state.quiet) return;
+    setQuiet(b.dataset.quiet);
+    kept.write({ ...kept.read(), quiet: state.quiet });
   });
   // Now, whatever the updates are set to: the rows since the last ones, and the list of boots.
   $("#refresh").addEventListener("click", async (ev) => {
@@ -1978,17 +2273,6 @@ async function main() {
     button.disabled = false;
     schedule(); // The next update a full interval from now.
   });
-  $("#boot").addEventListener("change", (ev) => {
-    const b = state.boots.find((x) => x.id === ev.target.value);
-    pick(ev.target.value, b && b.current ? HOUR : 0);
-  });
-  $("#range").addEventListener("change", (ev) => {
-    // The rows of all of them are here already.
-    if (ev.target.value === "zoom") return;
-    state.preset = +ev.target.value;
-    state.zoom = null;
-    if (state.info) render();
-  });
   const open = (ev) => {
     const tr = ev.target.closest("tr.pick");
     if (!tr || (ev.type === "keydown" && ev.key !== "Enter")) return;
@@ -2002,14 +2286,14 @@ async function main() {
   wirePointer();
   const setTool = (tool) => {
     state.tool = tool === "select" ? "select" : "pan";
-    for (const b of $("#tool").children)
-      b.setAttribute("aria-pressed", b.dataset.tool === state.tool);
+    ui.press("tool", "tool", state.tool);
     $("#over").classList.toggle("pans", state.tool === "pan");
   };
   setTool(localStorage.getItem("refresh_stats.tool"));
   $("#tool").addEventListener("click", (ev) => {
-    if (!ev.target.dataset.tool) return;
-    setTool(ev.target.dataset.tool);
+    const b = ev.target.closest("button");
+    if (!b) return;
+    setTool(b.dataset.tool);
     localStorage.setItem("refresh_stats.tool", state.tool);
   });
   let resizing = null;

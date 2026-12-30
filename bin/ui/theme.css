@@ -794,6 +794,9 @@ dialog.dialog:has(.dropdown ul:not([hidden])) {
 .seg > :last-child {
   border-radius: 0 6px 6px 0;
 }
+.seg > :only-child {
+  border-radius: 6px;
+}
 .seg > * + button {
   border-left: 1px solid var(--border);
 }

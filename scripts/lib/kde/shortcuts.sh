@@ -175,6 +175,7 @@ md.obsidian.Obsidian.desktop|Obsidian|_launch|Obsidian|None
 org.inkscape.Inkscape.desktop|Inkscape|_launch|Inkscape|None
 org.speedcrunch.SpeedCrunch.desktop|SpeedCrunch|_launch|SpeedCrunch|None
 pdf-xchange-editor.desktop|PDF-XChange Editor|_launch|PDF-XChange Editor|None
+sumatra-pdf.desktop|SumatraPDF|_launch|SumatraPDF|None
 com.microsoft.VSCode.desktop|Visual Studio Code|_launch|Visual Studio Code|None
 kwin|KWin|App Hotkeys: Brave|App Hotkeys: Brave|Meta+B
 kwin|KWin|App Hotkeys: New Brave window|App Hotkeys: New Brave window|Meta+Shift+B
@@ -188,6 +189,7 @@ kwin|KWin|App Hotkeys: Obsidian|App Hotkeys: Obsidian|Meta+O
 kwin|KWin|App Hotkeys: Inkscape|App Hotkeys: Inkscape|Meta+I
 kwin|KWin|App Hotkeys: SpeedCrunch|App Hotkeys: SpeedCrunch|Meta+N
 kwin|KWin|App Hotkeys: PDF-XChange Editor|App Hotkeys: PDF-XChange Editor|Meta+P
+kwin|KWin|App Hotkeys: SumatraPDF|App Hotkeys: SumatraPDF|Meta+Shift+P
 kwin|KWin|App Hotkeys: VS Code|App Hotkeys: VS Code|Meta+C
 EOF
 	for key in "${!vscode_workspaces[@]}"; do

@@ -55,6 +55,15 @@ function isOnCurrentDesktop(window) {
     return window.onAllDesktops || window.desktops.some(d => d.id === current.id);
 }
 
+function matchesApp(window, app) {
+    if (!window || !window.normalWindow || window.skipTaskbar) {
+        return false;
+    }
+    const ids = [window.resourceClass, window.resourceName, window.desktopFileName]
+        .map(s => String(s || "").toLowerCase());
+    return app.ids.some(id => ids.includes(id));
+}
+
 // The app's best window, or null: one on the current desktop beats one elsewhere, and a shown one
 // beats a minimized one. Ties go to the topmost, i.e. most recently used, window.
 function findWindow(app, captionPattern) {
@@ -63,11 +72,7 @@ function findWindow(app, captionPattern) {
     const windows = workspace.stackingOrder;
     for (let i = windows.length - 1; i >= 0; i--) {
         const w = windows[i];
-        if (!w.normalWindow || w.skipTaskbar) {
-            continue;
-        }
-        const ids = [w.resourceClass, w.resourceName, w.desktopFileName].map(s => s.toLowerCase());
-        if (!app.ids.some(id => ids.includes(id))) {
+        if (!matchesApp(w, app)) {
             continue;
         }
         if (captionPattern && !captionPattern.test(w.caption)) {
@@ -99,22 +104,50 @@ function focusOrLaunch(app, captionPattern) {
     }
 }
 
+// Pressing an app's hotkey focuses it right away (or launches it). Pressing the same hotkey again
+// within sequenceMs shows an overview of all of that app's windows (ExposeClass). For VS Code,
+// Meta+C followed by Meta+<key> within sequenceMs focuses that workspace's window instead.
+const sequenceMs = 1000;
+let lastApp = null;
+let lastPressedAt = 0;
+
+function takeSequence(app) {
+    const active = lastApp === app && Date.now() - lastPressedAt < sequenceMs;
+    if (active) {
+        lastApp = null;
+        lastPressedAt = 0;
+    }
+    return active;
+}
+
+function focusOrExpose(app) {
+    if (takeSequence(app) && matchesApp(workspace.activeWindow, app)) {
+        callKGlobalAccel("kwin", "ExposeClass");
+        return;
+    }
+    lastApp = app;
+    lastPressedAt = Date.now();
+    focusOrLaunch(app);
+}
+
 function hotkey(name, keys, callback) {
     registerShortcut("App Hotkeys: " + name, "App Hotkeys: " + name, keys, callback);
 }
 
-hotkey("Brave", "Meta+B", () => focusOrLaunch(apps.brave));
+hotkey("Brave", "Meta+B", () => focusOrExpose(apps.brave));
 hotkey("New Brave window", "Meta+Shift+B", () => launch(apps.brave));
-hotkey("Terminal", "Meta+W", () => focusOrLaunch(apps.kitty));
+hotkey("Terminal", "Meta+W", () => focusOrExpose(apps.kitty));
 hotkey("New terminal", "Meta+Shift+W", () => launch(apps.kitty));
-hotkey("Dolphin", "Meta+E", () => focusOrLaunch(apps.dolphin));
+hotkey("Dolphin", "Meta+E", () => focusOrExpose(apps.dolphin));
 hotkey("New Dolphin window", "Meta+Shift+E", () => launch(apps.dolphin));
-hotkey("FSearch", "Meta+S", () => focusOrLaunch(apps.fsearch));
-hotkey("PureRef", "Meta+R", () => focusOrLaunch(apps.pureref));
-hotkey("Obsidian", "Meta+O", () => focusOrLaunch(apps.obsidian));
-hotkey("Inkscape", "Meta+I", () => focusOrLaunch(apps.inkscape));
-hotkey("SpeedCrunch", "Meta+N", () => focusOrLaunch(apps.speedcrunch));
-hotkey("PDF-XChange Editor", "Meta+P", () => focusOrLaunch(apps.pdfxchange));
+hotkey("FSearch", "Meta+S", () => focusOrExpose(apps.fsearch));
+hotkey("PureRef", "Meta+R", () => focusOrExpose(apps.pureref));
+hotkey("Obsidian", "Meta+O", () => focusOrExpose(apps.obsidian));
+hotkey("Inkscape", "Meta+I", () => focusOrExpose(apps.inkscape));
+hotkey("SpeedCrunch", "Meta+N", () => focusOrExpose(apps.speedcrunch));
+hotkey("PDF-XChange Editor", "Meta+P", () => focusOrExpose(apps.pdfxchange));
+hotkey("SumatraPDF", "Meta+Shift+P", () => focusOrExpose(apps.sumatra));
+hotkey("VS Code", "Meta+C", () => focusOrExpose(apps.vscode));
 
 // Bring a Wine app to the front, with no key: its launcher (bin/pdf-xchange-editor,
 // bin/sumatra-pdf) invokes it through kglobalaccel when it opens a file, since the app can't raise
@@ -176,26 +209,6 @@ workspace.windowActivated.connect(() => {
         "WindowActivated");
 });
 
-// Meta+C focuses VS Code right away. Within the next second, Meta+C again shows all VS Code windows
-// to pick from, while Meta+<key> focuses that workspace's window, opening it if needed.
-const sequenceMs = 1000;
-let vscodePressedAt = 0;
-
-function takeVscodeSequence() {
-    const active = Date.now() - vscodePressedAt < sequenceMs;
-    vscodePressedAt = 0;
-    return active;
-}
-
-hotkey("VS Code", "Meta+C", () => {
-    if (takeVscodeSequence()) {
-        callKGlobalAccel("kwin", "ExposeClass");
-        return;
-    }
-    vscodePressedAt = Date.now();
-    focusOrLaunch(apps.vscode);
-});
-
 for (const workspaceInfo of vscodeWorkspaces) {
     const app = { desktop: workspaceInfo.desktop, ids: apps.vscode.ids };
     // Titles look like "file.py - WorkspaceTitle - Visual Studio Code".
@@ -204,7 +217,7 @@ for (const workspaceInfo of vscodeWorkspaces) {
     // Named by the letter, which provision relies on to drop the shortcuts of removed ones.
     registerShortcut("App Hotkeys: VS Code workspace " + workspaceInfo.key,
         "App Hotkeys: VS Code " + workspaceInfo.folder, "Meta+" + workspaceInfo.key, () => {
-            if (takeVscodeSequence()) {
+            if (takeSequence(apps.vscode)) {
                 focusOrLaunch(app, title);
             }
         });

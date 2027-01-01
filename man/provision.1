@@ -59,8 +59,8 @@ In order:
 Asks the setup questions: whether to upgrade to a newer Fedora release, if there is one (yes by
 default, and asked every run while one is available, even without
 .BR \-u ),
-which optional apps to install (Superluminal, MATLAB, Claude Code, Google Antigravity,
-PDF-XChange Editor, SumatraPDF, and the
+which optional apps to install (Superluminal, MATLAB, Claude Code, Grok Build CLI, Google
+Antigravity, PDF-XChange Editor, SumatraPDF, and the
 drivers of a Brother printer if one is found on the network; Antigravity is a desktop app and a
 tool for the terminal, and its question takes y for both, n for neither, which it is unless said,
 .B gui
@@ -106,7 +106,12 @@ when it first starts. With another release installed than the file's, as after a
 file's is installed and then the other one removed.
 Claude Code, if chosen, is installed by Anthropic's installer, to
 .IR ~/.local/bin/claude
-(Claude's desktop app is not: Anthropic has none for Fedora). Of Antigravity, the parts chosen:
+(Claude's desktop app is not: Anthropic has none for Fedora).
+Grok Build CLI, if chosen, is installed by xAI's installer, under
+.I ~/.grok
+and linked to
+.IR ~/.local/bin/grok .
+Of Antigravity, the parts chosen:
 its app is the AppImage of its download page, kept by Gear Lever (in
 .IR ~/AppImages ,
 with a launcher), and its CLI,

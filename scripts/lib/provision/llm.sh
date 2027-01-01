@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154 # shares variables with provision and its other libraries
 #
-# provision's LLM tools: Claude Code, and Google Antigravity, which is a desktop app (the GUI) and
-# a tool for the terminal (the CLI), of which either or both are installed, as answered (see
-# ask_llm_tools). All of it user-owned, under ~/.local and ~/AppImages.
+# provision's LLM tools: Claude Code, Grok Build CLI, and Google Antigravity, which is a desktop
+# app (the GUI) and a tool for the terminal (the CLI), of which either or both are installed, as
+# answered (see ask_llm_tools). All of it user-owned, under ~/.local, ~/.grok and ~/AppImages.
 
 # A new directory for a big download, on disk: /tmp is in memory.
 big_tmp() {
@@ -54,6 +54,7 @@ wants_part() {
 # installed. Sets the want_* of what to install.
 ask_llm_tools() {
 	[ -x ~/.local/bin/claude ] || { ask claude "Install Claude Code?" && want_claude_cli=1; }
+	[ -x ~/.local/bin/grok ] || { ask grok "Install Grok Build CLI?" && want_grok_cli=1; }
 	if [ -z "$(antigravity_appimage)" ] || [ ! -x ~/.local/bin/agy ]; then
 		ask_gui_cli antigravity \
 			"Install Google Antigravity: its app (gui) and agy (cli)? Or only one of them."
@@ -73,6 +74,20 @@ install_claude_cli() {
 	[ -x ~/.local/bin/claude ] && return
 	curl -fsSL https://claude.ai/install.sh | bash
 	[ -x ~/.local/bin/claude ] || failed "Could not install Claude Code."
+}
+
+# --------------------------------------------------------------------------------------------------
+# Grok Build CLI.
+# --------------------------------------------------------------------------------------------------
+
+# Grok Build CLI, by xAI's installer: binary in ~/.grok, symlinked to ~/.local/bin/grok. With
+# SHELL empty so the installer skips editing ~/.bashrc: ~/.local/bin is on PATH already. It
+# updates itself.
+install_grok_cli() {
+	[ -x ~/.local/bin/grok ] && return
+	mkdir -p ~/.local/bin
+	curl -fsSL https://x.ai/cli/install.sh | PATH="$HOME/.local/bin:$PATH" SHELL='' bash
+	[ -x ~/.local/bin/grok ] || failed "Could not install Grok Build CLI."
 }
 
 # --------------------------------------------------------------------------------------------------

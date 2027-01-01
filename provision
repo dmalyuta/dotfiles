@@ -229,6 +229,10 @@ if [ -n "${want_claude_cli:-}" ]; then
 	step "Installing Claude Code"
 	install_claude_cli
 fi
+if [ -n "${want_grok_cli:-}" ]; then
+	step "Installing Grok Build CLI"
+	install_grok_cli
+fi
 if [ -n "${want_antigravity_gui:-}${want_antigravity_cli:-}" ]; then
 	step 2 "Installing Antigravity"
 	[ -n "${want_antigravity_gui:-}" ] && install_antigravity_app

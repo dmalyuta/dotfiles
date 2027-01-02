@@ -59,11 +59,11 @@ In order:
 Asks the setup questions: whether to upgrade to a newer Fedora release, if there is one (yes by
 default, and asked every run while one is available, even without
 .BR \-u ),
-which optional apps to install (Superluminal, MATLAB, Claude Code, Grok Build, Google
-Antigravity, PDF-XChange Editor, SumatraPDF, and the
-drivers of a Brother printer if one is found on the network; Grok Build and Antigravity are each a
-desktop app and a tool for the terminal, and their questions take y for both, n for neither, which
-they are unless said,
+which optional apps to install (Superluminal, MATLAB, Claude, Grok Build, Google Antigravity,
+PDF-XChange Editor, SumatraPDF, and the
+drivers of a Brother printer if one is found on the network; Claude, Grok Build and Antigravity are
+each a desktop app and a tool for the terminal, and their questions take y for both, n for neither,
+which they are unless said,
 .B gui
 for the app only or
 .B cli
@@ -105,9 +105,12 @@ installed to
 by MathWorks' package manager, mpm, without a license: it asks to sign in to a MathWorks account
 when it first starts. With another release installed than the file's, as after a change to it, the
 file's is installed and then the other one removed.
-Claude Code, if chosen, is installed by Anthropic's installer, to
-.IR ~/.local/bin/claude
-(Claude's desktop app is not: Anthropic has none for Fedora).
+Of Claude, the parts chosen: its app is unpacked from Anthropic's signed Debian repository into
+.I ~/.local
+by
+.B claude\-desktop\-rpm
+(kept updated by its user timer), and Claude Code by Anthropic's installer to
+.IR ~/.local/bin/claude .
 Of Grok Build, the parts chosen: its app is the AppImage kept by Gear Lever (in
 .IR ~/AppImages ,
 with a launcher), and its CLI,

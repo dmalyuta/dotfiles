@@ -1,10 +1,9 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154 # shares variables with provision and its other libraries
 #
-# provision's LLM tools: Claude Code, Grok Build, and Google Antigravity. Grok Build and
-# Antigravity each have a desktop app (the GUI) and a tool for the terminal (the CLI), of which
-# either or both are installed, as answered (see ask_llm_tools). All of it user-owned, under
-# ~/.local, ~/.grok and ~/AppImages.
+# provision's LLM tools: Claude, Grok Build, and Google Antigravity. Each has a desktop app (the
+# GUI) and a tool for the terminal (the CLI), of which either or both are installed, as answered
+# (see ask_llm_tools). All of it user-owned, under ~/.local, ~/.grok and ~/AppImages.
 
 # A new directory for a big download, on disk: /tmp is in memory.
 big_tmp() {
@@ -63,11 +62,15 @@ wants_part() {
 	[[ ${answers[$1]:-n} == y || ${answers[$1]:-n} == "$2" ]]
 }
 
-# Ask which LLM tools to install. Of Claude only Claude Code, its CLI: Anthropic has its desktop
-# app for Debian and Ubuntu only, not for Fedora. Of Grok Build and Antigravity each part, unless
-# both are installed. Sets the want_* of what to install.
+# Ask which LLM tools to install: for each, its GUI and CLI unless both are already installed. Sets
+# the want_* of what to install.
 ask_llm_tools() {
-	[ -x ~/.local/bin/claude ] || { ask claude "Install Claude Code?" && want_claude_cli=1; }
+	if [ ! -x ~/.local/bin/claude-desktop ] || [ ! -x ~/.local/bin/claude ]; then
+		ask_gui_cli claude \
+			"Install Claude: Desktop app (gui) and Claude Code (cli)? Or only one of them."
+		wants_part claude gui && want_claude_gui=1
+		wants_part claude cli && want_claude_cli=1
+	fi
 	if [ -z "$(grok_appimage)" ] || [ ! -x ~/.local/bin/grok ]; then
 		ask_gui_cli grok \
 			"Install Grok Build: its app (gui) and grok (cli)? Or only one of them."
@@ -86,6 +89,28 @@ ask_llm_tools() {
 # --------------------------------------------------------------------------------------------------
 # Claude.
 # --------------------------------------------------------------------------------------------------
+
+# Claude Desktop, via ajithakdev/claude-desktop-rpm: checks the helper against its release
+# SHA256SUMS, which then verifies Anthropic's signed Debian repository and unpacks the official
+# .deb into ~/.local (with a systemd user timer that keeps it updated).
+install_claude_app() {
+	local base=https://github.com/ajithakdev/claude-desktop-rpm/releases/latest/download tmp sum
+	[ -x ~/.local/bin/claude-desktop ] && return
+	tmp=$(big_tmp) || return
+	if curl -fsSL -o "$tmp"/claude-desktop-rpm.sh "$base"/claude-desktop-rpm.sh &&
+		curl -fsSL -o "$tmp"/SHA256SUMS "$base"/SHA256SUMS &&
+		sum=$(awk '$2 == "claude-desktop-rpm.sh" {print $1; exit}' "$tmp"/SHA256SUMS) &&
+		[[ $sum =~ ^[0-9a-f]{64}$ ]] &&
+		sha256sum -c --quiet <<<"$sum  $tmp/claude-desktop-rpm.sh" &&
+		chmod 755 "$tmp"/claude-desktop-rpm.sh &&
+		"$tmp"/claude-desktop-rpm.sh install </dev/null &&
+		[ -x ~/.local/bin/claude-desktop ]; then
+		echo "Installed Claude Desktop."
+	else
+		failed "Could not install Claude Desktop."
+	fi
+	rm -rf "$tmp"
+}
 
 # Claude Code, by Anthropic's installer: to ~/.local/bin/claude, its versions in
 # ~/.local/share/claude. It updates itself.

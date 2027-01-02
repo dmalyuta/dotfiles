@@ -225,9 +225,10 @@ fi
 step "Installing PdfCraft"
 install_pdfcraft
 # The LLM tools, as answered.
-if [ -n "${want_claude_cli:-}" ]; then
-	step "Installing Claude Code"
-	install_claude_cli
+if [ -n "${want_claude_gui:-}${want_claude_cli:-}" ]; then
+	step 2 "Installing Claude"
+	[ -n "${want_claude_gui:-}" ] && install_claude_app
+	[ -n "${want_claude_cli:-}" ] && install_claude_cli
 fi
 if [ -n "${want_grok_gui:-}${want_grok_cli:-}" ]; then
 	step 2 "Installing Grok Build"

@@ -35,9 +35,12 @@ plasma_ids() {
 applets_rc=plasma-org.kde.plasma.desktop-appletsrc
 kwin_env=~/.config/plasma-workspace/env/kwin-no-vulkan.sh
 kwin_gpu_env=~/.config/plasma-workspace/env/kwin-one-gpu.sh
-# A change to any of these needs a reboot (or a new login) to apply everywhere.
-kde_files=(~/.config/{kcminputrc,kglobalshortcutsrc,kwinrc,ksmserverrc,kdeglobals,plasmashellrc}
-	~/.config/"$applets_rc" "$kwin_env" "$kwin_gpu_env")
+# Files whose changes are not reloaded live by configure_kde and need a reboot (or a new login) to
+# apply everywhere: plasma-workspace env scripts are read only at login, kcminputrc's keyboard and
+# libinput settings aren't pushed live, and kdeglobals's AnimationDurationFactor isn't either.
+# kglobalshortcutsrc, kwinrc, plasmashellrc and $applets_rc are all applied or restarted live, and
+# ksmserverrc is read at logout.
+kde_files=(~/.config/{kcminputrc,kdeglobals} "$kwin_env" "$kwin_gpu_env")
 kde_before=$(mktemp -d)
 trap 'rm -rf "$kde_before"' EXIT
 
@@ -51,16 +54,10 @@ remember_settings() {
 }
 
 # A settings file's lines as "group<tab>key=value", sorted, so that a file rewritten in another
-# order compares equal. kglobalaccel's [<component>][$InverseAction] groups pair opposite actions
-# (Decrease Opacity=Increase Opacity), and which one it writes as the key varies with each start
-# of it, so each pair is put in alphabetical order.
+# order compares equal.
 normalized_settings() {
 	awk '
-		/^\[/ { group = $0; inverse = /\]\[\$InverseAction\]$/; next }
-		inverse && (i = index($0, "=")) {
-			a = substr($0, 1, i - 1); b = substr($0, i + 1)
-			$0 = a < b ? a "=" b : b "=" a
-		}
+		/^\[/ { group = $0; next }
 		{ print group "\t" $0 }
 	' "$1" 2>/dev/null | LC_ALL=C sort
 }

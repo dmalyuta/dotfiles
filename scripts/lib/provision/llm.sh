@@ -1,13 +1,27 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154 # shares variables with provision and its other libraries
 #
-# provision's LLM tools: Claude Code, Grok Build CLI, and Google Antigravity, which is a desktop
-# app (the GUI) and a tool for the terminal (the CLI), of which either or both are installed, as
-# answered (see ask_llm_tools). All of it user-owned, under ~/.local, ~/.grok and ~/AppImages.
+# provision's LLM tools: Claude Code, Grok Build, and Google Antigravity. Grok Build and
+# Antigravity each have a desktop app (the GUI) and a tool for the terminal (the CLI), of which
+# either or both are installed, as answered (see ask_llm_tools). All of it user-owned, under
+# ~/.local, ~/.grok and ~/AppImages.
 
 # A new directory for a big download, on disk: /tmp is in memory.
 big_tmp() {
 	mkdir -p ~/.cache/provision && mktemp -d -p ~/.cache/provision
+}
+
+# Gear Lever, the Flatpak app that keeps AppImages (in ~/AppImages, each with a launcher), by its
+# command line.
+gearlever() {
+	flatpak run --command=gearlever it.mijorus.gearlever "$@"
+}
+
+# The path of the AppImage matching regex $1 that Gear Lever keeps. Empty if there is none, or no
+# Gear Lever yet.
+gearlever_appimage() {
+	flatpak info it.mijorus.gearlever >/dev/null 2>&1 || return 0
+	gearlever --list-installed 2>/dev/null | grep -iE "$1" | grep -oE '/.*[^ ]' | head -n 1
 }
 
 # --------------------------------------------------------------------------------------------------
@@ -50,11 +64,16 @@ wants_part() {
 }
 
 # Ask which LLM tools to install. Of Claude only Claude Code, its CLI: Anthropic has its desktop
-# app for Debian and Ubuntu only, not for Fedora. Of Antigravity each part, unless both are
-# installed. Sets the want_* of what to install.
+# app for Debian and Ubuntu only, not for Fedora. Of Grok Build and Antigravity each part, unless
+# both are installed. Sets the want_* of what to install.
 ask_llm_tools() {
 	[ -x ~/.local/bin/claude ] || { ask claude "Install Claude Code?" && want_claude_cli=1; }
-	[ -x ~/.local/bin/grok ] || { ask grok "Install Grok Build CLI?" && want_grok_cli=1; }
+	if [ -z "$(grok_appimage)" ] || [ ! -x ~/.local/bin/grok ]; then
+		ask_gui_cli grok \
+			"Install Grok Build: its app (gui) and grok (cli)? Or only one of them."
+		wants_part grok gui && want_grok_gui=1
+		wants_part grok cli && want_grok_cli=1
+	fi
 	if [ -z "$(antigravity_appimage)" ] || [ ! -x ~/.local/bin/agy ]; then
 		ask_gui_cli antigravity \
 			"Install Google Antigravity: its app (gui) and agy (cli)? Or only one of them."
@@ -77,16 +96,50 @@ install_claude_cli() {
 }
 
 # --------------------------------------------------------------------------------------------------
-# Grok Build CLI.
+# Grok Build.
 # --------------------------------------------------------------------------------------------------
 
-# Grok Build CLI, by xAI's installer: binary in ~/.grok, symlinked to ~/.local/bin/grok. With
-# SHELL empty so the installer skips editing ~/.bashrc: ~/.local/bin is on PATH already. It
-# updates itself.
+# The path of the Grok Build AppImage that Gear Lever keeps.
+grok_appimage() {
+	gearlever_appimage '^Grok Build'
+}
+
+# Grok Build's app: the AppImage from Cursor's download API (xAI ships Grok Build's desktop app as
+# a Cursor AppImage), handed to Gear Lever, which moves it to ~/AppImages and makes its launcher.
+# Gear Lever is one of packages.toml's Flatpak apps, installed before this. The app updates itself,
+# so only where there is none.
+install_grok_app() {
+	local url tmp field='[[:space:]]*:[[:space:]]*"([^"]*)".*'
+	[ -n "$(grok_appimage)" ] && return
+	if ! flatpak info it.mijorus.gearlever >/dev/null 2>&1; then
+		failed "Could not install the Grok Build app: Gear Lever, which keeps it, is not installed."
+		return
+	fi
+	url=$(curl -fsSL "https://www.cursor.com/api/download?platform=linux-x64&releaseTrack=stable" |
+		sed -nE "s/.*\"downloadUrl\"$field/\1/p" | head -n 1)
+	if [[ $url != https://* ]]; then
+		failed "Could not find the Grok Build AppImage on its download API, skipping it."
+		return
+	fi
+	tmp=$(big_tmp) || return
+	# --replace is what keeps the version out of the launcher's name, not only what it says. And
+	# no questions (--yes), with nothing to read an answer from either.
+	if curl -fL -o "$tmp"/GrokBuild.AppImage "$url" && chmod 755 "$tmp"/GrokBuild.AppImage &&
+		gearlever --integrate "$tmp"/GrokBuild.AppImage --yes --replace </dev/null &&
+		[ -n "$(grok_appimage)" ]; then
+		echo "Installed the Grok Build app."
+	else
+		failed "Could not install the Grok Build app."
+	fi
+	rm -rf "$tmp"
+}
+
+# Grok Build CLI, by xAI's unified installer: binary in ~/.grok, symlinked to ~/.local/bin/grok.
+# With ~/.local/bin on PATH so the installer skips editing ~/.bashrc. It updates itself.
 install_grok_cli() {
 	[ -x ~/.local/bin/grok ] && return
 	mkdir -p ~/.local/bin
-	curl -fsSL https://x.ai/cli/install.sh | PATH="$HOME/.local/bin:$PATH" SHELL='' bash
+	curl -fsSL https://x.ai/cli/unified/install.sh | PATH="$HOME/.local/bin:$PATH" bash
 	[ -x ~/.local/bin/grok ] || failed "Could not install Grok Build CLI."
 }
 
@@ -94,17 +147,9 @@ install_grok_cli() {
 # Google Antigravity.
 # --------------------------------------------------------------------------------------------------
 
-# Gear Lever, the Flatpak app that keeps AppImages (in ~/AppImages, each with a launcher), by its
-# command line.
-gearlever() {
-	flatpak run --command=gearlever it.mijorus.gearlever "$@"
-}
-
-# The path of the Antigravity AppImage that Gear Lever keeps. Empty if there is none, or no Gear
-# Lever yet.
+# The path of the Antigravity AppImage that Gear Lever keeps.
 antigravity_appimage() {
-	flatpak info it.mijorus.gearlever >/dev/null 2>&1 || return 0
-	gearlever --list-installed 2>/dev/null | grep -i '^Antigravity' | grep -oE '/.*[^ ]' | head -n 1
+	gearlever_appimage '^Antigravity'
 }
 
 # Antigravity's app: the AppImage of its download page, handed to Gear Lever, which moves it to

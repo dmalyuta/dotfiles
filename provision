@@ -333,9 +333,11 @@ fi
 
 [ -n "${need_mok_enroll:-}" ] && explain_mok_enrollment
 
-# Discover's update icon doesn't notice updates made outside Discover, so restart it to check again.
+# Discover's notifier doesn't notice updates made outside Discover, so tell the running notifier to
+# recheck (the same signal Discover itself sends). Restarting its service would kill it without
+# closing its "Updates available" notification, leaving that stale in Plasma's Notifications tray.
 # Last, as its check refreshes the package data, which dnf above would have waited for.
-systemctl --user try-restart app-org.kde.discover.notifier@autostart.service 2>/dev/null
+gdbus emit --session --object-path / --signal org.kde.discover.NotifyNotifier 2>/dev/null
 
 steps_done
 echo "Done."
